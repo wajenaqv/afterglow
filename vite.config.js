@@ -51,7 +51,6 @@ export default defineConfig({
         paws: resolve(import.meta.dirname, "wallpapers/paws.html"),
         clock: resolve(import.meta.dirname, "wallpapers/clock.html"),
         cloudsea: resolve(import.meta.dirname, "wallpapers/cloudsea.html"),
-        canopy: resolve(import.meta.dirname, "wallpapers/canopy.html"),
         sakura: resolve(import.meta.dirname, "wallpapers/sakura.html"),
         constellation: resolve(import.meta.dirname, "wallpapers/constellation.html"),
         currents: resolve(import.meta.dirname, "wallpapers/currents.html"),
