@@ -379,6 +379,38 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
     }
 }
 
+/// A Settings window left minimised is closed after this long. Minimised, it
+/// still held its page and previews (measured on the owner's PC: 123 MB for
+/// the page, and about 150 MB of the graphics process) for as long as it sat
+/// in the taskbar: overnight, once. Opening it again makes a fresh one.
+const MINIMISED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Called every second (host.rs pause_loop): close Settings once it has been
+/// minimised for MINIMISED_FOR. Not during the first-run setup, which would
+/// lose its place.
+pub fn close_idle_settings(app: &AppHandle) {
+    // since when it has been minimised (None: it isn't, or there's no window)
+    static SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let minimised = app.get_webview_window("main").is_some_and(|w| w.is_minimized().unwrap_or(false));
+    let mut since = SINCE.lock().unwrap();
+    if !minimised || !app.state::<Host>().settings.lock().unwrap().setup_done {
+        *since = None;
+        return;
+    }
+    if since.get_or_insert_with(std::time::Instant::now).elapsed() < MINIMISED_FOR {
+        return;
+    }
+    *since = None;
+    crate::alog!("afterglow: settings closed: minimised for {} s", MINIMISED_FOR.as_secs());
+    let a = app.clone();
+    // windows belong to the main thread
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = a.get_webview_window("main") {
+            let _ = window.destroy();
+        }
+    });
+}
+
 /// The Settings window's background before its page has drawn, per theme
 pub fn settings_background(theme: &str) -> Color {
     if theme == "light" {

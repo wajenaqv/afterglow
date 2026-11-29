@@ -89,8 +89,29 @@ mod flash {
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
     static SHELLHOOK: OnceLock<u32> = OnceLock::new();
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    /// Windows that are flashing, and when each last flashed
+    static FLASHING: Mutex<Option<HashMap<isize, Instant>>> = Mutex::new(None);
     const HSHELL_FLASH: usize = 0x8006;
+    const HSHELL_WINDOWDESTROYED: usize = 2;
+    const HSHELL_WINDOWACTIVATED: usize = 4;
+    const HSHELL_RUDEAPPACTIVATED: usize = 0x8004;
+    /// Flashes of one window closer together than this are the same flashing
+    const SAME_FLASHING: Duration = Duration::from_secs(30);
+
+    /// A window flashed: is this the start of its flashing? A taskbar button
+    /// goes on flashing until its window is opened, and the shell says so
+    /// again every few seconds: one unread chat pulsed 1,700 times in three
+    /// hours on the owner's PC. So a window counts once, until it stops
+    /// flashing for SAME_FLASHING or is brought to the front (`stopped`).
+    pub(super) fn starts_flashing(flashing: &mut HashMap<isize, Instant>, window: isize, now: Instant) -> bool {
+        flashing.retain(|_, at| now.duration_since(*at) < SAME_FLASHING);
+        flashing.insert(window, now).is_none()
+    }
+
+    /// The window came to the front or closed: its next flash is a new one
+    pub(super) fn stopped(flashing: &mut HashMap<isize, Instant>, window: isize) {
+        flashing.remove(&window);
+    }
 
     pub fn run(app: AppHandle) {
         let _ = APP.set(app);
@@ -118,16 +139,21 @@ mod flash {
     }
 
     unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if SHELLHOOK.get() == Some(&msg) && wparam.0 == HSHELL_FLASH {
-            let flashing = HWND(lparam.0 as *mut std::ffi::c_void);
-            if is_steam(flashing) {
+        let shell = SHELLHOOK.get() == Some(&msg);
+        if shell && matches!(wparam.0, HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED | HSHELL_WINDOWDESTROYED) {
+            stopped(FLASHING.lock().unwrap().get_or_insert_with(HashMap::new), lparam.0);
+            return LRESULT(0);
+        }
+        if shell && wparam.0 == HSHELL_FLASH {
+            let window = HWND(lparam.0 as *mut std::ffi::c_void);
+            if is_steam(window) {
+                // counted even while the connector is off, so switching it on
+                // doesn't pulse for a window that was flashing already
+                let first = starts_flashing(FLASHING.lock().unwrap().get_or_insert_with(HashMap::new), lparam.0, Instant::now());
                 if let Some(app) = APP.get() {
                     let (on, p) = prefs(app);
-                    // one lantern per burst: Steam flashes several times per message
-                    let mut last = LAST.lock().unwrap();
-                    if on && p.messages && last.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
-                        *last = Some(Instant::now());
-                        crate::alog!("afterglow: steam: a chat window flashed");
+                    if first && on && p.messages {
+                        crate::alog!("afterglow: steam: a chat window started flashing");
                         signal(app, true);
                     }
                 }
@@ -293,4 +319,35 @@ pub fn set_steam(app: AppHandle, messages: bool, online: bool, playing: bool, st
     *FRIEND_LIST.lock().unwrap() = None;
     *FRIENDS.lock().unwrap() = None;
     Ok(steamid)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::flash::{starts_flashing, stopped};
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_window_that_keeps_flashing_counts_once() {
+        let mut flashing = HashMap::new();
+        let t = Instant::now();
+        assert!(starts_flashing(&mut flashing, 1, t));
+        // the shell repeats it every few seconds for as long as it flashes
+        for s in [2, 8, 14, 40, 66] {
+            assert!(!starts_flashing(&mut flashing, 1, t + Duration::from_secs(s)));
+        }
+        // another chat window is its own message
+        assert!(starts_flashing(&mut flashing, 2, t + Duration::from_secs(67)));
+    }
+
+    #[test]
+    fn it_counts_again_after_being_opened_or_going_quiet() {
+        let mut flashing = HashMap::new();
+        let t = Instant::now();
+        assert!(starts_flashing(&mut flashing, 1, t));
+        stopped(&mut flashing, 1);
+        assert!(starts_flashing(&mut flashing, 1, t + Duration::from_secs(5)));
+        // no flash for over half a minute: the next one is a new message
+        assert!(starts_flashing(&mut flashing, 1, t + Duration::from_secs(40)));
+    }
 }

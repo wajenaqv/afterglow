@@ -677,6 +677,7 @@ fn pause_loop(app: AppHandle) {
         apply_pause(&app);
         crate::hover::tick(&app);
         crate::signals::replay_missed(&app);
+        crate::tray::close_idle_settings(&app);
         // a sleeping window wakes as soon as its desktop shows: look again
         // every quarter second until the next full tick
         for _ in 0..4 {

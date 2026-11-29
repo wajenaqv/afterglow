@@ -404,9 +404,22 @@ pub fn all_lanterns(app: &AppHandle) -> Vec<Lantern> {
         .collect()
 }
 
+/// Tell the wallpapers who is waiting, if that changed. Called on every
+/// signal and job event, and most of those leave the list as it was (4,600
+/// sends in 17 hours on the owner's PC, each waking every wallpaper page).
+/// A window that opens later asks for the list itself (lantern_state).
 pub fn emit_lanterns(app: &AppHandle) {
+    static SENT: Mutex<Option<Vec<Lantern>>> = Mutex::new(None);
     crate::edge::nudge(app);
-    host::emit_to_walls(app, "reaction", Reaction::Lanterns { items: lanterns(app) });
+    let items = lanterns(app);
+    {
+        let mut sent = SENT.lock().unwrap();
+        if sent.as_ref() == Some(&items) {
+            return;
+        }
+        *sent = Some(items.clone());
+    }
+    host::emit_to_walls(app, "reaction", Reaction::Lanterns { items });
 }
 
 /// A wallpaper: you rested the cursor on this app's lantern

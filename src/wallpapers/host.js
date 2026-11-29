@@ -204,7 +204,10 @@ window.__afterglowReact = reaction; // dev aid: fire a reaction from the console
 if (tryOled) window.__afterglowOled = { oled, pause }; // dev aid
 
 // The app's log gets a line per reaction: received here, handled by a frame
-// (these windows sit behind the desktop icons, out of the inspector's reach)
+// (these windows sit behind the desktop icons, out of the inspector's reach).
+// Development builds only: in the released app they were three quarters of
+// the log (the app's own "signal -> ..." line says what was sent).
+const CHATTY = import.meta.env.DEV;
 if ("__TAURI_INTERNALS__" in window)
   import("@tauri-apps/api/core").then(({ invoke }) => (log = (msg) => invoke("wall_log", { msg }).catch(() => {})));
 // A frame says you've seen an app's lantern (rested the cursor on it)
@@ -213,7 +216,7 @@ if ("__TAURI_INTERNALS__" in window)
   import("@tauri-apps/api/core").then(({ invoke }) => (seen = (source) => invoke("dismiss_lantern", { source }).catch(() => {})));
 addEventListener("message", (e) => {
   if (e.origin === location.origin && e.data?.type === "seen" && typeof e.data.source === "string") seen(e.data.source.slice(0, 32));
-  if (e.origin === location.origin && e.data?.type === "reacted") log(`frame ${e.data.page} handled ${e.data.reaction} (${e.data.handlers} handler)`);
+  if (CHATTY && e.origin === location.origin && e.data?.type === "reacted") log(`frame ${e.data.page} handled ${e.data.reaction} (${e.data.handlers} handler)`);
 });
 
 // Settings → performance shows what really draws each monitor: wallpapers put it in
@@ -282,7 +285,7 @@ if ("__TAURI_INTERNALS__" in window) {
       music.configure({ ...musicCfg, on: musicCfg.on && cornersOn });
     });
     win.listen("reaction", ({ payload }) => {
-      log(`host got ${payload?.type} for ${frames.length} frame(s)`);
+      if (CHATTY) log(`host got ${payload?.type} for ${frames.length} frame(s)`);
       reaction(payload);
     });
   });
