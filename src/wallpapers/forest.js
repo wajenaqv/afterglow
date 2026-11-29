@@ -49,7 +49,9 @@ const GRADES = {
   green: { tint: [0.55, 1.15, 0.78], sat: 0.7 },
 };
 const GRADE = GRADES[params.get("tint")] ?? GRADES.natural;
-const EXPOSURE = num("exposure", 2.6, 0.5, 6);
+const EXPOSURE = num("exposure", 3, 0.5, 6);
+const FOG = num("fog", 0.022, 0.002, 0.1); // mist density near the ground (per m)
+const CELL_ROWS = num("rows", 90, 40, 160); // character rows on the screen (the reference has ~80)
 
 // ---- small vector maths ----
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -69,7 +71,8 @@ const F = [Math.cos(EL) * Math.cos(AZ), Math.cos(EL) * Math.sin(AZ), Math.sin(EL
 const RT = norm(cross(F, [0, 0, 1])), UP = cross(RT, F);
 const AP = 1.45; // the frame's height in tan units
 const SR = norm(cross(SUN, [0, 0, 1])), SU = cross(SR, SUN); // across the sun's direction
-const SLIT = [0.35, -0.25]; // the gap's middle, on the plane at eye height along the sun
+const SLIT = [0.1, -0.06]; // the gap's middle, on the plane at eye height along the sun
+const SLIT_R = num("slit", 0.55, 0.2, 2); // the gap's radius (m) at eye height along the sun
 const SHADOW_EXT = 24, SHADOW_DEP = 60, SHADOW_N = 1536;
 
 // ---- the forest ----
@@ -120,7 +123,7 @@ function inSlit(px, py, pz) {
   const fx = px - SUN[0] * k, fy = py - SUN[1] * k;
   for (const b of BEAM_FEET) if (Math.hypot(fx - b[0], fy - b[1]) < 0.62) return true;
   const x = fx - SLIT[0], y = fy - SLIT[1];
-  const a = Math.atan2(y, x), r = 1.05 * (1 + 0.22 * Math.cos(3 * a + 0.5) + 0.1 * Math.sin(5 * a + 1.3));
+  const a = Math.atan2(y, x), r = SLIT_R * (1 + 0.22 * Math.cos(3 * a + 0.5) + 0.1 * Math.sin(5 * a + 1.3));
   return Math.hypot(x * 0.85, y) < r * (1 + 0.012 * k);
 }
 // a spray of leaves along a twig (plain numbers: it runs ~175k times)
@@ -155,7 +158,7 @@ function tree(x, y, h, r) {
   tube(pts, r, r * 0.18, 10, 0, 0.15);
   const nl = 7 + ((R() * 4) | 0), a0 = R() * 6.28;
   for (let l = 0; l < nl; l++) {
-    const t = 0.42 + 0.53 * (l / nl) + rr(-0.03, 0.03);
+    const t = 0.3 + 0.65 * (l / nl) + rr(-0.03, 0.03);
     const j = pts[Math.min(8, Math.round(t * 8))];
     const ang = a0 + l * 2.4 + rr(-0.3, 0.3), reach = h * rr(0.24, 0.36) * (1.1 - 0.4 * t);
     const dir = norm([Math.cos(ang), Math.sin(ang), rr(0.25, 0.8)]);
@@ -176,7 +179,7 @@ const BUILD_AT = performance.now();
 // (in front of the camera, or towards the sun)
 for (let gx = -4; gx <= 4; gx++)
   for (let gy = -4; gy <= 4; gy++) {
-    const x = gx * 5.6 + rr(-2, 2), y = gy * 5.6 + rr(-2, 2), h = rr(11, 18), r = rr(0.28, 0.5);
+    const x = gx * 5.6 + rr(-2, 2), y = gy * 5.6 + rr(-2, 2), h = rr(9, 15), r = rr(0.28, 0.5);
     if (Math.hypot(x, y) < 1.6) continue;
     const ahead = x * F[0] + y * F[1], sunward = x * SUN[0] + y * SUN[1];
     if (ahead < -6 && sunward < -3) continue;
@@ -349,7 +352,7 @@ void main() {
   vec3 fog = vec3(0.0);
   for (int i = 0; i < N; i++) {
     vec3 p = EYE + rd * ((float(i) + jit) * dt);
-    float dens = 0.045 * exp(-max(p.z - 1.0, 0.0) / 12.0);
+    float dens = ${FOG.toFixed(4)} * exp(-max(p.z - 1.0, 0.0) / 12.0);
     float loss = 1.0 - exp(-dens * dt);
     float v = sunVis(p, false);
     fog += T * loss * 0.74 * (vec3(0.010, 0.033, 0.042) + lightC * v * phase * 0.3);
@@ -367,13 +370,13 @@ void main() {
     vec3 pr = EYE + rd * t;
     float dist = length(pr - (uBeamP[k].xyz + SUN * s)) / ${BEAM_W.toFixed(3)};
     if (dist > 3.0) continue;
-    float dens = 0.045 * exp(-max(pr.z - 1.0, 0.0) / 12.0);
+    float dens = ${FOG.toFixed(4)} * exp(-max(pr.z - 1.0, 0.0) / 12.0);
     float path = 2.0 * ${BEAM_W.toFixed(3)} / sqrt(den);
     fog += uBeamC[k] * (uBeamP[k].w * exp(-dist * dist) * min(path, 3.0) * dens * phase * 6.0 * sunVis(pr, false) * exp(-0.045 * t));
   }
   vec3 surf = sky ? vec3(0.021, 0.05, 0.07) + vec3(2.1, 1.84, 1.42) * smoothstep(0.99994, 0.99997, mu) : sc.rgb;
   float off = 1.0 - mu;
-  vec3 veil = mix(vec3(1.0, 0.94, 0.79), uPulseC, uPulseA * 0.5) * (0.035 * exp(-off / 0.04) + 0.2 * exp(-off / 0.005)) * sunVis(EYE + SUN * 0.5, false);
+  vec3 veil = mix(vec3(1.0, 0.94, 0.79), uPulseC, uPulseA * 0.5) * (0.035 * exp(-off / 0.04) + 0.9 * exp(-off / 0.004)) * sunVis(EYE + SUN * 0.5, false);
   o = vec4(surf * T + fog + veil, 1.0);
 }`;
 
@@ -717,7 +720,7 @@ export async function startForest() {
   const relayout = () => {
     const dpr = STILL ? 1 : devicePixelRatio || 1;
     const W = innerWidth, H = innerHeight;
-    const fontPx = Math.max(6, Math.min(10, H / 120));
+    const fontPx = Math.max(6, Math.min(16, H / (CELL_ROWS * 1.2)));
     const font = `400 ${fontPx}px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace`;
     const m = document.createElement("canvas").getContext("2d");
     m.font = font;
