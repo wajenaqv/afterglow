@@ -29,6 +29,7 @@ export function cellBuffer(glyphs) {
   };
   let tex = null;
   return {
+    slot: (g) => SLOT[g] ?? 0, // for putSlot and for scenes that keep glyphs as numbers
     resize(c, r) {
       cols = c;
       rows = r;

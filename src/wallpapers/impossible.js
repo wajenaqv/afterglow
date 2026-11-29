@@ -28,7 +28,7 @@
 import { params, HOVER, STILL, STILL_AT } from "./common.js";
 import { startScene, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
-import { PH, crt, watchSeen } from "./techy.js";
+import { PH, CRT, watchSeen } from "./techy.js";
 import { onCPU, fineFont } from "./strands.js";
 import { trackApps, now } from "./waiting.js";
 
@@ -362,8 +362,8 @@ function frame(t) {
     );
 }
 
-crt();
 startScene({
+  crt: CRT,
   label: "A glowing impossible shape, a light running along its pieces, under and over, for ever.",
   fps: () => (onCPU() ? 15 : 20),
   layout,

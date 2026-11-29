@@ -17,7 +17,7 @@
 import { STILL, HOVER, pointer, params, seeded } from "./common.js";
 import { startScene, reduced, preview } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
-import { PH, crt, mixc, scale, watchSeen } from "./techy.js";
+import { PH, CRT, mixc, scale, watchSeen } from "./techy.js";
 import { trackApps } from "./waiting.js";
 import { makeBoard } from "./circuitboard.js";
 
@@ -32,7 +32,12 @@ const rand = seeded(815);
 const pick = (a) => a[Math.floor(rand() * a.length)];
 
 let dims = null, cols = 0, rows = 0, B = null, ICS = [], clock = 0, next = 0;
-let GLYPH = [], TOP = [], GLOW = [], HUE = [], REST = [];
+// Per cell and layer, in typed arrays (a plain array per cell cost several times
+// the memory): the trace's glyph slot, whether the top layer covers it, how
+// much it glows. HUE: the colour of the few cells a coloured packet lit.
+let GLYPH = [], TOP = null, GLOW = [], HUE = [new Map(), new Map()];
+// the board at rest, drawn every frame: cell, glyph slot, light
+let REST_I = null, REST_S = null, REST_K = null;
 const hot = new Set(); // cells still glowing
 let packs = []; // { t: trace, back, colour or null, n: bits, bits, power, hops, pos }
 
@@ -44,22 +49,35 @@ function layout(d) {
   B = makeBoard(cols, rows, BIG);
   ICS = B.chips.filter((c) => c.kind === "ic");
   const N = cols * rows;
-  GLYPH = [new Array(N), new Array(N)];
+  GLYPH = [new Uint8Array(N), new Uint8Array(N)];
   TOP = new Uint8Array(N);
   GLOW = [new Float32Array(N), new Float32Array(N)];
-  HUE = [new Array(N).fill(null), new Array(N).fill(null)];
+  HUE = [new Map(), new Map()];
   hot.clear();
   packs = [];
+  const VIA = cells.slot("o"), DOT = cells.slot("."), COLON = cells.slot(":");
   for (const t of B.traces)
     t.cells.forEach((i, k) => {
-      GLYPH[t.L][i] = t.via && k === t.cells.length - 1 ? "o" : t.L ? (t.ch[k] === "-" ? "." : ":") : t.ch[k];
+      GLYPH[t.L][i] = t.via && k === t.cells.length - 1 ? VIA : t.L ? (t.ch[k] === "-" ? DOT : COLON) : cells.slot(t.ch[k]);
       if (!t.L) TOP[i] = 1;
     });
-  // the board at rest: [cell, character, light]
-  REST = [];
-  const add = (x, y, g, k) => REST.push([y * cols + x, g, k * (0.45 + 0.55 * Math.min(1, Math.max(0, (x / cols - 0.1) / 0.15)))]);
-  for (const [x, y, g, k] of B.decor) add(x, y, g, k);
-  for (const L of [1, 0]) GLYPH[L].forEach((g, i) => g && !(L && TOP[i]) && add(i % cols, Math.floor(i / cols), g, g === "o" ? 0.42 : L ? 0.2 : 0.36));
+  // the board at rest
+  const rest = [];
+  const add = (x, y, s, k) => s && rest.push(y * cols + x, s, k * (0.45 + 0.55 * Math.min(1, Math.max(0, (x / cols - 0.1) / 0.15))));
+  for (const [x, y, g, k] of B.decor) add(x, y, cells.slot(g), k);
+  for (const L of [1, 0]) GLYPH[L].forEach((s, i) => s && !(L && TOP[i]) && add(i % cols, Math.floor(i / cols), s, s === VIA ? 0.42 : L ? 0.2 : 0.36));
+  const n = rest.length / 3;
+  REST_I = new Int32Array(n);
+  REST_S = new Uint8Array(n);
+  REST_K = new Float32Array(n);
+  for (let j = 0; j < n; j++) {
+    REST_I[j] = rest[3 * j];
+    REST_S[j] = rest[3 * j + 1];
+    REST_K[j] = rest[3 * j + 2];
+  }
+  // the board's build-up is only needed for drawing chips and sending packets
+  for (const t of B.traces) delete t.ch;
+  B.decor = null;
   for (const c of B.chips) {
     c.act = 0;
     c.hue = null;
@@ -122,11 +140,17 @@ function step(dt) {
     c.act = Math.max(c.act, 0.6);
     if (c.outs.length) send(...c.outs[tick % c.outs.length], null, 1, 0.6);
   }
+  const plain = Math.exp(-dt / TAU), tinted = Math.exp(-dt / 2.6);
   for (const L of [0, 1]) {
     const g = GLOW[L], h = HUE[L];
-    for (const i of hot) g[i] *= Math.exp(-dt / (h[i] ? 2.6 : TAU));
+    for (const i of hot) g[i] *= h.has(i) ? tinted : plain;
   }
-  for (const i of hot) if (GLOW[0][i] < 0.02 && GLOW[1][i] < 0.02) hot.delete(i);
+  for (const i of hot)
+    if (GLOW[0][i] < 0.02 && GLOW[1][i] < 0.02) {
+      hot.delete(i);
+      HUE[0].delete(i);
+      HUE[1].delete(i);
+    }
   const moving = packs;
   packs = [];
   for (const p of moving) {
@@ -136,7 +160,8 @@ function step(dt) {
       const i = p.t.cells[p.back ? n - 1 - k : k];
       if (GLOW[L][i] < p.power || p.colour) {
         GLOW[L][i] = p.power;
-        HUE[L][i] = p.colour;
+        if (p.colour) HUE[L].set(i, p.colour);
+        else HUE[L].delete(i);
       }
       hot.add(i);
     }
@@ -213,10 +238,16 @@ function frame() {
   else if (!STILL) step(dt);
   const flash = apps.flash(), ink = PH.ink;
   cells.clear();
-  for (const [i, g, k] of REST) cells.put(i, g, scale(ink, k * (1 + 1.6 * flash)));
+  const boost = 1 + 1.6 * flash;
+  for (let j = 0; j < REST_I.length; j++) {
+    const k = REST_K[j] * boost;
+    cells.putSlot(REST_I[j], REST_S[j], ink[0] * k, ink[1] * k, ink[2] * k);
+  }
   for (const i of hot) {
-    const L = TOP[i] ? 0 : 1, k = GLOW[L][i];
-    if (k > 0.03) cells.put(i, GLYPH[L][i], scale(HUE[L][i] ?? ink, Math.min(1, 0.36 + (L ? 0.36 : 0.55) * k)));
+    const L = TOP[i] ? 0 : 1, s = GLYPH[L][i], k = Math.min(1, 0.36 + (L ? 0.36 : 0.55) * GLOW[L][i]);
+    if (!s || GLOW[L][i] <= 0.03) continue;
+    const c = HUE[L].get(i) ?? ink;
+    cells.putSlot(i, s, c[0] * k, c[1] * k, c[2] * k);
   }
   // the packets themselves: bits, the first one brightest
   for (const p of packs) {
@@ -255,8 +286,8 @@ function frame() {
 }
 const chipOf = (a) => ICS[a.i % Math.max(1, ICS.length)];
 
-crt();
 startScene({
+  crt: CRT,
   label: "A dark circuit board in glowing green: chips and buses of traces, with packets of bits running along them and fading behind.",
   fps: 20,
   fontPx: (H) => (preview ? Math.max(3, H / 100) : Math.max(6, Math.min(11, H / 115))),

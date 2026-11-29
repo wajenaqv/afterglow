@@ -21,7 +21,7 @@
 import { params, HOVER, pointer, STILL, STILL_AT, seeded } from "./common.js";
 import { startScene, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
-import { PH, crt, watchSeen } from "./techy.js";
+import { PH, CRT, watchSeen } from "./techy.js";
 import { trackApps, now } from "./waiting.js";
 import { onCPU } from "./strands.js";
 
@@ -416,8 +416,8 @@ function underCursor() {
   return found;
 }
 
-crt();
 startScene({
+  crt: CRT,
   label: "Electronics in solid glowing copper, with signals running along the traces and the copper glowing on behind them.",
   fps: () => (onCPU() ? 15 : 20),
   layout,

@@ -41,7 +41,8 @@ const GLYPH_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uLight;
 uniform vec2 uCell;
-uniform float uDpr, uCanvasH;
+uniform float uDpr, uCanvasH, uCanvasW;
+uniform float uCrt; // 1: scanlines and vignette (main)
 uniform vec3 uBG; // 0..255
 uniform float uDirect; // 1 for direct scenes (see lightFS)
 uniform float uSoft; // 1: soften up and down too
@@ -60,7 +61,7 @@ float hash3(int x, int y, int z) {
   h = h ^ (h >> 16u);
   return float(h) / 4294967296.0;
 }
-void main() {
+void cell() {
   vec3 bg = uBG / 255.0;
   vec2 css = vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y) / uDpr;
   ivec2 cell = ivec2(floor(css.x / uCell.x), floor(css.y / uCell.y));
@@ -98,10 +99,23 @@ void main() {
   float g = clamp(floor(T * 11.0 + 0.5), 1.0, 11.0) - 1.0;
   vec2 local = (css - vec2(cell) * uCell) * uDpr;
   o = vec4(mix(bg, c / 255.0, glyphInk(g, c, local)), 1.0);
+}
+// The CRT look (crt: true): every third CSS pixel row darkened, the corners
+// darkened. Drawn here rather than as page layers over the canvas: each such
+// layer costs a full-screen picture of GPU memory per monitor (~30 MB)
+void main() {
+  cell();
+  if (uCrt < 0.5) return;
+  vec3 bg = uBG / 255.0;
+  vec2 css = vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y) / uDpr;
+  vec2 size = vec2(uCanvasW, uCanvasH) / uDpr;
+  if (mod(floor(css.y), 3.0) == 2.0) o.rgb = mix(o.rgb, bg, 0.26);
+  float d = length((css - 0.5 * size) / (0.70710678 * size)); // 1 at the corners
+  o.rgb = mix(o.rgb, bg, 0.6 * clamp((d - 0.55) / 0.45, 0.0, 1.0));
 }`;
 
 // Returns null when the GPU can't be used (the caller falls back to the CPU)
-export function createSceneGL(canvas, { still, spec }) {
+export function createSceneGL(canvas, { still, spec, crt = false }) {
   const gl = gpuContext(canvas, still);
   if (!gl) return null;
   let light, glyph;
@@ -156,6 +170,8 @@ export function createSceneGL(canvas, { still, spec }) {
     gl.uniform2f(glyph.u.uCell, g.cw, g.ch);
     gl.uniform1f(glyph.u.uDpr, g.dpr);
     gl.uniform1f(glyph.u.uCanvasH, canvas.height);
+    gl.uniform1f(glyph.u.uCanvasW, canvas.width);
+    gl.uniform1f(glyph.u.uCrt, crt ? 1 : 0);
     gl.uniform3f(glyph.u.uBG, ...bg);
     gl.uniform1f(glyph.u.uDirect, spec.ramp ? 1 : 0);
     gl.uniform1f(glyph.u.uSoft, spec.soft ? 1 : 0);

@@ -17,7 +17,7 @@
 import { params, hash, STILL, STILL_AT, onReaction, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { startScene, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
-import { PH, crt, mixc, scale, watchSeen } from "./techy.js";
+import { PH, CRT, mixc, scale, watchSeen } from "./techy.js";
 
 const TAU = Math.PI * 2;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -189,8 +189,8 @@ function frame(t) {
   watchSeen(lanterns, (l) => lanternAt(l, T), dims.H);
 }
 
-crt();
 startScene({
+  crt: CRT,
   label: "A phosphor radar screen: a beam sweeps round, everything it passes glows and slowly fades; contacts mark apps with something waiting.",
   fps: 20,
   layout,

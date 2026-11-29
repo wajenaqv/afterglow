@@ -8,10 +8,8 @@ import { params, HOVER, pointer, seenLantern } from "./common.js";
 // blue-white flash colour), white (P4)
 export const PH = PHOSPHORS[params.get("tint")] ?? PHOSPHORS.green;
 
-// the CRT overlay (wallpaper.css body.crt): scanlines and a vignette
-export function crt() {
-  if (params.get("crt") !== "0") document.body.classList.add("crt");
-}
+// the CRT look (scanlines and a vignette), drawn by the scene renderers: startScene({ crt: CRT })
+export const CRT = params.get("crt") !== "0";
 
 export const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 export const scale = (c, f) => [c[0] * f, c[1] * f, c[2] * f];

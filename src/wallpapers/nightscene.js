@@ -88,7 +88,35 @@ function ink(col, chr, h = 0.5, css = null) {
 //   fill                    true: stretch the characters so a capital fills its
 //                           row; otherwise each row leaves a dark gap, and a
 //                           solid surface looks striped
-export function startScene({ label, fps = 20, layout, frame: onFrame, sample, overlay, fontPx: sizeFor, gpu, fill: filled }) {
+//   crt                     true: scanlines and a vignette (the techy wallpapers),
+//                           drawn into the picture by both renderers (scene-gl.js
+//                           main() says why not as page layers)
+let crtLook = null;
+function crtOver(ctx, W, H) {
+  // scene-gl.js main() on the canvas: every third row darkened, then the corners
+  if (crtLook?.W !== W || crtLook?.H !== H) {
+    const shade = (a) => `rgba(${BG.join(",")},${a})`;
+    const row = document.createElement("canvas");
+    row.width = 1;
+    row.height = 3;
+    const r = row.getContext("2d");
+    r.fillStyle = shade(0.26);
+    r.fillRect(0, 2, 1, 1);
+    const vig = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    vig.addColorStop(0.55, shade(0));
+    vig.addColorStop(1, shade(0.6));
+    crtLook = { W, H, lines: ctx.createPattern(row, "repeat"), vig };
+  }
+  ctx.fillStyle = crtLook.lines;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(W * Math.SQRT1_2, H * Math.SQRT1_2); // an ellipse reaching the corners
+  ctx.fillStyle = crtLook.vig;
+  ctx.fillRect(-Math.SQRT2, -Math.SQRT2, 2 * Math.SQRT2, 2 * Math.SQRT2);
+  ctx.restore();
+}
+export function startScene({ label, fps = 20, layout, frame: onFrame, sample, overlay, fontPx: sizeFor, gpu, fill: filled, crt = false }) {
   const newCanvas = () => {
     const c = document.createElement("canvas");
     c.className = "canvas-wall";
@@ -99,7 +127,7 @@ export function startScene({ label, fps = 20, layout, frame: onFrame, sample, ov
   let canvas = newCanvas();
   document.body.appendChild(canvas);
   let ctx = null;
-  let GLR = gpu && !overlay && wantGPU() ? createSceneGL(canvas, { still: STILL, spec: gpu }) : null;
+  let GLR = gpu && !overlay && wantGPU() ? createSceneGL(canvas, { still: STILL, spec: gpu, crt }) : null;
   if (GLR) {
     document.documentElement.dataset.renderer = "gpu";
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -195,6 +223,7 @@ export function startScene({ label, fps = 20, layout, frame: onFrame, sample, ov
       for (let i = 0; i < list.length; i += 3) ctx.fillText(list[i + 2], list[i] * cw, list[i + 1] * rowH);
     }
     if (fill) ctx.restore();
+    if (crt) crtOver(ctx, W, H);
   }
 
   if (STILL) {
