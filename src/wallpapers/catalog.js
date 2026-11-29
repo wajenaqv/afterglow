@@ -95,9 +95,9 @@ export const DETAILS = {
     hover: "None: the cursor only marks waiting apps as seen.",
   },
   canopy: {
-    about: "Looking up through a forest canopy at the sun. The leaves sway in the wind, beams of light come through the gaps into the mist, dust glints in them, and now and then a bird glides across the sun.",
-    message: "A bird crosses the sun, and the beams and the sun's glow take the app's colour, then fade.",
-    waiting: "Each app colours one of the sunbeams (or, if you pick, lights a leaf near the gap or sends a firefly drifting there). Rest your cursor on it for a moment to mark it seen.",
+    about: "Standing on the forest floor, looking up at the sun through the leaves: trunks rising into the crowns, the leaves swaying, shafts of light through the gaps into the mist. A real 3D forest on the GPU; without one, a flat canopy instead.",
+    message: "A bird glides across the sun, its shadow sweeping through the shafts, and the light takes the app's colour, then fades.",
+    waiting: "Each app colours one shaft of sunlight through the leaves, breathing. Rest your cursor on the shaft for a moment to mark it seen.",
     flash: "The beams brighten.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
@@ -259,6 +259,14 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
+    id: "canopy",
+    name: "canopy",
+    about: "Looking up through the leaves at the sun.",
+    tag: "nature",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["warm", "golden"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
     id: "silicon",
     name: "silicon",
     about: "Chips and traces in solid glowing copper, signals running through.",
@@ -305,17 +313,6 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [PALETTE],
     reacts: ["pulse", "flash"],
-  },
-  {
-    id: "canopy",
-    name: "canopy",
-    about: "Sunbeams through the leaves, and a bird.",
-    tag: "nature",
-    options: [
-      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "golden"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
-      { key: "lanterns", label: "waiting apps", choices: [["", "sunbeams"], ["leaf", "lit leaves"], ["firefly", "fireflies"]] },
-    ],
-    reacts: ["pulse", "lanterns", "flash"],
   },
   {
     id: "startrails",

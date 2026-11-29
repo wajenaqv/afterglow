@@ -6,7 +6,14 @@
     <title>AfterGlow · canopy</title>
   </head>
   <body class="canvas-page">
-    <!-- Looking up through a forest canopy at the sun. src/wallpapers/canopy.js. Options: ?tint=natural|warm|cool|grey|green ?lanterns=beam|leaf|firefly -->
-    <script type="module" src="/src/wallpapers/canopy.js"></script>
+    <!-- Looking up through a forest canopy at the sun. On the GPU: a 3D forest
+         (src/wallpapers/forest.js). Without WebGL2, or with ?render=cpu: the flat
+         canopy (src/wallpapers/canopy.js). Options: ?tint=natural|warm|cool|grey|green -->
+    <script type="module">
+      import { wantGPU } from "../src/wallpapers/gpu.js";
+      const flat = () => import("../src/wallpapers/canopy.js");
+      if (!wantGPU()) flat();
+      else import("../src/wallpapers/forest.js").then((m) => m.startForest()).then((ok) => ok || flat()).catch(flat);
+    </script>
   </body>
 </html>
