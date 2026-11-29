@@ -49,8 +49,8 @@ const GRADES = {
   green: { tint: [0.55, 1.15, 0.78], sat: 0.7 },
 };
 const GRADE = GRADES[params.get("tint")] ?? GRADES.natural;
-const EXPOSURE = num("exposure", 3, 0.5, 6);
-const FOG = num("fog", 0.022, 0.002, 0.1); // mist density near the ground (per m)
+const EXPOSURE = num("exposure", 5, 0.5, 12);
+const FOG = num("fog", 0.058, 0.002, 0.2); // the mist layer's density at its densest (per m, round 5 m up)
 const CELL_ROWS = num("rows", 90, 40, 160); // character rows on the screen (the reference has ~80)
 
 // ---- small vector maths ----
@@ -65,11 +65,25 @@ const v3 = (a) => `vec3(${a.map((x) => x.toFixed(5)).join(",")})`;
 // ---- the view (metres, z up) ----
 const EYE = [0, 0, 1.65];
 const SUN = norm([-0.36, 0.3, 0.88]); // about 62 degrees up
-// turned a little past the sun so it sits off-centre; less on a tall screen, where there is less room
-const AZ = Math.atan2(SUN[1], SUN[0]) + (innerWidth < innerHeight ? 0.03 : 0.12), EL = 0.86;
-const F = [Math.cos(EL) * Math.cos(AZ), Math.cos(EL) * Math.sin(AZ), Math.sin(EL)];
-const RT = norm(cross(F, [0, 0, 1])), UP = cross(RT, F);
-const AP = 1.45; // the frame's height in tan units
+// The camera, the reference's way: a wide lens (the frame is 2 x 0.89 tan units
+// tall), aimed so the sun sits a little left of centre and above the middle,
+// and rolled, so the trunks lean across the frame instead of standing up
+const AP = 1.78; // the frame's height in tan units
+const SUN_AT = [-0.08, 0.13]; // where the sun shows: screen heights from the middle, y up
+const ROLL = (-19 * Math.PI) / 180;
+const { F, RT, UP } = (() => {
+  let F = SUN, RT, UP;
+  for (let i = 0; i < 12; i++) {
+    const r0 = norm(cross(F, [0, 0, 1])), u0 = cross(r0, F);
+    RT = add(mul(r0, Math.cos(ROLL)), mul(u0, Math.sin(ROLL)));
+    UP = sub(mul(u0, Math.cos(ROLL)), mul(r0, Math.sin(ROLL)));
+    // the sun's direction is F + AP (x RT + y UP), scaled: solve for F
+    F = norm(sub(SUN, mul(add(mul(RT, SUN_AT[0]), mul(UP, SUN_AT[1])), AP * dot(SUN, F))));
+  }
+  return { F, RT, UP };
+})();
+// a point on screen (x across, y up, in screen heights from the middle) at a depth along the view
+const at = (x, y, d) => add(EYE, mul(add(F, mul(add(mul(RT, x), mul(UP, y)), AP)), d));
 const SR = norm(cross(SUN, [0, 0, 1])), SU = cross(SR, SUN); // across the sun's direction
 const SLIT = [0.1, -0.06]; // the gap's middle, on the plane at eye height along the sun
 const SLIT_R = num("slit", 0.55, 0.2, 2); // the gap's radius (m) at eye height along the sun
@@ -126,13 +140,28 @@ function inSlit(px, py, pz) {
   const a = Math.atan2(y, x), r = SLIT_R * (1 + 0.22 * Math.cos(3 * a + 0.5) + 0.1 * Math.sin(5 * a + 1.3));
   return Math.hypot(x * 0.85, y) < r * (1 + 0.012 * k);
 }
-// a spray of leaves along a twig (plain numbers: it runs ~175k times)
+// The opening on screen: a pool of light round the sun and a channel from it
+// up and to the right between the crowns, lobed (screen heights, y up)
+const OPEN_TO = [0.27, 0.52], OPEN_TAIL = [-0.24, -0.06];
+function inOpening(cx, cy, cz) {
+  const rx = cx - EYE[0], ry = cy - EYE[1], rz = cz - EYE[2];
+  const z = rx * F[0] + ry * F[1] + rz * F[2];
+  if (z < 1) return false;
+  const x = (rx * RT[0] + ry * RT[1] + rz * RT[2]) / z / AP, y = (rx * UP[0] + ry * UP[1] + rz * UP[2]) / z / AP;
+  const lobe = (t) => 1 + 0.35 * Math.sin(t * 19 + 1.3) * Math.sin(t * 7.3 + 0.4);
+  const seg = (b, w0, w1) => {
+    const vx = b[0] - SUN_AT[0], vy = b[1] - SUN_AT[1], t = Math.max(0, Math.min(1, ((x - SUN_AT[0]) * vx + (y - SUN_AT[1]) * vy) / (vx * vx + vy * vy)));
+    return Math.hypot(x - SUN_AT[0] - vx * t, y - SUN_AT[1] - vy * t) < (w0 + (w1 - w0) * t) * lobe(t + b[0]);
+  };
+  return Math.hypot(x - SUN_AT[0], (y - SUN_AT[1]) * 1.15) < 0.04 * lobe(Math.atan2(y - SUN_AT[1], x - SUN_AT[0])) || seg(OPEN_TO, 0.03, 0.014) || seg(OPEN_TAIL, 0.02, 0.008);
+}
+// a spray of leaves along a twig (plain numbers: it runs ~100k times)
 function spray(a, b, count, size) {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
   for (let i = 0; i < count; i++) {
     const t = Math.pow(R(), 0.7);
     const cx = a[0] + dx * t + gauss() * 0.32 * size, cy = a[1] + dy * t + gauss() * 0.32 * size, cz = a[2] + dz * t + gauss() * 0.18 * size;
-    if (inSlit(cx, cy, cz)) continue;
+    if (inSlit(cx, cy, cz) || inOpening(cx, cy, cz)) continue;
     const h = R() * Math.PI * 2;
     // axis, then a side across it, rolled about the axis
     let ax = Math.cos(h), ay = Math.sin(h), az = rr(-0.8, 0.55);
@@ -174,16 +203,77 @@ function tree(x, y, h, r) {
       }
   }
 }
+// A crown the reference's way: a stem up into it, then many twigs to points
+// spread through an ellipsoid (wide across the view, shallower in depth),
+// each ending in a spray of big leaves
+function crown(c, r, tips = 22) {
+  const base = add(c, [rr(-0.3, 0.3), rr(-0.3, 0.3), -r * 0.9]);
+  tube([base, add(mul(base, 0.4), mul(c, 0.6)), c], 0.09, 0.015, 6, 0.2, 0.5);
+  for (let k = 0; k < tips; k++) {
+    let d = [gauss(), gauss(), gauss()];
+    d = mul(norm(d), rr(0.4, 1));
+    const tip = add(c, add(add(mul(RT, d[0] * r), mul(UP, d[1] * r * 0.85)), mul(F, d[2] * r * 0.6)));
+    const foot = add(base, mul(sub(c, base), (k + 1) / (tips + 1)));
+    const joint = add(add(foot, mul(sub(tip, foot), 0.56)), [gauss() * 0.11, gauss() * 0.11, gauss() * 0.11]);
+    tube([foot, joint, tip], 0.025, 0.004, 3, 0.5, 0.8);
+    const ax = norm(sub(tip, foot));
+    spray(sub(tip, mul(ax, rr(0.2, 0.45))), add(tip, mul(ax, rr(0.1, 0.39))), 44 + ((R() * 16) | 0), 1.35);
+  }
+}
+// a trunk from below the frame up into the canopy (screen places and depths)
+function trunk(p0, p1, r) {
+  const pts = [];
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6, q = at(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, (p0[2] + (p1[2] - p0[2]) * t) * NEAR);
+    pts.push(add(q, [gauss() * 0.06 * t, gauss() * 0.06 * t, 0]));
+  }
+  tube(pts, r, r * 0.3, 12, 0, 0.12);
+  return pts[6];
+}
 const BUILD_AT = performance.now();
-// trees on a jittered grid; only those that can show or shade what shows
-// (in front of the camera, or towards the sun)
+const ASPECT = innerWidth / innerHeight, HALF = ASPECT / 2 + 0.1;
+const NEAR = num("near", 0.6, 0.3, 1.5); // the composition's depths are scaled by this
+// The composition (screen heights from the middle, y up; depth in metres).
+// Made for a tall frame first, with more on the sides for a wide one.
+// near trunks from below the frame, leaning in with the roll
+const TRUNKS = [
+  [[0.27, -0.62, 3.2], [0.17, 0.62, 7.5], 0.42],
+  [[-0.27, -0.62, 5], [-0.2, 0.55, 11], 0.4],
+  [[0.03, -0.62, 12], [0.0, 0.05, 19], 0.3],
+  [[0.2, -0.62, 13], [0.16, 0.0, 17], 0.28],
+  [[-0.6, -0.62, 4.5], [-0.5, 0.62, 10], 0.45],
+  [[0.62, -0.62, 6], [0.5, 0.6, 12], 0.42],
+  [[-0.83, -0.6, 9], [-0.75, 0.3, 15], 0.35],
+  [[0.86, -0.6, 10], [0.8, 0.2, 16], 0.33],
+];
+const tops = [];
+for (const [p0, p1, r] of TRUNKS) if (Math.abs(p0[0]) < HALF) tops.push(trunk(p0, p1, r));
+// an overhead limb from the near right trunk across the top, crowns along it
+const limb = [tops[0], at(0.08, 0.5, 8 * NEAR), at(-0.06, 0.52, 8.6 * NEAR), at(-0.16, 0.46, 9 * NEAR)];
+tube(limb, 0.2, 0.05, 8, 0.1, 0.35);
+// big crowns round the frame, leaving the opening (the leaves in it are dropped)
+const CROWNS = [
+  // close round the sun: their leaves cross the light
+  [-0.02, 0.3, 7, 1.8], [0.12, 0.25, 7.5, 1.8], [-0.17, 0.18, 8, 1.8], [0.1, 0.0, 8.5, 1.8], [-0.1, -0.02, 8, 1.6],
+  [-0.2, 0.38, 9, 2.4], [-0.24, 0.02, 10, 2.2], [0.22, 0.12, 9.5, 2.3], [0.18, -0.25, 12, 2.6], [-0.18, -0.33, 11, 2.4],
+  [0.25, 0.48, 8, 2.0], [0.02, -0.2, 17, 3.0], [-0.05, 0.55, 12, 2.2], [0.0, -0.45, 14, 2.6], [0.06, 0.5, 8.4, 1.6], [-0.12, 0.48, 9, 1.7],
+  [-0.5, 0.3, 9, 2.4], [-0.55, -0.1, 10, 2.5], [-0.48, -0.42, 11, 2.4], [0.52, 0.32, 9, 2.4], [0.55, -0.08, 10, 2.5], [0.5, -0.42, 12, 2.6],
+  [-0.8, 0.25, 10, 2.4], [-0.78, -0.25, 11, 2.6], [0.8, 0.25, 10, 2.4], [0.8, -0.25, 11, 2.6],
+];
+for (const [x, y, d, r] of CROWNS) if (Math.abs(x) < HALF) crown(at(x, y, d * NEAR), r * (0.55 + 0.45 * NEAR));
+// near sprays, close enough to glow green where the sun gets through
+for (const [x, y, d] of [[0.24, -0.08, 3.2], [-0.2, -0.48, 3.5], [0.6, -0.3, 3.4], [-0.62, 0.1, 3.3]]) {
+  if (Math.abs(x) > HALF) continue;
+  const c = at(x, y, d);
+  for (let k = 0; k < 4; k++) spray(add(c, [gauss() * 0.4, gauss() * 0.4, gauss() * 0.3]), add(c, [gauss() * 0.6, gauss() * 0.6, gauss() * 0.4]), 30, 0.9);
+}
+// and a grove further off, for depth
 for (let gx = -4; gx <= 4; gx++)
   for (let gy = -4; gy <= 4; gy++) {
-    const x = gx * 5.6 + rr(-2, 2), y = gy * 5.6 + rr(-2, 2), h = rr(9, 15), r = rr(0.28, 0.5);
-    if (Math.hypot(x, y) < 1.6) continue;
-    const ahead = x * F[0] + y * F[1], sunward = x * SUN[0] + y * SUN[1];
-    if (ahead < -6 && sunward < -3) continue;
-    tree(x, y, h, r);
+    const x = gx * 7 + rr(-2.5, 2.5), y = gy * 7 + rr(-2.5, 2.5);
+    const ahead = x * F[0] + y * F[1];
+    if (Math.hypot(x, y) < 14 || ahead < 0) continue;
+    tree(x, y, rr(13, 19), rr(0.3, 0.45));
   }
 const BARK_V = new Float32Array(bark), LEAF_I = new Float32Array(leaves);
 const NBARK = BARK_V.length / 8, NLEAF = LEAF_I.length / 12;
@@ -337,6 +427,14 @@ uniform vec4 uBeamP[8]; // foot x, y, z, strength (0: none)
 uniform vec3 uBeamC[8];
 out vec4 o;
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float fogAt(vec3 p) {
+  float level = (p.z - 4.8) / 5.5;
+  float drift = 0.78 + 0.13 * sin(0.83 * p.x + 0.45 * p.z) + 0.09 * sin(0.72 * p.y - 0.37 * p.x);
+  // the mist lives under the canopy
+  return (${FOG.toFixed(4)} * exp(-0.5 * level * level) * drift + 0.005) * (1.0 - smoothstep(11.0, 15.0, p.z));
+}
+// sunlight fades on its way down through the mist
+float fogToSun(vec3 p) { return exp(-0.023 * max(14.0 - p.z, 0.0) / SUN.z); }
 void main() {
   vec4 sc = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0);
   vec2 uv = vec2((gl_FragCoord.x / uRes.x - 0.5) * uAsp, gl_FragCoord.y / uRes.y - 0.5);
@@ -350,12 +448,14 @@ void main() {
   float dt = tEnd / float(N), jit = h(gl_FragCoord.xy), T = 1.0;
   vec3 lightC = mix(vec3(0.14, 0.27, 0.30), uPulseC * 0.36, uPulseA * 0.7) * (1.0 + 1.5 * uFlash);
   vec3 fog = vec3(0.0);
+  float direct = 0.0;
   for (int i = 0; i < N; i++) {
     vec3 p = EYE + rd * ((float(i) + jit) * dt);
-    float dens = ${FOG.toFixed(4)} * exp(-max(p.z - 1.0, 0.0) / 12.0);
+    float dens = fogAt(p);
     float loss = 1.0 - exp(-dens * dt);
-    float v = sunVis(p, false);
+    float v = sunVis(p, false) * fogToSun(p);
     fog += T * loss * 0.74 * (vec3(0.010, 0.033, 0.042) + lightC * v * phase * 0.3);
+    direct += T * loss * 0.74 * v * phase * 0.3;
     T *= 1.0 - loss;
   }
   // the waiting apps' shafts, worked out exactly (they're thinner than a mist step):
@@ -370,35 +470,52 @@ void main() {
     vec3 pr = EYE + rd * t;
     float dist = length(pr - (uBeamP[k].xyz + SUN * s)) / ${BEAM_W.toFixed(3)};
     if (dist > 3.0) continue;
-    float dens = ${FOG.toFixed(4)} * exp(-max(pr.z - 1.0, 0.0) / 12.0);
+    float dens = fogAt(pr);
     float path = 2.0 * ${BEAM_W.toFixed(3)} / sqrt(den);
     fog += uBeamC[k] * (uBeamP[k].w * exp(-dist * dist) * min(path, 3.0) * dens * phase * 6.0 * sunVis(pr, false) * exp(-0.045 * t));
   }
   vec3 surf = sky ? vec3(0.021, 0.05, 0.07) + vec3(2.1, 1.84, 1.42) * smoothstep(0.99994, 0.99997, mu) : sc.rgb;
   float off = 1.0 - mu;
-  vec3 veil = mix(vec3(1.0, 0.94, 0.79), uPulseC, uPulseA * 0.5) * (0.035 * exp(-off / 0.04) + 0.9 * exp(-off / 0.004)) * sunVis(EYE + SUN * 0.5, false);
-  o = vec4(surf * T + fog + veil, 1.0);
+  vec3 veil = mix(vec3(1.0, 0.94, 0.79), uPulseC, uPulseA * 0.5) * (0.03 * exp(-off / 0.03) + 0.5 * exp(-off / 0.0022)) * sunVis(EYE + SUN * 0.5, false);
+  o = vec4(surf * T + fog + veil, direct);
 }`;
 
-// cells: average each cell's 2 x 4 samples, grade and expose; rgb 0..1, a = luminance
+// cells: average each cell's 2 x 4 samples, grade and expose, then the
+// reference's last touches, all driven by the direct light the mist scattered
+// (in its units, after our exposure): shadows a little deeper where little
+// light falls, the shafts lifted, and the paper behind the characters pushed
+// to white where the light is strongest (so the glare reads as light, not as
+// a block of heavy characters). Out: ink (rgb, a = luminance) and paper.
 const CELL_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uLight;
 uniform ivec2 uGrid; // cols, rows
 uniform vec3 uTint;
 uniform float uSat, uExpo;
-out vec4 o;
+layout(location = 0) out vec4 oInk;
+layout(location = 1) out vec4 oPaper;
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); // y = the row from the top
   ivec2 sz = textureSize(uLight, 0);
-  vec3 s = vec3(0.0);
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 2; x++) s += texelFetch(uLight, ivec2(c.x * 2 + x, sz.y - 1 - (c.y * 4 + y)), 0).rgb;
+  vec4 s = vec4(0.0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 2; x++) s += texelFetch(uLight, ivec2(c.x * 2 + x, sz.y - 1 - (c.y * 4 + y)), 0);
   s /= 8.0;
-  float l0 = dot(s, vec3(0.2126, 0.7152, 0.0722));
-  s = mix(vec3(l0), s, uSat) * uTint;
-  vec3 e = pow(clamp(-expm1(-2.6 * max(s * uExpo, 0.0)), 0.0, 1.0), vec3(0.75));
-  o = vec4(e, dot(e, vec3(0.2126, 0.7152, 0.0722)));
-}`.replace("expm1(-2.6 * max(s * uExpo, 0.0))", "(exp(-2.6 * max(s * uExpo, 0.0)) - 1.0)");
+  vec3 lin = mix(vec3(dot(s.rgb, LUMA)), s.rgb, uSat) * uTint * uExpo;
+  float direct = s.a * uExpo, luma = dot(lin, LUMA);
+  lin *= 0.84 + 0.16 * sm((direct - 0.2) / 0.55) + 0.39 * sm((direct - 0.47) / 1.38) * (1.0 - sm((luma - 0.71) / 0.71));
+  vec3 rgb = 255.0 * pow(clamp(1.0 - exp(-2.6 * max(lin, 0.0)), 0.0, 1.0), vec3(0.75));
+  float light = dot(lin, LUMA);
+  vec3 paper = vec3(2.0, 4.0, 5.0) + 0.43 * rgb, ink = min(vec3(255.0), rgb * 1.18 + 11.0);
+  paper += 0.18 * sm((direct - 0.65) / 1.05) * (1.0 - sm((light - 0.66) / 0.4)) * (ink - paper);
+  float hl = 0.94 * sm((light - 1.04) / 1.1) * sm((direct - 1.22) / 2.12);
+  vec3 white = vec3(252.0, 255.0, 253.0);
+  paper += hl * (white - paper);
+  ink += 0.4 * hl * (white - ink);
+  oInk = vec4(ink / 255.0, dot(rgb, LUMA) / 255.0);
+  oPaper = vec4(paper / 255.0, 1.0);
+}`;
 
 // characters: the reference's way (see the top)
 const RAMP = " .,:;-=+*ivtcoxzXJ$B#@%";
@@ -407,11 +524,12 @@ const NG = RAMP.length;
 const GLYPH_FS = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uCells;
+uniform sampler2D uCells, uPaper;
 uniform ivec2 uGrid;
 uniform vec2 uCell;  // device px per cell
 uniform float uH;    // device px tall
 uniform float uDens[${NG}];
+uniform float uPlain;
 ${GLYPH_GLSL}
 out vec4 o;
 float hash3(int x, int y, int z) {
@@ -440,9 +558,10 @@ void main() {
   float dx = (lumAt(c + ivec2(1, 0)) - lumAt(c - ivec2(1, 0))) * 0.5;
   float dy = (lumAt(c + ivec2(0, 1)) - lumAt(c - ivec2(0, 1))) * 0.5;
   if (length(vec2(dx, dy)) > 0.12 && l > 0.13 && abs(dx) < 2.0 * abs(dy) && abs(dy) < 2.0 * abs(dx)) g = dx * dy > 0.0 ? ${NG} : ${NG + 1};
-  vec3 paper = vec3(2.0, 4.0, 5.0) + 0.43 * rgb;
-  vec3 ink = min(vec3(255.0), rgb * 1.18 + 11.0);
+  vec3 paper = texelFetch(uPaper, c, 0).rgb * 255.0;
+  vec3 ink = rgb;
   float cov = g == 0 ? 0.0 : glyphInk(float(g), ink, p - vec2(c) * uCell);
+  if (uPlain > 0.5) { o = vec4(cell.rgb, 1.0); return; } // ?plain: the light without characters
   o = vec4(mix(paper, ink, cov) / 255.0, 1.0);
 }`;
 
@@ -521,14 +640,17 @@ function makeRenderer(canvas) {
 
   return {
     layout({ W, H, dpr, cw, ch, cols, rows, fontPx, font, dens }) {
-      if (L) for (const t of [L.scene, L.sceneDepth, L.light, L.cells]) gl.deleteTexture(t);
+      if (L) for (const t of [L.scene, L.sceneDepth, L.light, L.cells, L.paper]) gl.deleteTexture(t);
       const sw = cols * 2, sh = rows * 4;
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
       const scene = tex(sw, sh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT), sceneDepth = tex(sw, sh, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT);
-      const light = tex(sw, sh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT), cells = tex(cols, rows, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT);
+      const light = tex(sw, sh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT), cells = tex(cols, rows, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT), paper = tex(cols, rows, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT);
+      const cellFb = fbo(cells, null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, paper, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       const slots = buildAtlas(gl, atlas, GLYPHS, { cw, ch, dpr, fontPx, font });
-      L = { sw, sh, cols, rows, asp: (cols * cw) / (rows * ch), scene, sceneDepth, light, cells, sceneFb: fbo(scene, sceneDepth), lightFb: fbo(light, null), cellFb: fbo(cells, null), slots, cellPx: [cw * dpr, ch * dpr], dens };
+      L = { sw, sh, cols, rows, asp: (cols * cw) / (rows * ch), scene, sceneDepth, light, cells, paper, sceneFb: fbo(scene, sceneDepth), lightFb: fbo(light, null), cellFb, slots, cellPx: [cw * dpr, ch * dpr], dens };
     },
     draw(f) {
       if (!L) return;
@@ -598,12 +720,14 @@ function makeRenderer(canvas) {
       gl.useProgram(P.glyph.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, L.cells); gl.uniform1i(P.glyph.u.uCells, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlas); gl.uniform1i(P.glyph.u.uAtlas, 1);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, L.paper); gl.uniform1i(P.glyph.u.uPaper, 2);
       gl.uniform1f(P.glyph.u.uAtlasW, L.slots.slotW);
       gl.uniform1f(P.glyph.u.uAtlasH, L.slots.slotH);
       gl.uniform2i(P.glyph.u.uGrid, L.cols, L.rows);
       gl.uniform2f(P.glyph.u.uCell, L.cellPx[0], L.cellPx[1]);
       gl.uniform1f(P.glyph.u.uH, canvas.height);
       gl.uniform1fv(P.glyph.u["uDens[0]"], L.dens);
+      gl.uniform1f(P.glyph.u.uPlain, params.has("plain") ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
   };
@@ -754,6 +878,19 @@ export async function startForest() {
   };
   if (params.has("debug")) {
     window.__frameMs = () => frameMs;
+    // where waiting app i's shaft can be rested on: a sample of CSS px points
+    window.__shaft = (i) => {
+      const keep = { ...pointer }, hits = [];
+      pointer.on = true;
+      for (let y = 0; y < innerHeight; y += 24) for (let x = 0; x < innerWidth; x += 24) {
+        pointer.x = x; pointer.y = y;
+        if (hoverPoint(i)[0] > -9) hits.push([x, y]);
+      }
+      Object.assign(pointer, keep);
+      return hits.length ? { n: hits.length, mid: hits[hits.length >> 1], first: hits[0], last: hits[hits.length - 1] } : null;
+    };
+    window.__step = () => step(performance.now()); // run one frame's state by hand (a hidden tab gets no animation frames)
+    window.__hover = () => ({ pointer: { ...pointer }, HOVER, at: apps.waiting.map((a) => [a.source, a.i, hoverPoint(a.i)]) });
     window.__forest = () => ({ buildMs: BUILD_MS, reduced, birdOn: frame.birdOn, bird: frame.bird, birdT0: BIRD.t0, now: realNow(), leaves: NLEAF, barkTris: NBARK / 3, dims, waiting: apps.waiting.map((a) => ({ source: a.source, at: hoverPoint(a.i) })) });
   }
   if (params.has("demo"))
