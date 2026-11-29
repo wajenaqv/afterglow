@@ -349,6 +349,12 @@ pub fn set_autostart(app: AppHandle, on: bool) -> Result<bool, String> {
 /// destroyed when closed, so it costs no memory the rest of the time
 /// (a hidden webview still holds ~100 MB).
 pub fn show_settings(app: &AppHandle) {
+    show_settings_on(app, "");
+}
+
+/// Open Settings on a page ("" = where it would open anyway). The first start
+/// after installing opens it on "welcome", the first-run setup.
+pub fn show_settings_on(app: &AppHandle, page: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -360,7 +366,7 @@ pub fn show_settings(app: &AppHandle) {
         .inner_size(1040.0, 760.0)
         .min_inner_size(640.0, 480.0)
         // one of settings.rs THEMES, so it needs no escaping; read by index.html
-        .initialization_script(format!("window.__AFTERGLOW_THEME__ = \"{theme}\";"))
+        .initialization_script(format!("window.__AFTERGLOW_THEME__ = \"{theme}\"; window.__AFTERGLOW_PAGE__ = \"{}\";", if page.chars().all(|c| c.is_ascii_lowercase()) { page } else { "" }))
         .background_color(settings_background(&theme))
         .build();
     match built {

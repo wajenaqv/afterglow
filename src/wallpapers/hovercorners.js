@@ -14,6 +14,10 @@
 // without it the label says "[ hold Ctrl · quiet ]" and nothing happens. The
 // waiting list needs no key: it only shows.
 //
+// "calendar" runs nothing either: resting there shows your meetings
+// (calendar.rs), the next one in amber with how long until it starts; with
+// hover.cal_warn on, the corner keeps a mark from 15 minutes before one.
+//
 // "list" is different: it runs nothing. Resting there shows everything
 // waiting (the app's colour, its name, how many, how long ago), kept up to
 // date while you stay, gone when you leave.
@@ -41,7 +45,71 @@ const ARC_MAX = 64; // ...when the action fires
 const ARC_BOTTOM = 48; // bottom corners sit this far up (clear of a taskbar or Dock)
 const MARK_EVERY = 5000; // ms between looks at quiet / pause / awake for the marks
 // actions that leave something on: their corner keeps a mark while it is
-const MARKS = { quiet: (st) => (st.quiet ? (st.quiet_left != null ? `quiet · ${st.quiet_left} min` : "quiet") : ""), pause: (st) => (st.paused ? "paused" : ""), awake: (st) => (st.awake ? "keeping awake" : "") };
+const MARKS = {
+  quiet: (st) => (st.quiet ? (st.quiet_left != null ? `quiet · ${st.quiet_left} min` : "quiet") : ""),
+  pause: (st) => (st.paused ? "paused" : ""),
+  awake: (st) => (st.awake ? "keeping awake" : ""),
+  calendar: (st) => calendarMark(st.meetings, st.prefs?.cal_warn, Date.now()),
+};
+const MARK_BEFORE = 15 * 60_000; // the calendar's mark shows this long before a meeting
+const SOON = 60 * 60_000; // the agenda counts down to a meeting this close
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const hhmm = (ms) => {
+  const d = new Date(ms);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const dayKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const inMin = (ms) => {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h ${pad2(m % 60)}`;
+};
+
+/** The calendar corner's mark: "standup in 12 min", "now: standup" */
+export function calendarMark(meetings, warn, now) {
+  if (!meetings?.length || !warn || warn === "none") return "";
+  const timed = meetings.filter((m) => !m.all_day);
+  const starting = timed.find((m) => m.start <= now && now - m.start < 5 * 60_000);
+  if (starting) return `now: ${starting.title}`;
+  const next = timed.find((m) => m.start > now && m.start - now <= MARK_BEFORE);
+  return next ? `${next.title} ${inMin(next.start - now)}` : "";
+}
+
+/** The calendar corner's text: meetings grouped by day, in local time.
+ * range: today | two (today and tomorrow) | next5 */
+export function calendarHTML(meetings, { range = "two", status = "" } = {}, now = Date.now()) {
+  const today = new Date(now);
+  const tomorrow = new Date(now + 86_400_000);
+  const keyOf = (m) => (m.all_day ? m.day : dayKey(new Date(m.start)));
+  let list = (meetings ?? []).filter((m) => {
+    const k = keyOf(m);
+    if (range === "today") return k === dayKey(today);
+    if (range === "next5") return m.all_day ? k >= dayKey(today) : m.end > now;
+    return k === dayKey(today) || k === dayKey(tomorrow);
+  });
+  if (range === "next5") list = list.slice(0, 5);
+  if (!list.length) return `<b>[ ${esc(status || (range === "today" ? "no more meetings today" : "no meetings coming up"))} ]</b>`;
+  const name = (k) => {
+    const [y, mo, d] = k.split("-").map(Number);
+    const date = new Date(y, mo - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }).toLowerCase();
+    return k === dayKey(today) ? `today · ${date}` : k === dayKey(tomorrow) ? `tomorrow · ${date}` : date;
+  };
+  const next = list.find((m) => !m.all_day && m.start > now);
+  const width = Math.min(26, Math.max(...list.map((m) => m.title.length)));
+  let day = "";
+  const out = [];
+  for (const m of list) {
+    const k = keyOf(m);
+    if (k !== day) out.push(`<span class="cal-day">${esc(name((day = k)))}</span>`);
+    const title = esc(m.title.slice(0, 26).padEnd(width));
+    if (m.all_day) out.push(`  <span class="cal-all">all day</span>  ${title}`);
+    else if (m.end <= now) out.push(`<span class="cal-past">  ${hhmm(m.start)}  ${title}</span>`);
+    else if (m.start <= now) out.push(`<span class="cal-now">▸ ${hhmm(m.start)}  ${title}  now</span>`);
+    else if (m === next && m.start - now <= SOON) out.push(`<span class="cal-soon">◆ ${hhmm(m.start)}  ${title}  ${inMin(m.start - now)}</span>`);
+    else out.push(`• <b>${hhmm(m.start)}</b>  ${title}`);
+  }
+  return out.join("\n");
+}
 const LIST_EVERY = 2000; // ms between looks while the list is up
 const LIST_MAX = 8; // lines unless the settings say (list_lines); the rest as "and 3 more"
 const JOB_WORDS = { needs: "needs you", done: "done", failed: "failed" };
@@ -87,6 +155,12 @@ function css() {
     }
     .hover-corner.on { opacity: 1; }
     .hover-corner.list { line-height: 1.5; }
+    .hover-corner .cal-day { color: var(--bright); }
+    .hover-corner .cal-past { color: rgba(var(--glow), .3); }
+    .hover-corner .cal-now { color: var(--bright); text-shadow: 0 0 8px rgba(255, 255, 255, .4); }
+    .hover-corner .cal-soon { color: #ffb340; text-shadow: 0 0 6px rgba(255, 179, 64, .5); }
+    .hover-corner .cal-all { color: rgba(var(--glow), .6); }
+    .hc-mark.cal::before { color: #ffb340; text-shadow: 0 0 6px rgba(255, 179, 64, .9); }
     .hover-corner b { font-weight: 400; color: var(--fg); text-shadow: 0 0 6px rgba(var(--glow), var(--glow-a)); }
     .hover-corner b.head { color: var(--bright); }
     .hover-corner.said { font-size: 15px; }
@@ -264,6 +338,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
         if (!m) continue;
         if (text) {
           m.textContent = text;
+          m.classList.toggle("cal", action === "calendar");
           Object.assign(m.style, at(s.fr, corner, EDGE_X, corner.startsWith("bottom") ? EDGE_BOTTOM : EDGE_TOP));
         }
         // hidden while you're resting in that corner (its label says it)
@@ -365,7 +440,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
         const why = st.reasons?.[s.i];
         const hidden = why !== undefined ? why === "covered" || why === "fullscreen" : s.fr.paused && !(s.action === "pause" && st.paused);
         if (hidden) return;
-        if (s.action === "list") {
+        if (s.action === "list" || s.action === "calendar") {
           s.listTimer = setTimeout(() => ask === s.ask && showList(s, st), Math.max(0, WAIT - (performance.now() - s.since)));
           return;
         }
@@ -383,7 +458,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
   // the "list" corner: shown while you stay, looked at again every so often
   function showList(s, st) {
     s.el.classList.add("list");
-    s.el.innerHTML = listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
+    s.el.innerHTML = s.action === "calendar" ? calendarHTML(st.meetings, { range: cfg.cal_range, status: st.calendar_status }) : listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
     clearTimeout(s.hideTimer);
     s.el.classList.add("on");
     clearTimeout(s.listTimer);
@@ -398,7 +473,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
 
   function leave(s) {
     clearTimeout(s.listTimer);
-    if (s.action === "list") {
+    if (s.action === "list" || s.action === "calendar") {
       s.el.classList.remove("on");
       setTimeout(() => !s.corner && s.el.classList.remove("list"), 400);
     }

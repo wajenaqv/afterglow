@@ -14,11 +14,12 @@ const REDIRECT_LOCALHOST = "http://localhost:47812/callback";
 
 export const GUIDES = {
   gmail: {
-    intro: "Your unread inbox count. Google needs you to register AfterGlow as your own app (free, about 5 minutes, once). AfterGlow only asks to read label counts, never emails.",
+    intro: "Your unread inbox count, and your meetings for the calendar corner. Google needs you to register AfterGlow as your own app (free, about 5 minutes, once). AfterGlow only asks to read label counts and your calendar, never emails, and never changes anything.",
     time: "about 5 minutes",
     steps: [
       ["Open ", { link: "Google Cloud Console", url: "https://console.cloud.google.com/projectcreate" }, " and sign in with your Gmail account. Create a project named ", { copy: "AfterGlow" }, " and click ", { b: "Create" }, "."],
       ["Turn on the Gmail API: open ", { link: "Gmail API", url: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" }, ", check the AfterGlow project is selected at the top, and click ", { b: "Enable" }, "."],
+      ["For the calendar corner, turn on the ", { link: "Google Calendar API", url: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" }, " the same way: ", { b: "Enable" }, ". (Skip it if you only want the inbox count.)"],
       ["Set up sign-in: open ", { link: "Google Auth Platform", url: "https://console.cloud.google.com/auth/overview" }, ", click ", { b: "Get started" }, ". App name ", { copy: "AfterGlow" }, ", your email as support email, audience ", { b: "External" }, ", your email again as contact, agree and ", { b: "Create" }, "."],
       ["Keep it signed in: in ", { link: "Audience", url: "https://console.cloud.google.com/auth/audience" }, " click ", { b: "Publish app" }, ", then ", { b: "Confirm" }, ". (Left in testing, Google signs you out every 7 days.)"],
       ["Create the key: in ", { link: "Clients", url: "https://console.cloud.google.com/auth/clients" }, " click ", { b: "Create client" }, ", application type ", { b: "Desktop app" }, ", name ", { copy: "AfterGlow" }, ", ", { b: "Create" }, ". No redirect URI is needed for a desktop app."],
@@ -26,7 +27,7 @@ export const GUIDES = {
     ],
   },
   outlook: {
-    intro: "Your unread Outlook inbox count (Outlook.com, Hotmail or work accounts). Microsoft needs you to register AfterGlow as your own app (free, about 3 minutes, once).",
+    intro: "Your unread Outlook inbox count (Outlook.com, Hotmail or work accounts), and your meetings for the calendar corner. Microsoft needs you to register AfterGlow as your own app (free, about 3 minutes, once).",
     time: "about 3 minutes",
     steps: [
       ["Open ", { link: "Microsoft Entra → App registrations", url: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" }, " and sign in with your Microsoft account. Click ", { b: "New registration" }, "."],

@@ -56,6 +56,11 @@ pub struct Settings {
     pub new_apps_blocked: bool,
     /// The apps page's first-time card was finished or skipped
     pub apps_setup_done: bool,
+    /// The first-run setup (Settings → welcome) was finished or skipped. New
+    /// installs start without it; a settings file from before it existed
+    /// counts as done, so people who already use AfterGlow never see it.
+    #[serde(default = "setup_done_before_setup")]
+    pub setup_done: bool,
     /// What older versions saved instead; load() turns them into apps
     #[serde(skip_serializing)]
     pub rules: Vec<crate::apps::Rule>,
@@ -102,6 +107,10 @@ pub const RENDERERS: &[&str] = &["auto", "gpu", "cpu"];
 /// The themes (Settings → general)
 pub const THEMES: &[&str] = &["afterglow", "dark", "light"];
 
+fn setup_done_before_setup() -> bool {
+    true
+}
+
 fn theme_before_themes() -> String {
     "afterglow".into()
 }
@@ -122,6 +131,7 @@ impl Default for Settings {
             apps: Default::default(),
             new_apps_blocked: false,
             apps_setup_done: false,
+            setup_done: false,
             rules: Vec::new(),
             rotate: Default::default(),
             steam: Default::default(),
@@ -359,6 +369,15 @@ pub fn set_renderer(app: AppHandle, renderer: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_installs_get_the_first_run_setup() {
+        // a settings file from an earlier version: no setup
+        let old: Settings = serde_json::from_str(r#"{"wallpaper": "paws"}"#).unwrap();
+        assert!(old.setup_done);
+        // no file yet (a new install): the setup opens
+        assert!(!Settings::default().setup_done);
+    }
 
     #[test]
     fn scramble_off_moves_to_the_jellies() {

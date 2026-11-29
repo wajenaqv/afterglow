@@ -31,9 +31,14 @@ use crate::signals;
 use crate::extras::CORNERS;
 
 /// What a corner can do ("" = nothing)
-pub const CORNER_ACTIONS: &[&str] = &["", "list", "quiet", "seen", "pause", "next", "awake"];
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "list", "quiet", "seen", "pause", "next", "awake"];
+pub const THINGS: &[&str] = &["clock", "playing", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+/// The calendar corner's choices: which meetings, what happens before one,
+/// and whether titles show
+pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
+pub const CAL_WARNS: &[&str] = &["none", "mark", "pulse"];
+pub const CAL_TITLES: &[&str] = &["show", "busy"];
 /// The waiting list's choices of lines
 pub const LIST_LINES: &[u32] = &[5, 8, 12];
 /// How long quiet lasts, in minutes (0 = until you end it)
@@ -56,11 +61,27 @@ pub struct Hover {
     /// Actions fire only while Ctrl (Control on macOS) is held, so resting
     /// in a corner by accident does nothing
     pub hold_ctrl: bool,
+    /// The calendar corner (calendar.rs): today | two (today and tomorrow) |
+    /// next5; before a meeting none | mark (15 min before) | pulse (and a
+    /// pulse when it starts); titles show | busy
+    pub cal_range: String,
+    pub cal_warn: String,
+    pub cal_titles: String,
 }
 
 impl Default for Hover {
     fn default() -> Self {
-        Hover { on: true, corners: BTreeMap::new(), quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false }
+        Hover {
+            on: true,
+            corners: BTreeMap::new(),
+            quiet_minutes: 60,
+            list_lines: 8,
+            list_jobs: true,
+            hold_ctrl: false,
+            cal_range: "two".into(),
+            cal_warn: "mark".into(),
+            cal_titles: "show".into(),
+        }
     }
 }
 
@@ -71,8 +92,18 @@ impl Hover {
         if !QUIET_MINUTES.contains(&self.quiet_minutes) {
             self.quiet_minutes = Hover::default().quiet_minutes;
         }
+        let d = Hover::default();
         if !LIST_LINES.contains(&self.list_lines) {
-            self.list_lines = Hover::default().list_lines;
+            self.list_lines = d.list_lines;
+        }
+        if !CAL_RANGES.contains(&self.cal_range.as_str()) {
+            self.cal_range = d.cal_range;
+        }
+        if !CAL_WARNS.contains(&self.cal_warn.as_str()) {
+            self.cal_warn = d.cal_warn;
+        }
+        if !CAL_TITLES.contains(&self.cal_titles.as_str()) {
+            self.cal_titles = d.cal_titles;
         }
         self
     }
@@ -167,6 +198,10 @@ pub struct HoverState {
     pub reasons: Vec<String>,
     /// Everything waiting, also while quiet (that's when you'd peek)
     pub list: Vec<Waiting>,
+    /// The calendar corner's meetings (titles already "busy" if chosen), and
+    /// why there are none ("" when fine)
+    pub meetings: Vec<crate::calendar::Meeting>,
+    pub calendar_status: String,
     pub prefs: Hover,
 }
 
@@ -190,6 +225,7 @@ fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
 #[tauri::command]
 pub fn hover_state(app: AppHandle, window: tauri::WebviewWindow) -> HoverState {
     let prefs = app.state::<Host>().settings.lock().unwrap().hover.clone();
+    let (meetings, calendar_status) = crate::calendar::meetings_for_corner(&app);
     HoverState {
         can_next: crate::extras::has_next(&app),
         reasons: host::pause_reasons(&app, window.label()),
@@ -199,6 +235,8 @@ pub fn hover_state(app: AppHandle, window: tauri::WebviewWindow) -> HoverState {
         awake: crate::awake::by_hand(&app),
         waiting: signals::all_lanterns(&app).len(),
         list: waiting_list(&app),
+        meetings,
+        calendar_status,
         prefs,
     }
 }
@@ -318,6 +356,7 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
     host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
     host::emit_to_walls(&app, "hover", snapshot.hover.clone());
     crate::nowplaying::nudge(&app);
+    crate::calendar::nudge(&app);
     crate::alog!("afterglow: corners: {m:?}");
     Ok(m)
 }
@@ -354,7 +393,8 @@ mod tests {
         corners.insert("middle".to_string(), "quiet".to_string());
         corners.insert("top-right".to_string(), "explode".to_string());
         corners.insert("bottom-left".to_string(), "".to_string());
-        let h = Hover { on: true, corners, quiet_minutes: 7, list_lines: 3, list_jobs: true, hold_ctrl: false }.tidy();
+        let h = Hover { corners, quiet_minutes: 7, list_lines: 3, cal_range: "week".into(), ..Hover::default() }.tidy();
+        assert_eq!(h.cal_range, "two");
         assert_eq!(h.list_lines, 8);
         assert_eq!(h.corners.len(), 1);
         assert_eq!(h.corners["top-left"], "quiet");

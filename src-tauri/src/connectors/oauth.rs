@@ -42,8 +42,9 @@ pub const GOOGLE: Provider = Provider {
     id: "gmail",
     auth_url: "https://accounts.google.com/o/oauth2/v2/auth",
     token_url: "https://oauth2.googleapis.com/token",
-    // read label counts only (no message content)
-    scopes: "https://www.googleapis.com/auth/gmail.labels",
+    // read label counts only (no message content), and the calendar
+    // read-only for the calendar corner (calendar.rs)
+    scopes: "https://www.googleapis.com/auth/gmail.labels https://www.googleapis.com/auth/calendar.readonly",
     host: "127.0.0.1",
     extra: &[("access_type", "offline"), ("prompt", "consent")],
 };
@@ -52,8 +53,9 @@ pub const MICROSOFT: Provider = Provider {
     id: "outlook",
     auth_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    // the inbox's unread count (basic mail data, not message bodies)
-    scopes: "offline_access Mail.ReadBasic",
+    // the inbox's unread count (basic mail data, not message bodies), and
+    // meetings' times and titles for the calendar corner (calendar.rs)
+    scopes: "offline_access Mail.ReadBasic Calendars.ReadBasic",
     host: "localhost",
     extra: &[],
 };

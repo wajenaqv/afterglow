@@ -1,0 +1,196 @@
+// Settings → welcome: the first-run setup (apps.rs finish_setup). The first
+// time AfterGlow starts after installing, Settings opens here (tray.rs
+// show_settings_on, lib.rs). Five steps, each one optional:
+//   welcome     what AfterGlow is
+//   wallpaper   six to start with, live; a click shows it at once
+//   your apps   switch on the notification listener (or the Dock on a Mac)
+//               and wait for a real message to check it works
+//   corners     the clock, what's waiting and quiet, and "only with Ctrl"
+//   done        where the tray icon is, and start at login
+// "skip setup" jumps to the last step. Finishing marks the setup done and
+// opens the wallpaper page. The sidebar is hidden while it's open.
+
+import { WALLPAPERS } from "./wallpapers/catalog.js";
+import markSvg from "../assets/icon/mark.svg?raw";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const STEPS = ["welcome", "wallpaper", "your apps", "corners", "done"];
+const STARTERS = ["jellyfish", "big-jellyfish", "clock", "silk", "sakura", "constellation"];
+const LISTENER_NAMES = { notifications: "Windows notifications", dock: "Dock badges" };
+const KEY = /Mac/.test(navigator.userAgent) ? "Control" : "Ctrl";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/** choose(id): main.js's, shows a wallpaper; settings(): main.js's settings;
+ * done(): after finishing (reloads the pages). Returns { show() } */
+export function startWelcome({ invoke, choose, settings, done }) {
+  const page = $("#page-welcome");
+  const body = $("#wl-body");
+  const S = { step: 0, listener: null, listenedAt: 0, heard: "", corners: { clock: true, list: true, quiet: true }, ctrl: false, login: true };
+  let poll = 0;
+
+  function paint() {
+    $("#wl-steps").innerHTML = STEPS.map((s, i) => `<span class="${i < S.step ? "done" : i === S.step ? "now" : "todo"}">${s}</span>`).join("");
+    $("#wl-back").hidden = S.step === 0;
+    $("#wl-skip").hidden = S.step === STEPS.length - 1;
+    $("#wl-next").textContent = S.step === 0 ? "start" : S.step === STEPS.length - 1 ? "done" : S.step === 2 && !S.listener?.on ? "not now" : "next";
+    $("#cmd").textContent = `setup ${STEPS[S.step].replace(" ", "-")}`;
+    clearInterval(poll);
+    if (S.step === 0) body.innerHTML = welcome();
+    if (S.step === 1) wallpaper();
+    if (S.step === 2) apps();
+    if (S.step === 3) body.innerHTML = corners();
+    if (S.step === 4) body.innerHTML = finish();
+  }
+
+  const welcome = () => `<div class="wl-mark">${markSvg}</div>
+    <h2>Welcome to AfterGlow</h2>
+    <p class="wl-lede">A live wallpaper that lights up when something's waiting for you. A minute to set up; you can change everything later in Settings.</p>
+    <ul class="wl-list"><li>pick a wallpaper</li><li>let your apps light it up</li><li>put the clock and quiet in your corners</li></ul>`;
+
+  // ---- wallpaper: live previews only while this step shows ----
+  function wallpaper() {
+    const showing = settings().wallpaper;
+    body.innerHTML = `<h2>Pick a wallpaper</h2>
+      <p class="wl-lede">It shows on every monitor as soon as you pick it. There are ${WALLPAPERS.length} in Settings; here are a few to start.</p>
+      <div class="wl-tiles">${STARTERS.map((id) => {
+        const w = WALLPAPERS.find((x) => x.id === id);
+        return `<button type="button" class="wl-tile" data-wall="${id}" aria-pressed="${id === showing}"><iframe tabindex="-1" aria-hidden="true" src="/wallpapers/${id}.html?preview&hover=0"></iframe><span class="wl-name"><span>${esc(w?.name.toLowerCase() ?? id)}</span><span class="wl-on">${id === showing ? "● showing" : ""}</span></span></button>`;
+      }).join("")}</div>`;
+  }
+
+  // ---- your apps: the notification listener, and a real message to check ----
+  async function loadListener() {
+    const list = await invoke("connectors_state").catch(() => []);
+    S.listener = list.find((c) => c.id === "notifications" || c.id === "dock") ?? null;
+  }
+  async function apps() {
+    await loadListener();
+    paintApps();
+    // a message heard after switching on = it works
+    poll = setInterval(async () => {
+      await loadListener();
+      if (S.listener?.on && !S.heard) {
+        const st = await invoke("apps_state").catch(() => null);
+        const heard = st?.apps?.filter((a) => a.seen >= S.listenedAt).sort((a, b) => b.seen - a.seen)[0];
+        if (heard) S.heard = heard.name;
+      }
+      if (S.step === 2) paintApps();
+    }, 2000);
+  }
+  function paintApps() {
+    const l = S.listener;
+    $("#wl-next").textContent = l?.on ? "next" : "not now";
+    if (!l) {
+      body.innerHTML = `<h2>Let your apps light it up</h2><p class="wl-lede">This computer can't share its notifications with AfterGlow. Gmail, Outlook, Steam and Spotify can still light it up: connect them later on the apps page.</p>`;
+      return;
+    }
+    const name = LISTENER_NAMES[l.id] ?? l.name;
+    const working = l.on && l.status?.state === "ok";
+    const problem = l.on && !working && l.status?.state && l.status.state !== "off" ? l.status.text : "";
+    body.innerHTML = `<h2>Let your apps light it up</h2>
+      <p class="wl-lede">AfterGlow sees which app has a message and how many, never what it says.</p>
+      <div class="status-line" id="wl-listen" data-state="${working ? "on" : problem ? "warn" : "off"}">
+        <span class="sl-dot"></span>
+        <div class="sl-what"><b>${l.on ? (working ? `Listening to ${esc(name)}` : "Starting…") : "Not listening"}</b><span>${l.on ? esc(problem || (working ? "it lights up when an app gets a message" : "")) : `click to turn it on${l.id === "dock" ? "; macOS asks for Accessibility once" : "; Windows asks you once"}`}</span></div>
+        <button type="button" class="sl-switch" role="switch" aria-checked="${l.on}"><span class="sw-word">${l.on ? "on" : "off"}</span></button>
+      </div>
+      ${working ? `<p class="wl-check"><span class="${S.heard ? "ok" : ""}">${S.heard ? "[x]" : "[>]"}</span> ${S.heard ? `a message from <b>${esc(S.heard)}</b> was heard: it works` : `send yourself a message in any app to check it works <span class="dim">· listening…</span>`}</p>` : ""}
+      ${S.heard ? `<p class="dim">Apps appear in Settings → apps the first time they notify you; untick any you don't want lighting up.</p>` : ""}`;
+  }
+
+  // ---- corners ----
+  const corners = () => {
+    const c = S.corners;
+    const row = (k, on, label, note) => `<label class="wl-opt" data-c="${k}"><span class="wl-x ${on ? "on" : ""}">${on ? "[x]" : "[ ]"}</span><span>${label} <small>${note}</small></span></label>`;
+    return `<h2>Your corners</h2>
+      <p class="wl-lede">Each corner of your desktop can hold one thing. Rest the cursor there to see it or set it off. Here's a start; move things later on the corners page.</p>
+      <div class="wl-corners">
+        <div class="wl-mini"><span class="tl ${c.list ? "" : "off"}">waiting 2\n• WhatsApp  2\n• Slack     1</span><span class="tr ${c.clock ? "" : "off"}">10:02</span><span class="bl ${c.quiet ? "" : "off"}">[ quiet ]</span></div>
+        <div class="wl-opts">
+          ${row("clock", c.clock, "the clock", "top right")}
+          ${row("list", c.list, "what's waiting", "top left · a list of apps with messages")}
+          ${row("quiet", c.quiet, "quiet", "bottom left · just the wallpaper for an hour")}
+          <div class="wl-gap"></div>
+          ${row("ctrl", S.ctrl, `only while holding ${KEY}`, "so passing by never sets anything off")}
+        </div>
+      </div>`;
+  };
+  // put the picked things in their corners (and take out the ones unticked)
+  async function saveCorners() {
+    const s = await invoke("get_settings").catch(() => ({}));
+    const want = [
+      ["top-right", "clock", S.corners.clock],
+      ["top-left", "list", S.corners.list],
+      ["bottom-left", "quiet", S.corners.quiet],
+    ];
+    for (const [corner, thing, on] of want) await invoke("set_corner", { corner, thing: on ? thing : "" }).catch(() => {});
+    await invoke("set_hover", { hover: { ...(s.hover ?? {}), hold_ctrl: S.ctrl } }).catch(() => {});
+  }
+
+  // ---- done ----
+  const finish = () => `<h2>You're set</h2>
+    <p class="wl-lede">AfterGlow lives in the ${/Mac/.test(navigator.userAgent) ? "menu bar" : "tray, by the clock on your taskbar"}. Click its AG for your wallpapers, pause, keep awake and Settings.</p>
+    <div class="wl-opts"><label class="wl-opt" data-c="login"><span class="wl-x ${S.login ? "on" : ""}">${S.login ? "[x]" : "[ ]"}</span><span>start AfterGlow when I log in</span></label></div>
+    <p class="dim wl-after">Settings opens on the wallpaper page next. Close it any time: AfterGlow keeps running.</p>`;
+
+  async function next() {
+    if (S.step === 3) await saveCorners();
+    if (S.step < STEPS.length - 1) {
+      S.step++;
+      return paint();
+    }
+    await invoke("set_autostart", { on: S.login }).catch(() => {});
+    await invoke("finish_setup").catch(() => {});
+    done();
+  }
+
+  page.addEventListener("click", async (e) => {
+    if (e.target.closest("#wl-next")) return next();
+    if (e.target.closest("#wl-back")) {
+      S.step = Math.max(0, S.step - 1);
+      return paint();
+    }
+    if (e.target.closest("#wl-skip")) {
+      S.step = STEPS.length - 1;
+      return paint();
+    }
+    const tile = e.target.closest(".wl-tile");
+    if (tile) {
+      await choose(tile.dataset.wall);
+      for (const t of $$(".wl-tile", page)) {
+        t.setAttribute("aria-pressed", String(t === tile));
+        $(".wl-on", t).textContent = t === tile ? "● showing" : "";
+      }
+      return;
+    }
+    // the switch (a click anywhere on its box reaches it through main.js)
+    if (e.target.closest("#wl-listen .sl-switch") && S.listener) {
+      const on = !S.listener.on;
+      if (on) S.listenedAt = Date.now();
+      S.heard = "";
+      await invoke("set_connector", { id: S.listener.id, on }).catch(() => {});
+      await loadListener();
+      return paintApps();
+    }
+    const opt = e.target.closest("[data-c]");
+    if (opt) {
+      const k = opt.dataset.c;
+      if (k === "ctrl") S.ctrl = !S.ctrl;
+      else if (k === "login") S.login = !S.login;
+      else S.corners[k] = !S.corners[k];
+      body.innerHTML = S.step === 3 ? corners() : finish();
+    }
+  });
+
+  return {
+    show() {
+      S.step = 0;
+      paint();
+    },
+    leave() {
+      clearInterval(poll);
+      body.innerHTML = ""; // the live previews go with it
+    },
+  };
+}

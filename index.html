@@ -44,6 +44,18 @@
         <p class="prompt"><span class="ps">$</span> afterglow <span id="cmd">wallpaper</span><span class="cursor" aria-hidden="true"> </span></p>
 
         <!-- wallpaper -->
+        <!-- the first-run setup (src/welcomepage.js): the sidebar hides while it's open -->
+        <section id="page-welcome" data-page="welcome" hidden>
+          <div class="wl-steps" id="wl-steps"></div>
+          <div class="wl-body" id="wl-body"></div>
+          <div class="wl-foot">
+            <button type="button" class="wl-link" id="wl-skip">skip setup, I'll explore</button>
+            <span class="wl-spacer"></span>
+            <button type="button" id="wl-back">back</button>
+            <button type="button" class="wl-main" id="wl-next">start</button>
+          </div>
+        </section>
+
         <section id="page-wallpaper" data-page="wallpaper">
           <h2>wallpaper</h2>
           <p class="dim hint">Every monitor shows the one you pick. Click one to see what it does and set it up.</p>
@@ -161,6 +173,22 @@
                   <div class="seg" role="group" aria-label="lines"><button type="button" data-hover="list_lines" data-v="5">5</button><button type="button" data-hover="list_lines" data-v="8">8</button><button type="button" data-hover="list_lines" data-v="12">12</button></div>
                   <span>jobs</span>
                   <div class="seg" role="group" aria-label="jobs"><button type="button" data-hover="list_jobs" data-v="true">listed too</button><button type="button" data-hover="list_jobs" data-v="false">apps only</button></div>
+                </div>
+              </div>
+
+              <!-- the calendar (calendar.rs) -->
+              <div class="cn-panel" data-for="calendar" hidden>
+                <h4>calendar</h4>
+                <p class="cn-about">Your meetings while you rest in the corner. Read-only: AfterGlow never changes your calendar, and titles stay on this computer.</p>
+                <div class="cn-rows">
+                  <span>calendars</span>
+                  <div class="cn-now cal-accounts" id="cal-accounts"></div>
+                  <span>shows</span>
+                  <div><div class="seg" role="group" aria-label="which meetings"><button type="button" data-hover="cal_range" data-v="today">today</button><button type="button" data-hover="cal_range" data-v="two">today and tomorrow</button><button type="button" data-hover="cal_range" data-v="next5">next 5</button></div><p class="dim row-hint" id="cal-range-hint"></p></div>
+                  <span>before a meeting</span>
+                  <div><div class="seg" role="group" aria-label="before a meeting"><button type="button" data-hover="cal_warn" data-v="none">nothing</button><button type="button" data-hover="cal_warn" data-v="mark">a mark</button><button type="button" data-hover="cal_warn" data-v="pulse">mark and pulse</button></div><p class="dim row-hint" id="cal-warn-hint"></p></div>
+                  <span>titles</span>
+                  <div><div class="seg" role="group" aria-label="titles"><button type="button" data-hover="cal_titles" data-v="show">show</button><button type="button" data-hover="cal_titles" data-v="busy">just "busy"</button></div><p class="dim row-hint" id="cal-titles-hint"></p></div>
                 </div>
               </div>
 
@@ -452,6 +480,7 @@
             <label><input type="checkbox" id="autostart" /> start at login</label>
             <label><input type="checkbox" id="boot" /> terminal start-up animation <span class="dim">a few lines type out when Settings opens; click or press a key to skip</span></label>
           </div>
+          <p class="hint"><a href="#welcome">run the setup again</a> <span class="dim">the five steps from the first start: wallpaper, apps, corners</span></p>
           <h3 class="sub">updates</h3>
           <div id="update-status" class="status-line">
             <span class="sl-dot"></span>

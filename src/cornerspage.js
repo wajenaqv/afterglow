@@ -15,7 +15,7 @@
 
 import { hoverClock } from "./wallpapers/hoverclock.js";
 import { nowPlaying } from "./wallpapers/nowplaying.js";
-import { hoverCorners, labelFor, listHTML } from "./wallpapers/hovercorners.js";
+import { hoverCorners, labelFor, listHTML, calendarHTML } from "./wallpapers/hovercorners.js";
 import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
@@ -30,15 +30,32 @@ export const THINGS = {
   clock: { name: "clock", kind: "shows" },
   playing: { name: "now playing", kind: "shows" },
   list: { name: "waiting list", kind: "shows" },
+  calendar: { name: "calendar", kind: "shows" },
   quiet: { name: "quiet", kind: "does" },
   seen: { name: "all seen", kind: "does", about: "Everything waiting counts as seen: the lanterns go out." },
   pause: { name: "pause", kind: "does", about: "Pauses the wallpaper, or plays it again." },
   next: { name: "next wallpaper", kind: "does", about: "Switches to the next wallpaper in the rotation's list." },
   awake: { name: "keep awake", kind: "does", about: "Keeps the computer awake until you rest here again." },
 };
-const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false };
+const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two", cal_warn: "mark", cal_titles: "show" };
 // a song for the picture when nothing plays
 const SAMPLE = { player: "sample", player_name: "Sample", title: "Low Tide", artist: "Harbour Lights", album: "", playing: true, position_ms: 72000, length_ms: 214000, at: Date.now(), cover: "", song: "sample" };
+// a day of meetings for the picture when the calendar has none yet
+function sampleMeetings(now = Date.now()) {
+  const at = (h, m, days = 0) => {
+    const d = new Date(now + days * 86_400_000);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  const soon = now + 12 * 60_000;
+  return [
+    { start: at(8, 30), end: at(9, 0), title: "inbox zero", all_day: false, day: "" },
+    { start: soon, end: soon + 15 * 60_000, title: "standup", all_day: false, day: "" },
+    { start: soon + 90 * 60_000, end: soon + 150 * 60_000, title: "design review", all_day: false, day: "" },
+    { start: at(9, 30, 1), end: at(10, 30, 1), title: "planning", all_day: false, day: "" },
+  ].sort((a, b) => a.start - b.start);
+}
+const GOOGLE_CALENDAR_API = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
 const SAMPLE_LIST = [
   { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 },
   { name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 },
@@ -68,6 +85,18 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
   let mode = "edit";
   let st = { quiet: false, quiet_left: null, paused: false, awake: false, waiting: 0, list: [] };
   let track = null;
+  let cal = { accounts: [], status: "", count: 0 }; // calendar_state, for its panel
+  let calHTML = "";
+  // the calendar panel's buttons: an account's guide on the apps page, or Google's console
+  page.addEventListener("click", (e) => {
+    const guide = e.target.closest("[data-cal-guide]");
+    if (guide) {
+      document.dispatchEvent(new CustomEvent("open-connection", { detail: guide.dataset.calGuide }));
+      location.hash = "#apps";
+    }
+    const link = e.target.closest("[data-cal-open]");
+    if (link) invoke("open_link", { url: link.dataset.calOpen }).catch(() => window.open(link.dataset.calOpen, "_blank", "noopener"));
+  });
   let shownSong = "";
   const told = {}; // what each part of the picture was last told (drawPicture)
 
@@ -123,8 +152,13 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
         const right = corner.endsWith("right");
         const bottom = corner.startsWith("bottom");
         const pos = `${right ? "right" : "left"}:36px;${bottom ? "bottom:72px" : "top:30px"}`;
-        const text = thing === "list" ? listHTML(st.list?.length ? st.list : SAMPLE_LIST, { lines: hover.list_lines, jobs: hover.list_jobs }) : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
-        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" ? text : esc(text)}</pre>`;
+        const text =
+          thing === "list"
+            ? listHTML(st.list?.length ? st.list : SAMPLE_LIST, { lines: hover.list_lines, jobs: hover.list_jobs })
+            : thing === "calendar"
+              ? calendarHTML(st.meetings?.length ? st.meetings : sampleMeetings(), { range: hover.cal_range })
+              : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
+        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" || thing === "calendar" ? text : esc(text)}</pre>`;
       })
       .join("");
   }
@@ -247,6 +281,36 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       $("#cn-action-about").textContent = THINGS[here].about;
     }
     for (const b of $$("[data-hover]", page)) b.setAttribute("aria-pressed", String(String(hover[b.dataset.hover]) === b.dataset.v));
+    // the calendar's panel: which accounts it reads, and what each choice does
+    if (here === "calendar") {
+      // one line per account, each with the one thing that gets it reading
+      const line = (a) => {
+        const [mark, text, act] = !a.set_up
+          ? ["[ ]", "not connected", `<button type="button" data-cal-guide="${a.id}">set up ${a.name}</button>`]
+          : !a.signed_in
+            ? ["[ ]", "signed out", `<button type="button" data-cal-guide="${a.id}">sign in</button>`]
+            : a.problem === "sign_in_again"
+              ? ["[!]", "signed in before AfterGlow asked for the calendar: sign in once more to allow it", `<button type="button" data-cal-guide="${a.id}">sign in again</button>`]
+              : a.problem === "turn_on_api"
+                ? ["[!]", "the Google Calendar API is off in your AfterGlow project", `<button type="button" data-cal-open="${GOOGLE_CALENDAR_API}">turn it on ↗</button>`]
+                : a.problem
+                  ? ["[!]", esc(a.problem), `<button type="button" data-cal-guide="${a.id}">open the guide</button>`]
+                  : ["[x]", "reading your calendar", ""];
+        return `<span class="cal-acct"><span class="${mark === "[x]" ? "cal-ok" : mark === "[!]" ? "cal-bad" : "dim"}">${mark}</span> <b>${a.name}</b> <span class="dim">${text}</span> ${act}</span>`;
+      };
+      const accts = cal.accounts ?? [];
+      const reading = accts.filter((a) => a.signed_in && !a.problem).length;
+      const html =
+        accts.map(line).join("") +
+        (reading
+          ? `<span class="dim cal-sum">${cal.count} meeting${cal.count === 1 ? "" : "s"} in the next two days</span>`
+          : `<span class="dim cal-sum">Never done this? The guide on the apps page walks you through it: Google takes about 5 minutes, Outlook about 3, once. Either one is enough.</span>`);
+      // rewritten only when it changes: a rewrite between press and release loses the click
+      if (calHTML !== html) $("#cal-accounts").innerHTML = calHTML = html;
+      $("#cal-range-hint").textContent = { today: "Today's meetings, past ones dimmed.", two: "Today's meetings, then tomorrow's.", next5: "The next five meetings, whatever day they're on." }[hover.cal_range] ?? "";
+      $("#cal-warn-hint").textContent = { none: "Nothing shows until you rest in the corner.", mark: "From 15 minutes before a meeting, its corner keeps a small amber mark: \"standup in 12 min\".", pulse: "The mark, and the wallpaper pulses once in amber when a meeting starts." }[hover.cal_warn] ?? "";
+      $("#cal-titles-hint").textContent = { show: "Meeting titles as your calendar has them.", busy: "Times only: every meeting reads \"busy\", for screen shares and shared rooms. Titles never reach the wallpaper." }[hover.cal_titles] ?? "";
+    }
     $("#quiet-now").textContent = st.quiet ? "end quiet" : "be quiet now";
     $("#quiet-state").textContent = !st.quiet ? "" : st.quiet_left == null ? "quiet until you end it" : `${st.quiet_left} min left`;
     $("#cmd").textContent = `corners ${sel}`;
@@ -306,7 +370,8 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     const h = e.target.closest("[data-hover]");
     if (h) {
       const before = hover;
-      const v = h.dataset.v === "true" ? true : h.dataset.v === "false" ? false : Number(h.dataset.v);
+      const raw = h.dataset.v;
+      const v = raw === "true" ? true : raw === "false" ? false : /^\d+$/.test(raw) ? Number(raw) : raw;
       hover = { ...hover, [h.dataset.hover]: v };
       paint();
       return attempt(invoke("set_hover", { hover }), () => ((hover = before), paint()), note);
@@ -347,6 +412,7 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     if (page.hidden || document.hidden) return;
     const next = await invoke("hover_state").catch(() => null);
     if (next) st = next;
+    cal = (await invoke("calendar_state").catch(() => null)) ?? cal;
     paint();
   }
   setInterval(refresh, 5000);

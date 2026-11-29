@@ -11,6 +11,7 @@
 //   edge.rs      what's waiting as light at a screen edge, and the tray icon's colour
 //   awake.rs     keep the computer awake, by hand or while chosen apps run
 //   hover.rs     hover corners (rest in a corner: quiet, all seen, pause, ...) and quiet
+//   calendar.rs  your meetings, for the calendar corner (Google, Outlook)
 //   nowplaying.rs  what's playing, for the corner card (cover, title, rest to pause)
 //   endpoint.rs  the local endpoint for signals (POST 127.0.0.1:47811/signal)
 //   connectors/  watchers that turn other apps' activity into signals
@@ -23,6 +24,7 @@
 pub mod logfile;
 mod apps;
 mod awake;
+mod calendar;
 mod claude;
 mod commands;
 mod connectors;
@@ -59,6 +61,7 @@ pub fn run() {
         .manage(signals::Bus::default())
         .manage(edge::Edges::default())
         .manage(hover::Quiet::default())
+        .manage(calendar::Calendar::default())
         .manage(jobs::Jobs::default())
         .manage(nowplaying::NowPlaying::default())
         .manage(connectors::Connectors::default())
@@ -76,6 +79,7 @@ pub fn run() {
             apps::add_app,
             apps::set_new_apps,
             apps::finish_apps_setup,
+            apps::finish_setup,
             apps::preview_app,
             extras::set_rotation,
             jobs::jobs_state,
@@ -89,6 +93,7 @@ pub fn run() {
             hover::hover_action,
             hover::set_hover,
             hover::set_corner,
+            calendar::calendar_state,
             hover::set_quiet_now,
             awake::awake_state,
             awake::awake_apps,
@@ -143,7 +148,12 @@ pub fn run() {
             connectors::start(app.handle());
             extras::start_rotation(app.handle());
             nowplaying::start(app.handle());
+            calendar::start(app.handle());
             updates::start(app.handle());
+            // the first start after installing: Settings opens on the setup
+            if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
+                tray::show_settings_on(app.handle(), "welcome");
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -332,6 +332,17 @@ pub fn finish_apps_setup(app: AppHandle) {
     change(&app, |s| s.apps_setup_done = true);
 }
 
+/// The first-run setup is done (or skipped): Settings opens normally from now on.
+/// It covers the apps page's first-time card too.
+#[tauri::command]
+pub fn finish_setup(app: AppHandle) {
+    change(&app, |s| {
+        s.setup_done = true;
+        s.apps_setup_done = true;
+    });
+    crate::alog!("afterglow: first-run setup finished");
+}
+
 /// Show what this app's message looks like (nothing is left waiting, and it
 /// shows even while you're away or in Do Not Disturb: you asked)
 #[tauri::command]

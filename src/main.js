@@ -26,6 +26,7 @@ import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
 import { startEdge } from "./edgepage.js";
 import { startCorners, layoutOf } from "./cornerspage.js";
+import { startWelcome } from "./welcomepage.js";
 import { startJobs } from "./jobspage.js";
 import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
@@ -152,6 +153,10 @@ function standIn(cmd, a) {
     case "finish_apps_setup":
       s.setupDone = true;
       return save();
+    case "finish_setup":
+      s.setupDone = true;
+      s.setup_done = true;
+      return save();
     case "accounts_state":
       return ["gmail", "outlook", "spotify"].map((id) => ({ id, client_id: "", has_secret: false, signed_in: false }));
     case "steam_state":
@@ -219,8 +224,17 @@ function standIn(cmd, a) {
     case "set_quiet_now":
       s.quietNow = a.on ? { on: true, minutes: a.minutes } : null;
       return save();
+    case "calendar_state":
+      return {
+        accounts: [
+          { id: "gmail", name: "Google", set_up: true, signed_in: true, problem: "" },
+          { id: "outlook", name: "Outlook", set_up: false, signed_in: false, problem: "" },
+        ],
+        status: "",
+        count: 4,
+      };
     case "hover_state":
-      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
+      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], meetings: (() => { const n = Date.now(), m = 60000; return [{ start: n - 120 * m, end: n - 90 * m, title: "inbox zero", all_day: false, day: "" }, { start: n + 12 * m, end: n + 27 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "standup", all_day: false, day: "" }, { start: n + 100 * m, end: n + 160 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "design review", all_day: false, day: "" }]; })(), calendar_status: "", prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
     case "set_awake":
       s.awake = a.awake;
       return save();
@@ -262,7 +276,10 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general"];
+// Settings opened on a page by the app (the first start after installing: welcome)
+if (!location.hash && window.__AFTERGLOW_PAGE__ && PAGES.includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
+let welcomePage = null; // made further down
 // the pages that went into corners: their links open corners at that thing
 const FOLDED = { clock: "clock", playing: "playing", hover: "list" };
 function show() {
@@ -272,6 +289,8 @@ function show() {
     return location.replace("#corners");
   }
   const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "wallpaper";
+  if (page === "welcome") welcomePage?.show();
+  else welcomePage?.leave();
   for (const s of $$("main > section")) s.hidden = s.dataset.page !== page;
   for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
   $("#cmd").textContent = page;
@@ -640,6 +659,16 @@ const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 cornersPage = startCorners({ invoke, settings: () => settings, clockPage, playingPage }); // cornerspage.js
+welcomePage = startWelcome({
+  invoke,
+  choose: (id) => choose(id),
+  settings: () => settings,
+  done: () => {
+    location.hash = "#wallpaper";
+    load().catch(() => {});
+  },
+}); // welcomepage.js
+if (location.hash === "#welcome") welcomePage.show();
 const powerNote = $("#power-note");
 const pauseBoxes = $$("[data-pause]");
 const pauseBox = (k) => pauseBoxes.find((b) => b.dataset.pause === k).checked;

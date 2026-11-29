@@ -266,6 +266,10 @@ export function startApps({ invoke, inApp }) {
     return "";
   };
   const blocks = new Map(); // id -> { el, c, step }
+  // another page asked for an account's guide (the calendar corner's "set up"):
+  // opened on the next refresh, once its block exists
+  let wanted = null;
+  document.addEventListener("open-connection", (e) => (wanted = e.detail));
 
   function makeConnection(c) {
     const el = document.createElement("div");
@@ -470,6 +474,14 @@ export function startApps({ invoke, inApp }) {
         b.c = c;
         if (id === "steam") paintSteam(steam);
         else paintAccount(accounts.find((a) => a.id === id) ?? { id, client_id: "" });
+      }
+      const w = wanted && blocks.get(wanted);
+      if (w) {
+        wanted = null;
+        for (const o of blocks.values()) $(".wizard", o.el).hidden = o !== w;
+        $(".wiz-note", w.el).textContent = "";
+        paintAccount(accounts.find((a) => a.id === w.c.id) ?? { id: w.c.id, client_id: "" });
+        w.el.scrollIntoView({ block: "start" });
       }
     } catch (e) {
       fail(e);

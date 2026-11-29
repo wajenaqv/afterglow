@@ -152,7 +152,10 @@ pub fn account_sign_in(app: AppHandle, id: String) -> Result<(), String> {
     let client = client_for(&app, &id);
     set_status(&app, &id, "setup", "signing in: finish in your browser");
     thread::spawn(move || match oauth::sign_in(p, &client) {
-        Ok(()) => set_status(&app, p.id, "ok", "signed in"),
+        Ok(()) => {
+            set_status(&app, p.id, "ok", "signed in");
+            crate::calendar::nudge(&app);
+        }
         Err(e) => set_status(&app, p.id, "error", e),
     });
     Ok(())
