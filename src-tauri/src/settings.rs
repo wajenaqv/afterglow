@@ -31,7 +31,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a page wallpapers/<id>.html.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("cloudsea", "Cloud sea"), ("canopy", "Canopy"), ("startrails", "Star trails"), ("blackhole", "Black hole"), ("silicon", "Silicon"), ("circuit", "Circuit board"), ("currents", "Currents"), ("magnet", "Magnet"), ("silk", "Silk"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("silk", "Silk"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("canopy", "Canopy"), ("silicon", "Silicon"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("blackhole", "Black hole")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
