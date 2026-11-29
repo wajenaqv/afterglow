@@ -32,11 +32,17 @@ function words(e) {
       return e.kind === "clear" || e.count === 0 ? "nothing waiting any more" : `${e.count ?? 0} waiting`;
   }
 }
-const when = (ms) => {
+// times without seconds, grouped under the day they're from
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const dayOf = (ms) => {
   const d = new Date(ms);
-  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86400000);
+  if (d.toDateString() === today.toDateString()) return "today";
+  if (d.toDateString() === yesterday.toDateString()) return "yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }).toLowerCase();
 };
+const when = (ms) => (dayOf(ms) === "today" ? clock(ms) : `${dayOf(ms)} ${clock(ms)}`);
 
 export function startActivity({ invoke }) {
   const page = $("#page-activity");
@@ -48,19 +54,31 @@ export function startActivity({ invoke }) {
   const nameOf = (source) => (source === "simulator" ? "test signal" : (apps.get(source)?.name ?? source));
   const dot = (source, colour) => `<span class="dot" style="--c: ${esc(colour || apps.get(source)?.colour || apps.get(source)?.own_colour || "var(--logo-bottom)")}" aria-hidden="true"></span>`;
 
+  let all = false;
+  const pick = $("#act-app");
   function paint() {
-    const all = $("#act-all").checked;
-    const key = JSON.stringify([all, log.map((e) => [e.id, e.outcome]), [...apps.values()].map((a) => [a.source, a.allowed, a.name, a.colour])]);
+    const only = pick.value;
+    const key = JSON.stringify([all, only, log.map((e) => [e.id, e.outcome]), [...apps.values()].map((a) => [a.source, a.allowed, a.name, a.colour])]);
     if (key === drawn) return;
     drawn = key;
-    const rows = (all ? log : log.filter((e) => e.kind === "new" || e.kind === "flash")).slice(0, 200);
+    // the app filter: every app heard in the log, by name
+    const sources = [...new Set(log.map((e) => e.source))].sort((x, y) => nameOf(x).localeCompare(nameOf(y)));
+    const options = ['<option value="">every app</option>', ...sources.map((s) => `<option value="${esc(s)}">${esc(nameOf(s))}</option>`)].join("");
+    if (pick.dataset.html !== options) {
+      pick.innerHTML = options;
+      pick.dataset.html = options;
+      pick.value = sources.includes(only) ? only : "";
+    }
+    const rows = log.filter((e) => (all || e.kind === "new" || e.kind === "flash") && (!pick.value || e.source === pick.value)).slice(0, 200);
     const focused = document.activeElement?.closest?.("#act-log button")?.dataset.entry;
+    let day = "";
     $("#act-log").innerHTML = rows
       .map((e) => {
         const a = apps.get(e.source);
         const shown = SHOWN.includes(e.outcome);
         const button = a ? `<button type="button" data-entry="${e.id}" data-app="${esc(e.source)}" aria-label="${a.allowed ? "block" : "allow"} ${esc(a.name)}">${a.allowed ? "block" : "allow"}</button>` : "";
-        return `<div class="act-row"><span class="dim">${esc(when(e.at))}</span><span class="act-app">${dot(e.source, e.colour)} ${esc(nameOf(e.source))}</span><span class="${shown ? "" : "dim"}">${esc(words(e))}</span>${button}</div>`;
+        const head = dayOf(e.at) !== day ? `<p class="act-day">${esc((day = dayOf(e.at)))}</p>` : "";
+        return `${head}<div class="act-row"><span class="dim">${esc(clock(e.at))}</span><span class="act-app">${dot(e.source, e.colour)} ${esc(nameOf(e.source))}</span><span class="${shown ? "" : "dim"}">${esc(words(e))}</span>${button}</div>`;
       })
       .join("");
     if (focused) $(`#act-log [data-entry="${focused}"]`)?.focus();
@@ -104,7 +122,14 @@ export function startActivity({ invoke }) {
       })
       .catch((err) => (note.textContent = String(err)));
   });
-  $("#act-all").addEventListener("change", paint);
+  $("#act-show").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    all = b.dataset.v === "all";
+    for (const x of document.querySelectorAll("#act-show button")) x.setAttribute("aria-pressed", String(x === b));
+    paint();
+  });
+  pick.addEventListener("change", paint);
   $("#act-clear").addEventListener("click", () => invoke("clear_activity").then(refresh).catch((e) => (note.textContent = String(e))));
   setInterval(refresh, 2000);
   document.addEventListener("page-shown", refresh);

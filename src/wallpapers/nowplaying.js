@@ -309,15 +309,19 @@ export function nowPlaying(frames, prefs = {}, { toggle = () => {}, root = docum
   const right = () => cfg.corner.endsWith("right");
   const bottom = () => cfg.corner.startsWith("bottom");
 
+  // right and bottom are measured from the box the cards are in: the window on
+  // the desktop, Settings' 1920 x 1080 picture on the corners page
+  const boxW = () => (root === document.body ? innerWidth : root.clientWidth);
+  const boxH = () => (root === document.body ? innerHeight : root.clientHeight);
   function place() {
     for (const c of cards) {
       const { x, y, w, h } = c.fr;
       c.el.className = `np-card ${right() ? "right" : "left"} ${bottom() ? "bottom" : "top"}${c.on ? " on" : ""}${track && !track.playing ? " paused" : ""}`;
       Object.assign(c.el.style, {
         left: right() ? "" : `${x + EDGE_X}px`,
-        right: right() ? `${innerWidth - (x + w) + EDGE_X}px` : "",
+        right: right() ? `${boxW() - (x + w) + EDGE_X}px` : "",
         top: bottom() ? "" : `${y + EDGE_TOP}px`,
-        bottom: bottom() ? `${innerHeight - (y + h) + EDGE_BOTTOM}px` : "",
+        bottom: bottom() ? `${boxH() - (y + h) + EDGE_BOTTOM}px` : "",
       });
     }
   }

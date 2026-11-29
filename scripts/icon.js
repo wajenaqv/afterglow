@@ -130,8 +130,35 @@ function trayIconMac() {
 `;
 }
 
+// The Settings sidebar's mark: the app icon's AG without its tile, cropped to
+// the letters (with room for the glow). Put inline in the page (main.js), so
+// its colours are the theme's: the fade from --mark-top to --mark-bottom and
+// the glow in --mark-bottom, like the icon's white to brand green on black.
+function sidebarMark() {
+  const unit = 10; // px per cell width; the page sizes it with CSS
+  const pad = unit * 0.6; // the glow's room around the strokes
+  const W = BOX.w * unit + pad * 2, H = BOX.h * unit + pad * 2;
+  const [ox, oy] = [pad - BOX.x0 * unit, pad - BOX.y0 * unit];
+  const d = path(unit, ox, oy);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" role="img" aria-label="AfterGlow">
+  <defs>
+    <linearGradient id="ag-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${pad.toFixed(1)}" x2="0" y2="${(H - pad).toFixed(1)}">
+      <stop offset="0" style="stop-color: var(--mark-top, ${TOP})"/>
+      <stop offset="1" style="stop-color: var(--mark-bottom, ${FG})"/>
+    </linearGradient>
+    <filter id="ag-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="${(unit * 0.32).toFixed(1)}"/>
+    </filter>
+  </defs>
+  <path d="${d}" fill="none" style="stroke: var(--mark-bottom, ${FG})" stroke-opacity="0.6" stroke-width="${(unit * 0.3).toFixed(1)}" stroke-linecap="round" filter="url(#ag-glow)"/>
+  <path d="${d}" fill="none" stroke="url(#ag-fade)" stroke-width="${(unit * 0.17).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+`;
+}
+
 mkdirSync("assets/icon", { recursive: true });
 writeFileSync("assets/icon/app.svg", appIcon());
 writeFileSync("assets/icon/tray.svg", trayIcon({ colour: FG, plate: true }));
 writeFileSync("assets/icon/tray-mac.svg", trayIconMac());
-console.log("wrote assets/icon/app.svg, tray.svg, tray-mac.svg");
+writeFileSync("assets/icon/mark.svg", sidebarMark());
+console.log("wrote assets/icon/app.svg, tray.svg, tray-mac.svg, mark.svg");

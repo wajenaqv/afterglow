@@ -41,7 +41,10 @@ const frames = screens.map(([x, y, w, h]) => {
 // the wallpaper's palette (?tint=), for the clock's "match the wallpaper" colours
 const tintOf = (query) => new URLSearchParams(query ?? "").get("tint") ?? "";
 const clock = hoverClock(frames, config.clock ?? {}, { wall: config.wall, tint: tintOf(config.query) });
-clock.setHidden(config.wall === "clock"); // the clock wallpaper is a clock already
+let wallNow = config.wall;
+let cornersOn = config.hover?.on ?? true;
+const hideClock = () => clock.setHidden(wallNow === "clock" || !cornersOn);
+hideClock(); // the clock wallpaper is a clock already; corners may be off
 
 // What's playing, in a corner (nowplaying.js). Rest on the cover to pause or play.
 // In a browser, ?np shows a sample song (made up here, no real cover).
@@ -65,8 +68,11 @@ if (!("__TAURI_INTERNALS__" in window) && new URLSearchParams(location.search).h
 // Not in the clock's or the now-playing card's corner. In a browser, ?hover
 // puts "quiet" top-left and "next" bottom-right, with a stand-in state.
 import { hoverCorners } from "./hovercorners.js";
+// corners switched off (Settings → corners): the clock, the card and the
+// corner actions all hide, their layout kept
 let clockCfg = { on: true, corner: "top-right", ...(config.clock ?? {}) };
 let musicCfg = { on: false, corner: "bottom-right", ...(config.nowplaying ?? {}) };
+if (!cornersOn) music.configure({ ...musicCfg, on: false }); // corners off at start: no card
 const takenCorners = () => [clockCfg.on && clockCfg.corner, musicCfg.on && musicCfg.corner].filter(Boolean);
 const tryHover = !("__TAURI_INTERNALS__" in window) && new URLSearchParams(location.search).has("hover");
 const fake = { quiet: false, paused: false, awake: false, media: null, waiting: 2 };
@@ -91,7 +97,8 @@ const oled = oledCare(frames, { on: tryOled }, { darkAfter: tryOled ? 2000 : und
 // Settings or the tray picked another wallpaper: swap every frame's page
 function show({ wall, query }) {
   clock.setWall({ wall, tint: tintOf(query) });
-  clock.setHidden(wall === "clock");
+  wallNow = wall;
+  hideClock();
   const src = pageFor(wall, query);
   frames.forEach((fr) => {
     if (fr.f.getAttribute("src") !== src) fr.f.src = src;
@@ -201,11 +208,16 @@ if ("__TAURI_INTERNALS__" in window) {
       clockCfg = { ...clockCfg, ...(payload ?? {}) };
       clock.configure(payload ?? {});
     });
-    win.listen("hover", ({ payload }) => corners.configure(payload ?? {}));
+    win.listen("hover", ({ payload }) => {
+      corners.configure(payload ?? {});
+      cornersOn = payload?.on ?? true;
+      hideClock();
+      music.configure({ ...musicCfg, on: musicCfg.on && cornersOn });
+    });
     win.listen("nowplaying", ({ payload }) => music.setTrack(payload ?? null));
     win.listen("nowplaying-prefs", ({ payload }) => {
       musicCfg = { ...musicCfg, ...(payload ?? {}) };
-      music.configure(payload ?? {});
+      music.configure({ ...musicCfg, on: musicCfg.on && cornersOn });
     });
     win.listen("reaction", ({ payload }) => {
       log(`host got ${payload?.type} for ${frames.length} frame(s)`);
@@ -237,7 +249,9 @@ if ("__TAURI_INTERNALS__" in window) {
 } else {
   // in a browser: ?echo switches echo on
   if (new URLSearchParams(location.search).has("echo")) echo = true;
-  // in a browser: the real mouse
-  addEventListener("pointermove", (e) => cursor({ x: e.clientX, y: e.clientY }));
+  // in a browser: the real mouse, and Ctrl (for corners that need it)
+  let lastP = null;
+  addEventListener("pointermove", (e) => cursor((lastP = { x: e.clientX, y: e.clientY, ctrl: e.ctrlKey })));
+  for (const type of ["keydown", "keyup"]) addEventListener(type, (e) => e.key === "Control" && lastP && cursor((lastP = { ...lastP, ctrl: e.type === "keydown" })));
   document.documentElement.addEventListener("mouseleave", () => cursor(null));
 }

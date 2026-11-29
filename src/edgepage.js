@@ -24,7 +24,15 @@ export function startEdge({ invoke }) {
   if (/Mac/.test(navigator.userAgent)) $("#edge-tray-label").textContent = "colour the menu bar icon too";
 
   function paint() {
-    $("#edge-on").checked = cfg.on;
+    // the status line: on or off, and one button
+    $("#edge-status").dataset.state = cfg.on ? "on" : "off";
+    $("#edge-title").textContent = cfg.on ? `On · ${cfg.look} at the ${cfg.side}` : "Off";
+    $("#edge-sub").textContent = cfg.on ? (cfg.show === "jobs" ? "shows long work while windows hide the desktop" : "shows what's waiting while windows hide the desktop") : "nothing shows at the screen's edge";
+    $("#edge-act").setAttribute("aria-checked", String(cfg.on));
+    $("#edge-act .sw-word").textContent = cfg.on ? "on" : "off";
+    // the line under "shows" says what the picked option does
+    $("#edge-show-hint").textContent =
+      cfg.show === "jobs" ? "Only long work lights the edge: done, failed, needs you or still running. Messages stay on the wallpaper." : "Every app with something waiting, and every job, lights the edge.";
     $("#edge-tray").checked = cfg.tray;
     for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String(cfg[b.dataset.set] === b.dataset.v));
     $("#edge-choices").classList.toggle("off", !cfg.on);
@@ -39,7 +47,7 @@ export function startEdge({ invoke }) {
     paint();
     attempt(invoke("set_edge", { edge: cfg }), () => ((cfg = before), paint()), note);
   }
-  $("#edge-on").addEventListener("change", (e) => change({ on: e.target.checked }));
+  $("#edge-act").addEventListener("click", () => change({ on: !cfg.on }));
   $("#edge-tray").addEventListener("change", (e) => change({ tray: e.target.checked }));
   page.addEventListener("click", (e) => {
     const b = e.target.closest("[data-set]");

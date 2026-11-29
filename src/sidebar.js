@@ -3,7 +3,7 @@
 // the bottom. Read again every 3 s, and a moment after anything is changed.
 
 import { WALLPAPERS } from "./wallpapers/catalog.js";
-import { layoutOf, THINGS } from "./cornerspage.js";
+import { layoutOf } from "./cornerspage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const sum = (o) => Object.values(o ?? {}).reduce((a, n) => a + (Number(n) || 0), 0);
@@ -14,10 +14,9 @@ export function states({ settings: s, apps, unread, awake, jobs, playing, hover 
   if (s) {
     out.wallpaper = [(WALLPAPERS.find((w) => w.id === (s.wallpaper ?? "jellyfish"))?.name ?? s.wallpaper).toLowerCase(), true];
     out.edge = s.edge?.on ? [s.edge.show === "jobs" ? "jobs only" : s.edge.look, true] : ["off", false];
-    // what the corners hold, round the screen: "waiting · clock · now"
-    const m = layoutOf(s);
-    const held = ["top-left", "top-right", "bottom-right", "bottom-left"].filter((c) => m[c]).map((c) => THINGS[m[c]].name.split(" ")[0]);
-    out.corners = hover?.quiet ? ["quiet", true] : held.length ? [held.join(" · "), true] : ["empty", false];
+    // how many corners hold something ("quiet" while quiet is on)
+    const held = Object.keys(layoutOf(s)).length;
+    out.corners = s.hover?.on === false ? ["off", false] : hover?.quiet ? ["quiet", true] : held ? [`${held} set`, true] : ["empty", false];
   }
   if (apps) {
     const on = apps.apps.filter((a) => a.allowed).length;

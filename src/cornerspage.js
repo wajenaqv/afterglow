@@ -7,7 +7,8 @@
 // playing's nowplayingpage.js's).
 //
 // The picture draws the real things (hoverclock.js, nowplaying.js,
-// hovercorners.js) on a 1120 x 630 screen scaled to fit. "arrange" shows
+// hovercorners.js) on a 1920 x 1080 screen (a real monitor, so they keep
+// their desktop proportions) scaled to fit. "arrange" shows
 // everything at once and a click picks a corner; "try it" behaves like the
 // desktop: rest the cursor in a corner. Trying an action only says what it
 // would do. The wallpaper only runs while this page is open and in front.
@@ -22,7 +23,7 @@ import { NP_DEFAULTS } from "./nowplayingpage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const SCREEN = { x: 0, y: 0, w: 1120, h: 630 };
+const SCREEN = { x: 0, y: 0, w: 1920, h: 1080 };
 const NAMES = { "top-left": "top left", "top-right": "top right", "bottom-left": "bottom left", "bottom-right": "bottom right" };
 // hover.rs THINGS, in the order they're listed
 export const THINGS = {
@@ -35,7 +36,7 @@ export const THINGS = {
   next: { name: "next wallpaper", kind: "does", about: "Switches to the next wallpaper in the rotation's list." },
   awake: { name: "keep awake", kind: "does", about: "Keeps the computer awake until you rest here again." },
 };
-const HOVER_DEFAULTS = { corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true };
+const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false };
 // a song for the picture when nothing plays
 const SAMPLE = { player: "sample", player_name: "Sample", title: "Low Tide", artist: "Harbour Lights", album: "", playing: true, position_ms: 72000, length_ms: 214000, at: Date.now(), cover: "", song: "sample" };
 const SAMPLE_LIST = [
@@ -128,16 +129,41 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       .join("");
   }
 
+  // The preview wallpaper is the page's real cost: it's loaded a moment after
+  // the page opens (so switching doesn't stall), drawn for a moment and then
+  // held still while arranging (live only in "try it"), paused when you leave
+  // the page and unloaded a minute later (so coming back is instant).
+  let settled = false; // the first frames are drawn: arranging can hold it still
+  let loadTimer = 0;
+  let unloadTimer = 0;
   function load() {
+    clearTimeout(loadTimer);
+    clearTimeout(unloadTimer);
+    if (page.hidden) {
+      tell();
+      unloadTimer = setTimeout(() => {
+        frame.src = "about:blank";
+        settled = false;
+      }, 60000);
+      return;
+    }
     const w = wall();
     const q = queryFor(w.options);
-    const want = page.hidden || w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
-    if (frame.getAttribute("src") === want) return;
-    frame.src = want;
+    const want = w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
+    if (frame.getAttribute("src") === want) return tell();
+    loadTimer = setTimeout(() => {
+      settled = false;
+      frame.src = want;
+    }, 120);
   }
-  const tell = () => frame.contentWindow?.postMessage({ type: "paused", value: document.hidden || !document.hasFocus() }, location.origin);
+  const holdStill = () => document.hidden || !document.hasFocus() || page.hidden || (mode === "edit" && settled);
+  const tell = () => frame.contentWindow?.postMessage({ type: "paused", value: holdStill() }, location.origin);
   frame.addEventListener("load", () => {
     tell();
+    setTimeout(() => {
+      settled = true;
+      tell();
+    }, 1200);
     const said = frame.contentDocument?.documentElement.dataset.hue;
     const hue = said === undefined ? null : Number(said);
     clock.setHue(0, hue);
@@ -152,9 +178,18 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     const r = screen.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * SCREEN.w, y: ((e.clientY - r.top) / r.height) * SCREEN.h };
   };
+  if (/Mac/.test(navigator.userAgent)) $(".key-name", page).textContent = "only while holding control";
+  let lastP = null;
+  // Ctrl pressed or let go with the cursor still: the corners hear it
+  for (const type of ["keydown", "keyup"])
+    addEventListener(type, (e) => {
+      if (e.key !== "Control" || mode !== "try" || !lastP) return;
+      lastP = { ...lastP, ctrl: e.type === "keydown" };
+      tryCorners.cursor(lastP);
+    });
   screen.addEventListener("pointermove", (e) => {
     if (mode !== "try") return;
-    const p = scaled(e);
+    const p = (lastP = { ...scaled(e), ctrl: e.ctrlKey });
     clock.cursor(p);
     music.cursor(p);
     tryCorners.cursor(p);
@@ -166,7 +201,25 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
   });
 
   // ---- the inspector ----
+  // the status line: on or off; off greys out everything under it, kept
+  function paintStatus() {
+    const n = Object.keys(layout).length;
+    const on = hover.on !== false;
+    // the line under "actions fire" says what the picked option does
+    const key = /Mac/.test(navigator.userAgent) ? "control" : "Ctrl";
+    $("#cn-ctrl-hint").textContent = hover.hold_ctrl
+      ? `Hold ${key} while resting in a corner to fire it, so passing by does nothing. The clock, now playing and the waiting list still show without it.`
+      : "A corner's action fires once the cursor has rested there for about a second.";
+    $("#corners-status").dataset.state = on ? "on" : "off";
+    $("#corners-title").textContent = on ? (n ? `On · ${n} corner${n === 1 ? "" : "s"} set` : "On · no corners set") : "Off";
+    $("#corners-sub").textContent = on ? (hover.hold_ctrl ? "actions fire only while you hold Ctrl" : "rest in a corner to see it or set it off") : "the clock, now playing and corner actions are hidden; your layout is kept";
+    $("#corners-act").setAttribute("aria-checked", String(on));
+    $("#corners-act .sw-word").textContent = on ? "on" : "off";
+    $("#corners-body").classList.toggle("off", !on);
+    $("#corners-body").inert = !on;
+  }
   function paint() {
+    paintStatus();
     const here = layout[sel] ?? "";
     for (const b of $$(".cn-slot", screen)) {
       const thing = layout[b.dataset.corner];
@@ -266,8 +319,15 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       screen.classList.toggle("try", mode === "try");
       $("#cn-foot").textContent = mode === "edit" ? "click a corner to change it · arrow keys move between them" : "like on your desktop: rest the cursor in a corner (actions only say what they'd do)";
       if (mode === "try") endIntro();
+      tell(); // live in "try it", still while arranging
       drawPicture();
     }
+  });
+  $("#corners-act").addEventListener("click", () => {
+    const before = hover;
+    hover = { ...hover, on: hover.on === false };
+    paint();
+    attempt(invoke("set_hover", { hover }), () => ((hover = before), paint()), note);
   });
   $("#quiet-now").addEventListener("click", () => attempt(invoke("set_quiet_now", { on: !st.quiet, minutes: hover.quiet_minutes }).then(refresh), () => {}, note));
   // arrow keys move between corners while arranging

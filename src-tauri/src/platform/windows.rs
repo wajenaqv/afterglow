@@ -340,6 +340,13 @@ pub fn idle_seconds() -> f64 {
     }
 }
 
+/// Is a Ctrl key held right now? (hover corners that fire only with Ctrl)
+pub fn ctrl_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+    // the top bit: the key is down now
+    unsafe { (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 }
+}
+
 // ---- keep awake (awake.rs) ----
 
 /// Keep the computer (and the screen) from going to sleep, or let it. Windows

@@ -849,6 +849,14 @@ mod tests {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    fn CGEventSourceFlagsState(state: i32) -> u64;
+}
+
+/// Is the Control key held right now? (hover corners that fire only with it)
+/// No permission needed: it reads the modifier flags, not the keys typed.
+pub fn ctrl_held() -> bool {
+    // kCGEventSourceStateCombinedSessionState, kCGEventFlagMaskControl
+    unsafe { CGEventSourceFlagsState(0) & 0x0004_0000 != 0 }
 }
 
 /// Seconds since the last keyboard or mouse input (signals.rs uses it to

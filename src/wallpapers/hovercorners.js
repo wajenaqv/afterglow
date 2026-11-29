@@ -1,9 +1,18 @@
 // Hover corners (host.js; hover.rs): rest the cursor in a corner of a
-// monitor and its action runs. A label fades in there, "[ quiet ]", and
-// lights up letter by letter while you stay; when it's full the action runs
-// and the label says what happened ("quiet for 1 h"), then fades. Leave the
-// corner before it's full and nothing happens. It runs once per visit:
-// leave and come back to do it again.
+// monitor and its action runs. Nothing happens unseen:
+//   - while you rest, an L hugs the very corner and grows and brightens, with
+//     a soft light behind it, and a label fades in, "[ quiet ]", lighting up
+//     letter by letter;
+//   - when it's full the corner flashes and the label says what happened
+//     ("quiet for 1 h") for a few seconds;
+//   - leave before it's full and it all shrinks away: nothing happened;
+//   - an action that leaves something on (quiet, pause, keep awake) keeps a
+//     small mark in its corner while it's on ("● quiet · 52 min").
+// It runs once per visit: leave and come back to do it again.
+//
+// With hold_ctrl on, actions only fill while Ctrl (Control on macOS) is held;
+// without it the label says "[ hold Ctrl · quiet ]" and nothing happens. The
+// waiting list needs no key: it only shows.
 //
 // "list" is different: it runs nothing. Resting there shows everything
 // waiting (the app's colour, its name, how many, how long ago), kept up to
@@ -26,12 +35,19 @@ const EDGE_TOP = 30;
 const EDGE_BOTTOM = 72; // clear of a taskbar
 const WAIT = 300; // ms in the corner before the label shows
 const FILL = 1200; // ms for it to fill
-const SAID = 1600; // ms the result stays
+const SAID = 2600; // ms the result stays
+const ARC_MIN = 10; // the corner's bracket: arm length at the start of a rest (px)
+const ARC_MAX = 64; // ...when the action fires
+const ARC_BOTTOM = 48; // bottom corners sit this far up (clear of a taskbar or Dock)
+const MARK_EVERY = 5000; // ms between looks at quiet / pause / awake for the marks
+// actions that leave something on: their corner keeps a mark while it is
+const MARKS = { quiet: (st) => (st.quiet ? (st.quiet_left != null ? `quiet · ${st.quiet_left} min` : "quiet") : ""), pause: (st) => (st.paused ? "paused" : ""), awake: (st) => (st.awake ? "keeping awake" : "") };
 const LIST_EVERY = 2000; // ms between looks while the list is up
 const LIST_MAX = 8; // lines unless the settings say (list_lines); the rest as "and 3 more"
 const JOB_WORDS = { needs: "needs you", done: "done", failed: "failed" };
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const KEY = /Mac/.test(navigator.userAgent) ? "control" : "Ctrl";
 
 /** What a corner's label says, for the state now; null: nothing to do */
 export function labelFor(action, st) {
@@ -65,7 +81,28 @@ function css() {
     .hover-corner.list { line-height: 1.5; }
     .hover-corner b { font-weight: 400; color: var(--fg); text-shadow: 0 0 6px rgba(var(--glow), var(--glow-a)); }
     .hover-corner b.head { color: var(--bright); }
-    @media (prefers-reduced-motion: reduce) { .hover-corner { transition: none; } }`;
+    .hover-corner.said { font-size: 15px; }
+    .hover-corner.said b { color: var(--bright); }
+    /* the corner itself: an L that grows and brightens while you rest, a
+       soft light behind it, and a flash when the action fires */
+    .hc-arc, .hc-glow { position: absolute; pointer-events: none; z-index: 3; opacity: 0; }
+    .hc-arc { width: 10px; height: 10px; border: 0 solid var(--fg); filter: drop-shadow(0 0 6px rgba(var(--glow), .9)); transition: opacity .25s ease; }
+    .hc-arc.tl { border-width: 3px 0 0 3px; } .hc-arc.tr { border-width: 3px 3px 0 0; }
+    .hc-arc.bl { border-width: 0 0 3px 3px; } .hc-arc.br { border-width: 0 3px 3px 0; }
+    .hc-glow { width: 220px; height: 220px; transition: opacity .25s ease; }
+    .hc-glow.tl { background: radial-gradient(circle at 0 0, rgba(var(--glow), .35), transparent 70%); }
+    .hc-glow.tr { background: radial-gradient(circle at 100% 0, rgba(var(--glow), .35), transparent 70%); }
+    .hc-glow.bl { background: radial-gradient(circle at 0 100%, rgba(var(--glow), .35), transparent 70%); }
+    .hc-glow.br { background: radial-gradient(circle at 100% 100%, rgba(var(--glow), .35), transparent 70%); }
+    .hc-arc.fire { border-color: var(--bright); transition: width .18s ease-out, height .18s ease-out, opacity 1.4s ease-in .25s; }
+    .hc-glow.fire { transition: opacity 1.6s ease-in .2s; }
+    /* what's on (quiet, paused, keeping awake), kept in its corner */
+    .hc-mark { position: absolute; pointer-events: none; z-index: 2; margin: 0; white-space: nowrap;
+      font: 400 12px/1.2 "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-ligatures: none;
+      color: rgba(var(--glow), .7); opacity: 0; transition: opacity .6s ease; }
+    .hc-mark::before { content: "● "; color: var(--fg); text-shadow: 0 0 6px rgba(var(--glow), .9); }
+    .hc-mark.on { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) { .hover-corner, .hc-arc, .hc-glow, .hc-mark { transition: none !important; } }`;
   document.head.append(style);
 }
 
@@ -107,13 +144,35 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
   css();
   let cfg = { corners: {}, ...prefs };
 
-  const spots = frames.map((fr) => {
-    const el = document.createElement("pre");
-    el.className = "hover-corner";
+  const make = (tag, cls) => {
+    const el = document.createElement(tag);
+    el.className = cls;
     el.setAttribute("aria-hidden", "true");
     root.append(el);
-    return { fr, el, listTimer: 0, corner: null, since: 0, p: 0, label: null, action: null, done: false, raf: 0, last: 0, ask: 0, hideTimer: 0 };
-  });
+    return el;
+  };
+  const spots = frames.map((fr) => ({
+    fr,
+    el: make("pre", "hover-corner"),
+    arc: make("div", "hc-arc"),
+    glow: make("div", "hc-glow"),
+    marks: {}, // corner -> its mark
+    listTimer: 0,
+    corner: null,
+    since: 0,
+    p: 0,
+    label: null,
+    action: null,
+    done: false,
+    raf: 0,
+    last: 0,
+    ask: 0,
+    hideTimer: 0,
+    fadeTimer: 0,
+  }));
+  const short = (corner) => corner.split("-").map((w) => w[0]).join(""); // "top-left" -> "tl"
+  const boxW = () => (root === document.body ? innerWidth : root.clientWidth);
+  const boxH = () => (root === document.body ? innerHeight : root.clientHeight);
 
   /** The corner of this frame the cursor is in, if it has an action */
   function cornerAt(fr, p) {
@@ -127,21 +186,95 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     return corner;
   }
 
+  // right and bottom are measured from the box the labels are in: the window
+  // on the desktop, Settings' 1920 x 1080 picture on the corners page
+  // where something sits in a corner of a frame: dx, dy in from its edges
+  function at(fr, corner, dx, dy) {
+    const { x, y, w, h } = fr;
+    const right = corner.endsWith("right");
+    const bottom = corner.startsWith("bottom");
+    return {
+      left: right ? "" : `${x + dx}px`,
+      right: right ? `${boxW() - (x + w) + dx}px` : "",
+      top: bottom ? "" : `${y + dy}px`,
+      bottom: bottom ? `${boxH() - (y + h) + dy}px` : "",
+    };
+  }
   function place(s) {
-    const { x, y, w, h } = s.fr;
-    const right = s.corner.endsWith("right");
     const bottom = s.corner.startsWith("bottom");
-    Object.assign(s.el.style, {
-      left: right ? "" : `${x + EDGE_X}px`,
-      right: right ? `${innerWidth - (x + w) + EDGE_X}px` : "",
-      top: bottom ? "" : `${y + EDGE_TOP}px`,
-      bottom: bottom ? `${innerHeight - (y + h) + EDGE_BOTTOM}px` : "",
-    });
+    Object.assign(s.el.style, at(s.fr, s.corner, EDGE_X, bottom ? EDGE_BOTTOM : EDGE_TOP));
+    s.el.classList.remove("said");
+    const c = short(s.corner);
+    const edge = bottom ? ARC_BOTTOM : 0;
+    s.arc.className = `hc-arc ${c}`;
+    s.glow.className = `hc-glow ${c}`;
+    Object.assign(s.arc.style, at(s.fr, s.corner, 0, edge));
+    Object.assign(s.glow.style, at(s.fr, s.corner, 0, edge));
+    clearTimeout(s.fadeTimer);
+    grow(s, 0);
+  }
+  // the corner's L and light for a rest that's p of the way
+  function grow(s, p) {
+    const size = `${ARC_MIN + (ARC_MAX - ARC_MIN) * p}px`;
+    s.arc.style.width = s.arc.style.height = size;
+    s.arc.style.opacity = String(p > 0 ? 0.35 + 0.65 * p : 0);
+    s.glow.style.opacity = String(0.8 * p);
+  }
+  // the action ran: a flash, then it all fades
+  function fire(s) {
+    s.arc.classList.add("fire");
+    s.glow.classList.add("fire");
+    s.arc.style.width = s.arc.style.height = `${ARC_MAX * 1.6}px`;
+    s.arc.style.opacity = "1";
+    s.glow.style.opacity = "1";
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        s.arc.style.opacity = "0";
+        s.glow.style.opacity = "0";
+      }),
+    );
+    clearTimeout(s.fadeTimer);
+    s.fadeTimer = setTimeout(() => {
+      s.arc.classList.remove("fire");
+      s.glow.classList.remove("fire");
+    }, 2000);
   }
 
+  // ---- marks: what's left on, in its corner ----
+  let lastState = null;
+  function marks(st) {
+    if (st) lastState = st;
+    st = lastState;
+    for (const s of spots) {
+      for (const [corner, action] of Object.entries(cfg.corners ?? {})) {
+        const text = cfg.on !== false && MARKS[action] && st && !taken().includes(corner) ? MARKS[action](st) : "";
+        let m = s.marks[corner];
+        if (!m && text) m = s.marks[corner] = make("pre", "hc-mark");
+        if (!m) continue;
+        if (text) {
+          m.textContent = text;
+          Object.assign(m.style, at(s.fr, corner, EDGE_X, corner.startsWith("bottom") ? EDGE_BOTTOM : EDGE_TOP));
+        }
+        // hidden while you're resting in that corner (its label says it)
+        m.classList.toggle("on", !!text && s.corner !== corner);
+      }
+      for (const [corner, m] of Object.entries(s.marks)) if (!MARKS[cfg.corners?.[corner]]) m.classList.remove("on");
+    }
+  }
+  const markable = () => Object.values(cfg.corners ?? {}).some((a) => MARKS[a]);
+  const lookAgain = () =>
+    markable() &&
+    Promise.resolve(state())
+      .then((st) => st && marks(st))
+      .catch(() => {});
+  setInterval(lookAgain, MARK_EVERY);
+  setTimeout(lookAgain, 600);
+
+  // the key it needs, if any, and whether it's held now
+  const waiting = (s) => cfg.hold_ctrl && !s.ctrl && !s.done;
   // "[ quiet ]" with the first p of it lit, the leading letter brightest
   function draw(s) {
-    const text = `[ ${s.label} ]`;
+    const text = waiting(s) ? `[ hold ${KEY} · ${s.label} ]` : `[ ${s.label} ]`;
     const n = s.done ? text.length : Math.round(s.p * text.length);
     const lit = text.slice(0, n);
     const head = !s.done && n > 0 && n < text.length;
@@ -160,20 +293,24 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     if (s.done) return void (s.raf = 0);
     if (now - s.since > WAIT && s.label) {
       s.el.classList.add("on");
-      s.p = reduced ? 1 : Math.min(1, s.p + dt / FILL);
+      // without the key held it doesn't fill (and lets go of what it had)
+      s.p = waiting(s) ? Math.max(0, s.p - (dt * 3) / FILL) : reduced ? 1 : Math.min(1, s.p + dt / FILL);
       draw(s);
+      grow(s, s.p);
     }
     if (s.p >= 1) {
       s.done = true; // once per visit
+      fire(s);
       const action = s.action;
       Promise.resolve(act(action))
         .then((said) => {
-          if (s.action !== action || !s.done) return;
+          if (!s.done) return;
           s.label = typeof said === "string" && said ? said : s.label;
           draw(s);
-          s.el.classList.add("on");
+          s.el.classList.add("on", "said");
           clearTimeout(s.hideTimer);
           s.hideTimer = setTimeout(() => s.el.classList.remove("on"), SAID);
+          lookAgain(); // the mark follows (quiet on, paused, ...)
         })
         .catch(() => s.el.classList.remove("on"));
       s.raf = 0;
@@ -191,6 +328,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     s.label = null;
     clearTimeout(s.hideTimer);
     place(s);
+    marks();
     // ask what the action would do now, and whether it may run here
     const ask = ++s.ask;
     Promise.resolve(state())
@@ -236,14 +374,18 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     s.ask++;
     s.corner = null;
     s.action = null;
-    if (!s.done) hide(s); // a result stays its moment
-    else s.raf = 0;
+    if (!s.done) {
+      hide(s); // a result stays its moment
+      grow(s, 0); // nothing happened: the corner lets go
+    } else s.raf = 0;
+    marks();
   }
 
   return {
     cursor(p) {
       for (const s of spots) {
-        const corner = Object.keys(cfg.corners ?? {}).length ? cornerAt(s.fr, p) : null;
+        s.ctrl = !!p?.ctrl;
+        const corner = cfg.on !== false && Object.keys(cfg.corners ?? {}).length ? cornerAt(s.fr, p) : null;
         if (corner === s.corner) continue;
         if (s.corner) leave(s);
         if (corner) enter(s, corner);
@@ -252,6 +394,8 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     configure(next) {
       cfg = { corners: {}, ...cfg, ...next };
       spots.forEach((s) => s.corner && leave(s));
+      marks();
+      lookAgain();
     },
   };
 }

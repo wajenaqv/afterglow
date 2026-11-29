@@ -34,10 +34,13 @@ export function startPower({ invoke, inApp }) {
     while (list.children.length > state.screens.length) list.lastChild.remove();
     state.screens.forEach((s, i) => {
       const name = state.screens.length > 1 ? `monitor ${i + 1} (${s.w}x${s.h}): ` : "";
-      const row = list.children[i];
-      setText(row, `${s.reason ? "○" : "●"} ${name}${WHY[s.reason] ?? "paused"}`);
-      row.classList.toggle("dim", !!s.reason);
+      setText(list.children[i], `${name}${WHY[s.reason] ?? "paused"}`);
     });
+    // the status line's title: how many monitors are drawing
+    const running = state.screens.filter((s) => !s.reason).length;
+    const n = state.screens.length;
+    setText($("#power-title"), state.paused ? "Paused by you" : running === n ? (n > 1 ? `Running on all ${n} monitors` : "Running") : running ? `Running on ${running} of ${n} monitors` : "Paused");
+    $("#power-status").dataset.state = running ? "on" : "off";
     setText($("#pause-now"), state.paused ? "resume" : "pause");
     const cpu = $("#power-cpu");
     cpu.hidden = state.cpu == null;

@@ -68,6 +68,9 @@ mod other {
     pub fn idle_seconds() -> f64 {
         0.0
     }
+    pub fn ctrl_held() -> bool {
+        false
+    }
     pub fn keep_awake(system: bool, _screen: bool) -> Result<(), String> {
         if system { Err("not supported on this OS yet".into()) } else { Ok(()) }
     }

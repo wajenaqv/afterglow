@@ -17,7 +17,7 @@ export function startAwake({ invoke, inApp }) {
   const battery = $("#awake-battery");
   const linger = $("#awake-linger");
   const list = $("#awake-apps");
-  const pick = $("#awake-pick");
+  const find = $("#awake-find");
   let saved = { screen: false, on_battery: false, linger: 1, apps: [] };
   let running = [];
   let changedAt = -Infinity;
@@ -71,20 +71,42 @@ export function startAwake({ invoke, inApp }) {
     );
   }
 
+  // the running apps not chosen yet, matching what's typed: open ones first,
+  // then those in the background (only when searched for)
   function paintPicker() {
-    const before = pick.value;
+    const q = find.value.trim().toLowerCase();
     const free = running.filter((r) => !saved.apps.some((a) => a.id === r.id));
-    const group = (label, apps) => {
-      const g = document.createElement("optgroup");
-      g.label = label;
-      g.append(...apps.map((r) => new Option(r.name, r.id)));
-      return g;
-    };
-    const open = free.filter((r) => r.windowed);
-    const hidden = free.filter((r) => !r.windowed);
-    pick.replaceChildren(new Option("pick an app", ""), ...(open.length ? [group("open now", open)] : []), ...(hidden.length ? [group("in the background", hidden)] : []));
-    pick.value = free.some((r) => r.id === before) ? before : "";
-    $("#awake-add").disabled = !pick.value;
+    const hit = (r) => !q || r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q);
+    const shown = [...free.filter((r) => r.windowed && hit(r)), ...(q ? free.filter((r) => !r.windowed && hit(r)) : [])].slice(0, 8);
+    const box = $("#awake-found");
+    box.replaceChildren(
+      ...shown.map((r) => {
+        const row = document.createElement("div");
+        row.className = "awake-found-row";
+        row.setAttribute("role", "listitem");
+        const name = document.createElement("span");
+        name.textContent = r.name;
+        const where = document.createElement("span");
+        where.className = "dim";
+        where.textContent = r.windowed ? "" : "in the background";
+        const add = document.createElement("button");
+        add.type = "button";
+        add.textContent = "+ add";
+        add.setAttribute("aria-label", `add ${r.name}`);
+        add.addEventListener("click", () => {
+          find.value = "";
+          save({ apps: [...saved.apps, { id: r.id, name: r.name, front: false }] });
+        });
+        row.append(name, where, add);
+        return row;
+      }),
+    );
+    if (!shown.length) {
+      const none = document.createElement("p");
+      none.className = "dim hint";
+      none.textContent = q ? "no running app by that name" : "no apps with a window are open";
+      box.append(none);
+    }
   }
 
   async function loadRunning() {
@@ -102,13 +124,16 @@ export function startAwake({ invoke, inApp }) {
     try {
       const s = await invoke("awake_state");
       for (const b of hand) b.setAttribute("aria-pressed", String(b.dataset.v === s.choice));
-      let text = "○ the computer can go to sleep";
-      if (s.error) text = `○ couldn't keep it awake: ${s.error}`;
-      else if (s.battery) text = `○ not keeping it awake: on battery or saving power (${s.reason})`;
-      else if (s.held) text = `● awake for ${span(s.minutes)}: ${s.reason}${s.left != null ? `, ${span(s.left)} left` : ""}`;
-      const el = $("#awake-state");
-      if (el.textContent !== text) el.textContent = text;
-      el.classList.toggle("dim", !s.held);
+      // the status line
+      let title = "The computer can go to sleep";
+      let sub = "nothing is keeping it awake";
+      let state = "off";
+      if (s.error) [title, sub, state] = ["Couldn't keep it awake", s.error, "warn"];
+      else if (s.battery) [title, sub, state] = ["Not keeping it awake", `on battery or saving power (${s.reason})`, "warn"];
+      else if (s.held) [title, sub, state] = [`Staying awake: ${s.reason}`, `for ${span(s.minutes)}${s.left != null ? `, ${span(s.left)} left` : ""}`, "on"];
+      if ($("#awake-title").textContent !== title) $("#awake-title").textContent = title;
+      if ($("#awake-sub").textContent !== sub) $("#awake-sub").textContent = sub;
+      $("#awake-status").dataset.state = state;
     } catch (e) {
       if (inApp) note.textContent = String(e);
     }
@@ -120,11 +145,7 @@ export function startAwake({ invoke, inApp }) {
   screen.addEventListener("change", () => save({ screen: screen.checked }));
   battery.addEventListener("change", () => save({ on_battery: battery.checked }));
   linger.addEventListener("change", () => save({ linger: Number(linger.value) }));
-  pick.addEventListener("change", () => ($("#awake-add").disabled = !pick.value));
-  $("#awake-add").addEventListener("click", () => {
-    const app = running.find((r) => r.id === pick.value);
-    if (app) save({ apps: [...saved.apps, { id: app.id, name: app.name, front: false }] });
-  });
+  find.addEventListener("input", paintPicker);
 
   const shown = () => {
     refresh();

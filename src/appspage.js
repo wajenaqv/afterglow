@@ -58,7 +58,7 @@ export function startApps({ invoke, inApp }) {
   let workingSince = 0; // when this window first saw the listener working
   let heardName = "";
   const turn = (on) => listener && invoke("set_connector", { id: listener.id, on }).then(refresh).catch(fail);
-  $("#listen-on").addEventListener("change", (e) => turn(e.target.checked));
+  $("#listen-act").addEventListener("click", () => turn(!listener?.on));
   $("#setup-on").addEventListener("click", () => turn(true));
   for (const id of ["#setup-done", "#setup-skip"]) $(id).addEventListener("click", () => invoke("finish_apps_setup").then(refresh).catch(fail));
   $("#listen-fix").addEventListener("click", () => {
@@ -76,11 +76,17 @@ export function startApps({ invoke, inApp }) {
     const about = LISTENERS[listener.id];
     const st = listener.on ? (listener.status?.state ?? "") : "off";
     const working = st === "ok";
-    $("#listen-on").checked = listener.on;
-    setText($("#listen-name"), `listen to ${about.name}`);
-    const n = state.apps.length;
-    setText($("#listen-status"), !listener.on ? "○ off: these apps can't light up" : working ? `● working · ${n} app${n === 1 ? "" : "s"} seen` : st === "off" || !st ? "starting…" : "○ needs you");
-    $("#listen-status").dataset.state = working ? "ok" : "off";
+    // the status line: what it's doing, and one button
+    const allowed = state.apps.filter((a) => a.allowed).length;
+    const waiting = state.apps.reduce((t, a) => t + (a.allowed ? a.waiting || 0 : 0), 0);
+    setText($("#listen-name"), !listener.on ? "Not listening" : working ? `Listening to ${about.name}` : st === "off" || !st ? "Starting…" : `${about.name}: needs you`);
+    setText(
+      $("#listen-status"),
+      !listener.on ? "your apps can't light up the wallpaper" : working ? `${allowed} app${allowed === 1 ? "" : "s"} allowed · ${waiting ? `${waiting} waiting` : "nothing waiting"}` : st === "off" || !st ? "" : "see below",
+    );
+    $("#listen").dataset.state = working ? "on" : listener.on && st !== "off" && st ? "warn" : "off";
+    $("#listen-act").setAttribute("aria-checked", String(listener.on));
+    $("#listen-act .sw-word").textContent = listener.on ? "on" : "off";
 
     // what's wrong, in words, with a button where one helps
     const bad = ["denied", "ask", "unsupported", "setup", "error"].includes(st);
@@ -217,8 +223,7 @@ export function startApps({ invoke, inApp }) {
       if (document.activeElement !== select) paintRow(row);
     }
     $("#apps-none").hidden = state.apps.length > 0;
-    const policy = $("#new-apps");
-    if (document.activeElement !== policy) policy.value = state.new_apps_blocked ? "blocked" : "allowed";
+    for (const b of $$("#new-apps button")) b.setAttribute("aria-pressed", String((b.dataset.v === "blocked") === !!state.new_apps_blocked));
     filter();
   }
   function filter() {
@@ -243,7 +248,13 @@ export function startApps({ invoke, inApp }) {
   }
   $("#app-add button").addEventListener("click", addApp);
   find.addEventListener("keydown", (e) => e.key === "Enter" && !$("#app-add").hidden && addApp());
-  $("#new-apps").addEventListener("change", (e) => invoke("set_new_apps", { blocked: e.target.value === "blocked" }).catch(fail));
+  $("#new-apps").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    state.new_apps_blocked = b.dataset.v === "blocked";
+    for (const x of $$("#new-apps button")) x.setAttribute("aria-pressed", String(x === b));
+    invoke("set_new_apps", { blocked: state.new_apps_blocked }).catch(fail);
+  });
 
   // ---- more connections ----
   const conns = $("#connectors");

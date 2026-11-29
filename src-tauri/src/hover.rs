@@ -43,6 +43,9 @@ pub const QUIET_MINUTES: &[u32] = &[30, 60, 120, 0];
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Hover {
+    /// Corners on at all: off hides the clock, the now-playing card and every
+    /// corner action, and keeps the layout for when they're on again
+    pub on: bool,
     /// corner -> action; corners left out do nothing
     pub corners: BTreeMap<String, String>,
     /// How long quiet lasts when a corner or Settings starts it
@@ -50,11 +53,14 @@ pub struct Hover {
     /// The waiting list: at most this many lines, and jobs listed too
     pub list_lines: u32,
     pub list_jobs: bool,
+    /// Actions fire only while Ctrl (Control on macOS) is held, so resting
+    /// in a corner by accident does nothing
+    pub hold_ctrl: bool,
 }
 
 impl Default for Hover {
     fn default() -> Self {
-        Hover { corners: BTreeMap::new(), quiet_minutes: 60, list_lines: 8, list_jobs: true }
+        Hover { on: true, corners: BTreeMap::new(), quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false }
     }
 }
 
@@ -340,7 +346,7 @@ mod tests {
         corners.insert("middle".to_string(), "quiet".to_string());
         corners.insert("top-right".to_string(), "explode".to_string());
         corners.insert("bottom-left".to_string(), "".to_string());
-        let h = Hover { corners, quiet_minutes: 7, list_lines: 3, list_jobs: true }.tidy();
+        let h = Hover { on: true, corners, quiet_minutes: 7, list_lines: 3, list_jobs: true, hold_ctrl: false }.tidy();
         assert_eq!(h.list_lines, 8);
         assert_eq!(h.corners.len(), 1);
         assert_eq!(h.corners["top-left"], "quiet");
@@ -386,6 +392,7 @@ mod tests {
     fn nothing_in_older_settings() {
         let s: settings::Settings = serde_json::from_str(r#"{"wallpaper": "paws"}"#).unwrap();
         assert!(s.hover.corners.is_empty());
+        assert!(s.hover.on);
         assert_eq!(s.hover.quiet_minutes, 60);
     }
 }

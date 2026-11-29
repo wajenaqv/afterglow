@@ -127,6 +127,8 @@ pub struct Host {
 struct Cursor {
     x: f64,
     y: f64,
+    /// Ctrl (Control on macOS) held: hover corners set to fire only with it
+    ctrl: bool,
 }
 
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
@@ -323,15 +325,18 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn cursor_loop(app: AppHandle) {
-    let mut last: Option<(f64, f64)> = None;
+    let mut last: Option<((f64, f64), bool)> = None;
     let mut last_label: Option<String> = None;
     loop {
         thread::sleep(Duration::from_millis(33));
         let Some(pos) = cursor_now(&app) else { continue };
-        if last == Some(pos) {
+        // read only when a corner needs it (one cheap call either way)
+        let ctrl = app.state::<Host>().settings.lock().unwrap().hover.hold_ctrl && platform::ctrl_held();
+        // sent again when Ctrl is pressed or let go, even with the cursor still
+        if last == Some((pos, ctrl)) {
             continue;
         }
-        last = Some(pos);
+        last = Some((pos, ctrl));
         crate::edge::cursor(&app, pos);
 
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
@@ -344,7 +349,7 @@ fn cursor_loop(app: AppHandle) {
             }
         }
         if let Some((w, (x, y))) = found {
-            let _ = app.emit_to(EventTarget::webview_window(&w.label), "cursor", Some(Cursor { x, y }));
+            let _ = app.emit_to(EventTarget::webview_window(&w.label), "cursor", Some(Cursor { x, y, ctrl }));
         }
         last_label = here.map(|w| w.label.clone());
     }

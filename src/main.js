@@ -31,6 +31,7 @@ import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startSidebar } from "./sidebar.js";
+import markSvg from "../assets/icon/mark.svg?raw";
 import { startTerminal, paintStatus, bootOn, setBoot } from "./terminal.js";
 
 const IN_APP = "__TAURI_INTERNALS__" in window;
@@ -246,14 +247,18 @@ function standIn(cmd, a) {
   }
 }
 
-// ---- the sidebar: the Slant AG, fading downwards (themes.css) ----
-const AG = ["    ___   ______", "   /   | / ____/", "  / /| |/ / __  ", " / ___ / /_/ /  ", "/_/  |_\\____/   "];
-AG.forEach((line, i) => {
-  const row = document.createElement("span");
-  const t = Math.round((i / (AG.length - 1)) * 100);
-  row.style.color = `color-mix(in srgb, var(--mark-bottom) ${t}%, var(--mark-top))`;
-  row.textContent = line + "\n";
-  $("#mark").append(row);
+// ---- the sidebar: the app icon's smooth AG (scripts/icon.js), fading in the
+// theme's mark colours (themes.css) ----
+$("#mark").innerHTML = markSvg;
+
+// ---- status lines with an on/off switch: the whole box flips it, like a
+// checkbox line (corners, apps, edge, jobs). The keyboard uses the switch
+// itself; other buttons or links in the box keep their own click. ----
+document.addEventListener("click", (e) => {
+  const line = e.target.closest(".status-line");
+  const sw = line?.querySelector(".sl-switch");
+  if (!sw || e.target.closest("button, a, input, select")) return;
+  sw.click();
 });
 
 // ---- pages ----
@@ -663,6 +668,14 @@ renderInputs.forEach((input) =>
     paintStatus();
   }),
 );
+// the lines under frame rate and rendering say what the picked option does
+const FPS_HINTS = { 30: "Smooth motion; the most work.", 20: "About a third less work, and motion still looks smooth.", 15: "About half the work; a little steppy up close." };
+const RENDER_HINTS = { auto: "The graphics card when it can, otherwise the CPU.", gpu: "Always the graphics card.", cpu: "Always the CPU: for old drivers, remote desktop or a virtual machine." };
+function paintPerfHints() {
+  $("#fps-hint").textContent = FPS_HINTS[fpsInputs.find((i) => i.checked)?.value] ?? "";
+  $("#render-hint").textContent = RENDER_HINTS[renderInputs.find((i) => i.checked)?.value] ?? "";
+}
+[...fpsInputs, ...renderInputs].forEach((input) => input.addEventListener("change", paintPerfHints));
 // Echo while waiting (settings.rs set_echo): the wallpapers hear it at once
 const echoBox = $("#echo");
 echoBox.addEventListener("change", () => attempt(invoke("set_echo", { on: echoBox.checked }), () => (echoBox.checked = !echoBox.checked), $("#echo-note")));
@@ -699,6 +712,7 @@ async function showUpdate() {
   const u = await invoke("update_state").catch(() => null);
   if (!u) return;
   updateText.textContent = u.text;
+  $("#update-status").dataset.state = u.state === "ready" ? "on" : u.state === "error" ? "warn" : "off";
   $("#update-install").hidden = u.state !== "ready";
   $("#update-check").hidden = ["ready", "off"].includes(u.state);
   $("#update-check").disabled = ["checking", "downloading"].includes(u.state);
@@ -779,6 +793,7 @@ async function load() {
   const fps = String(saved.fps ?? 30);
   fpsInputs.forEach((input) => (input.checked = input.value === fps));
   renderInputs.forEach((input) => (input.checked = input.value === settings.renderer));
+  paintPerfHints();
   showRotation(saved.rotate);
   showTheme(saved.theme ?? "dark");
   clockPage.show(saved.clock);

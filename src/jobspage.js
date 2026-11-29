@@ -45,14 +45,38 @@ export function startJobs({ invoke, inApp }) {
   let claude = "off";
   let changedAt = -Infinity;
   let drawn = "";
+  let jobs = [];
   $("#jobs-helper").textContent = helper;
   $("#jobs-where").textContent = /Mac/.test(navigator.userAgent) ? "to ~/.zshrc" : "to your PowerShell profile (notepad $PROFILE)";
 
   function paint() {
-    $("#jobs-on").checked = cfg.on;
     $("#jobs-awake").checked = cfg.awake;
     $("#jobs-after").value = String(cfg.after);
     $("#jobs-more").hidden = !cfg.on;
+    paintStatus();
+  }
+  // the status line: off, or the most urgent job (needs you, failed, running, done)
+  function paintStatus() {
+    const n = (state) => jobs.filter((j) => j.state === state);
+    const lead = n("needs")[0] ?? n("failed")[0] ?? n("running")[0] ?? n("done")[0];
+    let title = "Off";
+    let sub = "long work doesn't light up";
+    let state = "off";
+    if (cfg.on) {
+      state = "on";
+      title = "On";
+      sub = "nothing running";
+      if (lead) {
+        title = lead.state === "needs" ? `${lead.name} needs you` : lead.state === "failed" ? `${lead.name} failed` : lead.state === "running" ? `${lead.name} is running` : `${lead.name} is done`;
+        sub = [`${lead.state === "done" ? "took" : "for"} ${span(lead.secs)}`, ...["needs", "failed", "running", "done"].map((st) => n(st).length - (st === lead.state ? 1 : 0)).map((k, i) => (k ? `${k} ${["need you", "failed", "running", "done"][i]}` : ""))].filter(Boolean).join(" · ");
+        if (lead.state === "needs" || lead.state === "failed") state = "warn";
+      }
+    }
+    $("#jobs-title").textContent = title;
+    $("#jobs-sub").textContent = sub;
+    $("#jobs-status").dataset.state = state;
+    $("#jobs-act").setAttribute("aria-checked", String(cfg.on));
+    $("#jobs-act .sw-word").textContent = cfg.on ? "on" : "off";
   }
   function change(next) {
     changedAt = performance.now();
@@ -61,7 +85,7 @@ export function startJobs({ invoke, inApp }) {
     paint();
     attempt(invoke("set_jobs", { jobs: cfg }), () => ((cfg = before), paint()), note).then(refresh);
   }
-  $("#jobs-on").addEventListener("change", (e) => change({ on: e.target.checked }));
+  $("#jobs-act").addEventListener("click", () => change({ on: !cfg.on }));
   $("#jobs-awake").addEventListener("change", (e) => change({ awake: e.target.checked }));
   $("#jobs-after").addEventListener("change", (e) => change({ after: Number(e.target.value) }));
   for (const b of page.querySelectorAll("[data-try]")) b.addEventListener("click", () => attempt(invoke("try_job", { state: b.dataset.try }), () => {}, note).then(refresh));
@@ -90,6 +114,8 @@ export function startJobs({ invoke, inApp }) {
       // (only when it changed, so a button doesn't vanish under the cursor)
       if (html !== drawn) $("#jobs-list").innerHTML = drawn = html;
       $("#jobs-none").hidden = s.jobs.length > 0;
+      jobs = s.jobs;
+      paintStatus();
     } catch (e) {
       if (inApp) note.textContent = String(e);
     }
