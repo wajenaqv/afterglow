@@ -29,13 +29,21 @@ function pageFor(wall, query) {
 
 // the hover clock in a corner of each monitor (hoverclock.js)
 import { hoverClock } from "./hoverclock.js";
-const frames = screens.map(([x, y, w, h]) => {
+// A frame's iframe; made again from scratch after being emptied (see hidden())
+function iframeFor({ x, y, w, h }, src) {
   const f = document.createElement("iframe");
   Object.assign(f.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
-  f.src = pageFor(config.wall, config.query);
+  f.src = src;
   f.setAttribute("aria-hidden", "true");
-  document.body.append(f);
-  return { f, x, y, w, h };
+  return f;
+}
+const frames = screens.map(([x, y, w, h]) => {
+  const fr = { x, y, w, h };
+  fr.f = iframeFor(fr, pageFor(config.wall, config.query));
+  // keeps the frame's place among the page's layers while it's taken out
+  fr.slot = document.createComment("frame");
+  document.body.append(fr.slot, fr.f);
+  return fr;
 });
 
 // the wallpaper's palette (?tint=), for the clock's "match the wallpaper" colours
@@ -101,7 +109,8 @@ function show({ wall, query }) {
   hideClock();
   const src = pageFor(wall, query);
   frames.forEach((fr) => {
-    if (fr.f.getAttribute("src") !== src) fr.f.src = src;
+    if (fr.unloaded) fr.want = src; // shown when the desktop is back
+    else if (fr.f.getAttribute("src") !== src) fr.f.src = src;
   });
 }
 
@@ -131,9 +140,49 @@ function pause(p) {
   });
   oled.paused();
 }
+// Memory: a monitor nobody can see (covered by windows, a fullscreen app on
+// it, or OLED care's black cover) for a while loses its iframe, which gives
+// back that wallpaper's page and the GPU memory it drew with (a lot, for a
+// heavy one like star trails); a fresh one is made, faded in, when the
+// desktop shows. Only for those reasons: a tray Pause or battery pause
+// leaves a frozen picture on view, so it stays. The app sends one "hidden"
+// flag per frame with every pause tick (host.rs apply_pause). When every
+// monitor of this window is out of sight, the app closes the whole window
+// instead (host.rs sleep_wall), which frees far more.
+const UNLOAD_AFTER = (config.unload_secs ?? 300) * 1000;
+function hidden(flags) {
+  const now = performance.now();
+  frames.forEach((fr, i) => {
+    const away = !!(Array.isArray(flags) ? flags[i] : flags);
+    if (!away) {
+      fr.hiddenSince = null;
+      if (fr.unloaded) {
+        fr.unloaded = false;
+        const f = iframeFor(fr, fr.want);
+        // where OLED care has moved the picture to, and faded in once loaded
+        Object.assign(f.style, { translate: fr.f.style.translate, clipPath: fr.f.style.clipPath, opacity: "0" });
+        fr.f = f;
+        wire(fr, i);
+        fr.slot.after(f);
+        log(`frame ${i} loaded again`);
+      }
+      return;
+    }
+    fr.hiddenSince ??= now;
+    if (!fr.unloaded && UNLOAD_AFTER >= 0 && now - fr.hiddenSince >= UNLOAD_AFTER) {
+      fr.unloaded = true;
+      fr.want = fr.f.getAttribute("src");
+      fr.watch?.disconnect();
+      fr.f.remove();
+      log(`frame ${i} unloaded: hidden for ${Math.round((now - fr.hiddenSince) / 1000)} s`);
+    }
+  });
+}
+
 // Reactions (pulse, count, flash, lanterns) go to every frame. The latest
 // count and lanterns are kept, so a frame that loads later (another
-// wallpaper, a new monitor) starts with them.
+// wallpaper, a new monitor) starts with them; pulses and flashes that reach
+// an emptied frame wait for it (a paused wallpaper plays them on its return).
 let count = null;
 let lanterns = null;
 // Echo (settings.echo): each frame is told on load and on every change
@@ -145,7 +194,11 @@ const setEcho = (on) => {
 function reaction(r) {
   if (r?.type === "count") count = r;
   if (r?.type === "lanterns") lanterns = r;
-  frames.forEach((fr) => send(fr, { type: "reaction", reaction: r }));
+  frames.forEach((fr) => {
+    if (!fr.unloaded) return send(fr, { type: "reaction", reaction: r });
+    if (r?.type !== "count" && r?.type !== "lanterns") (fr.held ??= []).push(r);
+    if (fr.held?.length > 12) fr.held.shift();
+  });
 }
 window.__afterglowReact = reaction; // dev aid: fire a reaction from the console
 if (tryOled) window.__afterglowOled = { oled, pause }; // dev aid
@@ -179,28 +232,37 @@ function watchRenderer(fr, i) {
   fr.watch.observe(root, { attributes: true, attributeFilter: ["data-renderer", "data-hue"] });
   tell();
 }
-frames.forEach((fr, i) => fr.f.addEventListener("load", () => watchRenderer(fr, i)));
 if ("__TAURI_INTERNALS__" in window)
   import("@tauri-apps/api/core").then(({ invoke }) => {
     reportRenderer = (index, renderer) => invoke("wall_renderer", { index, renderer }).catch(() => {});
     frames.forEach((fr, i) => watchRenderer(fr, i));
   });
 
-// a frame that loads (or reloads with another wallpaper) learns its state
-frames.forEach((fr) =>
-  fr.f.addEventListener("load", () => {
+// Every load of a frame's iframe (a new wallpaper, or a fresh iframe after
+// being emptied): what draws it, its state, and a fade-in if it was emptied
+function wire(fr, i) {
+  const f = fr.f;
+  f.addEventListener("load", () => {
+    watchRenderer(fr, i);
     send(fr, { type: "paused", value: !!fr.paused });
     send(fr, { type: "echo", on: echo });
     if (count) send(fr, { type: "reaction", reaction: count });
     if (lanterns) send(fr, { type: "reaction", reaction: lanterns });
-  }),
-);
+    for (const r of fr.held?.splice(0) ?? []) send(fr, { type: "reaction", reaction: r });
+    if (f.style.opacity === "0") {
+      f.style.transition = "opacity 0.8s";
+      requestAnimationFrame(() => (f.style.opacity = "1"));
+    }
+  });
+}
+frames.forEach(wire);
 
 if ("__TAURI_INTERNALS__" in window) {
   import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) => {
     const win = getCurrentWebviewWindow();
     win.listen("cursor", ({ payload }) => cursor(payload));
     win.listen("paused", ({ payload }) => pause(payload));
+    win.listen("hidden", ({ payload }) => hidden(payload));
     win.listen("wallpaper", ({ payload }) => show(payload));
     win.listen("echo", ({ payload }) => setEcho(payload));
     win.listen("oled", ({ payload }) => oled.configure(payload ?? {}));

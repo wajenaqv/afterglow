@@ -91,7 +91,7 @@ impl Wall {
                 ]
             })
             .collect();
-        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing, "echo": showing.echo, "hover": showing.hover });
+        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing, "echo": showing.echo, "hover": showing.hover, "unload_secs": unload_secs() });
         format!("window.__AFTERGLOW__ = {config};")
     }
 }
@@ -121,6 +121,10 @@ pub struct Host {
     /// Bumped on every rebuild, so new windows get fresh labels (a label
     /// can't be reused while its old window is still closing)
     generation: AtomicUsize,
+    /// Since when every monitor of a wallpaper window has been out of sight
+    unseen_since: Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    /// Wallpaper windows asleep (closed to give their memory back, see sleep_wall)
+    asleep: Mutex<std::collections::HashSet<String>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -295,26 +299,14 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     }
 
     for wall in &walls {
-        let window = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
-            .title("AfterGlow wallpaper")
-            .initialization_script(wall.init_script(&showing))
-            .decorations(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .focused(false)
-            .shadow(false)
-            .visible(false)
-            .always_on_bottom(true)
-            .build()?;
-        place(&window, wall.x, wall.y, wall.w, wall.h, wall.scale)?;
-        if let Err(e) = platform::attach(&window, wall.x, wall.y, wall.w, wall.h) {
-            crate::alog!("afterglow: could not put {} behind the desktop icons: {e}", wall.label);
-        }
-        window.show()?;
+        open_wall(app, wall, &showing)?;
     }
 
     *host.walls.lock().unwrap() = walls;
     *host.screens.lock().unwrap() = screens;
+    // new windows, awake
+    host.unseen_since.lock().unwrap().clear();
+    host.asleep.lock().unwrap().clear();
     // macOS: a black system wallpaper for Mission Control / Space switches,
     // also on displays plugged in later (this runs on every rebuild)
     #[cfg(target_os = "macos")]
@@ -322,6 +314,76 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
         platform::black_desktop(&dir);
     }
     Ok(())
+}
+
+/// One wallpaper window, behind the desktop icons. Main thread.
+fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<()> {
+    {
+        let window = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
+            .title("AfterGlow wallpaper")
+            .initialization_script(wall.init_script(showing))
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .shadow(false)
+            .visible(false)
+            .always_on_bottom(true)
+            // black, not white, while a new window (or one waking up) loads
+            .background_color(tauri::window::Color(0, 0, 0, 255))
+            .build()?;
+        place(&window, wall.x, wall.y, wall.w, wall.h, wall.scale)?;
+        if let Err(e) = platform::attach(&window, wall.x, wall.y, wall.w, wall.h) {
+            crate::alog!("afterglow: could not put {} behind the desktop icons: {e}", wall.label);
+        }
+        window.show()?;
+    }
+    Ok(())
+}
+
+/// Every monitor of this window has been covered by app windows (or a
+/// fullscreen app) for a while: close it, which gives back everything it
+/// held (with no webview left, WebView2's own processes end too: ~300 MB ->
+/// ~7 MB on the owner's PC). Measured 2026-11-29: hiding, trimming or
+/// suspending the webview instead frees memory only the first time; closing
+/// frees it every time. Nothing stands in for it: an extra window of ours in
+/// the wallpaper layer made Explorer paint its own picture over everything.
+fn sleep_wall(app: &AppHandle, wall: &Wall) {
+    if !app.state::<Host>().asleep.lock().unwrap().insert(wall.label.clone()) {
+        return;
+    }
+    crate::alog!("afterglow: {} asleep: covered for {} s", wall.label, unload_secs());
+    let (a, label) = (app.clone(), wall.label.clone());
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = a.get_webview_window(&label) {
+            let _ = window.destroy();
+        }
+    });
+}
+
+/// Its desktop shows again: a fresh window (a new label: an old one can't be
+/// reused while its window may still be closing), drawing again ~0.4 s
+/// later. The wallpaper starts from black, like at start.
+fn wake_wall(app: &AppHandle, wall: &Wall) {
+    let host = app.state::<Host>();
+    if !host.asleep.lock().unwrap().remove(&wall.label) {
+        return;
+    }
+    let generation = host.generation.fetch_add(1, Ordering::Relaxed);
+    let index = wall.label.rsplit('-').next().unwrap_or("0");
+    let mut woken = wall.clone();
+    woken.label = format!("wall-{generation}-{index}");
+    crate::alog!("afterglow: {} awake as {}", wall.label, woken.label);
+    for w in host.walls.lock().unwrap().iter_mut().filter(|w| w.label == wall.label) {
+        w.label = woken.label.clone();
+    }
+    let showing = Showing::from(&host.settings.lock().unwrap());
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(e) = open_wall(&a, &woken, &showing) {
+            crate::alog!("afterglow: waking {} failed: {e}", woken.label);
+        }
+    });
 }
 
 fn cursor_loop(app: AppHandle) {
@@ -406,6 +468,13 @@ fn fullscreen_each(rects: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
     return vec![false; rects.len()];
 }
 
+/// How long a monitor nobody can see keeps its wallpaper loaded (host.js
+/// empties the frame after that, to give the memory back). 5 minutes;
+/// `AFTERGLOW_UNLOAD_SECS` overrides it for testing (negative = never).
+fn unload_secs() -> i64 {
+    std::env::var("AFTERGLOW_UNLOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(300)
+}
+
 /// Work out whether wallpapers should be paused and tell them. Also called
 /// straight away from the tray when Pause is toggled.
 pub fn apply_pause(app: &AppHandle) {
@@ -438,7 +507,10 @@ pub fn apply_pause(app: &AppHandle) {
     for wall in walls {
         let rects: Vec<(i32, i32, u32, u32, f64)> = wall.screens.iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
         let full = if rule_fullscreen && !all { fullscreen_each(&rects) } else { vec![false; rects.len()] };
-        let covered = if rule_covered && !all { platform::covered(&rects) } else { vec![false; rects.len()] };
+        // looked at even while everything is paused: a game in front pauses
+        // every monitor, but only the one it covers is out of sight
+        let covered_now = if rule_covered { platform::covered(&rects) } else { vec![false; rects.len()] };
+        let covered = if all { vec![false; rects.len()] } else { covered_now.clone() };
         let hidden: Vec<Option<&'static str>> =
             full.iter().zip(&covered).map(|(&f, &c)| if f { Some("fullscreen") } else if c { Some("covered") } else { None }).collect();
         // one flag per monitor, in the order host.html laid out its frames.
@@ -459,6 +531,25 @@ pub fn apply_pause(app: &AppHandle) {
         let menu = host.menu_busy.load(Ordering::SeqCst);
         let told: Vec<bool> = flags.iter().map(|&f| f || menu).collect();
         let _ = app.emit_to(EventTarget::webview_window(&wall.label), "paused", told);
+        // Nobody can see it: covered by windows, a fullscreen app on it, or
+        // OLED care's black cover. host.js empties such a frame after a while
+        // to give its memory back. A tray Pause or battery pause leaves a
+        // frozen picture on view, so it isn't "unseen".
+        let unseen: Vec<bool> = full.iter().zip(&covered_now).map(|(&f, &c)| why == "resting" || f || c).collect();
+        // every monitor covered (not resting: a closed window would show
+        // Windows' own picture there, not OLED care's black) long enough:
+        // the window sleeps; any of them back: it wakes
+        let covered_all = full.iter().zip(&covered_now).all(|(&f, &c)| f || c);
+        if covered_all {
+            let since = *host.unseen_since.lock().unwrap().entry(wall.label.clone()).or_insert_with(std::time::Instant::now);
+            if unload_secs() >= 0 && since.elapsed().as_secs() as i64 >= unload_secs() {
+                sleep_wall(app, &wall);
+            }
+        } else {
+            host.unseen_since.lock().unwrap().remove(&wall.label);
+            wake_wall(app, &wall);
+        }
+        let _ = app.emit_to(EventTarget::webview_window(&wall.label), "hidden", unseen);
     }
 }
 
@@ -586,7 +677,14 @@ fn pause_loop(app: AppHandle) {
         apply_pause(&app);
         crate::hover::tick(&app);
         crate::signals::replay_missed(&app);
-        thread::sleep(Duration::from_secs(1));
+        // a sleeping window wakes as soon as its desktop shows: look again
+        // every quarter second until the next full tick
+        for _ in 0..4 {
+            thread::sleep(Duration::from_millis(250));
+            if !app.state::<Host>().asleep.lock().unwrap().is_empty() {
+                apply_pause(&app);
+            }
+        }
     }
 }
 
