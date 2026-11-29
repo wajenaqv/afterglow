@@ -94,6 +94,13 @@ export const DETAILS = {
     flash: "The whole sheet lights up.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  canopy: {
+    about: "Looking up through a forest canopy at the sun. The leaves sway in the wind, beams of light come through the gaps into the mist, dust glints in them, and now and then a bird glides across the sun.",
+    message: "A bird crosses the sun, and the beams and the sun's glow take the app's colour, then fade.",
+    waiting: "Each app colours one of the sunbeams (or, if you pick, lights a leaf near the gap or sends a firefly drifting there). Rest your cursor on it for a moment to mark it seen.",
+    flash: "The beams brighten.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   startrails: {
     about: "A long exposure of the night sky: the stars turn slowly round the pole star, each leaving a thin arc of light, above dark mountains.",
     message: "One star's trail lights up in the app's colour, then fades.",
@@ -298,6 +305,17 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [PALETTE],
     reacts: ["pulse", "flash"],
+  },
+  {
+    id: "canopy",
+    name: "canopy",
+    about: "Sunbeams through the leaves, and a bird.",
+    tag: "nature",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "golden"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "lanterns", label: "waiting apps", choices: [["", "sunbeams"], ["leaf", "lit leaves"], ["firefly", "fireflies"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
   },
   {
     id: "startrails",
