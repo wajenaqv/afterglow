@@ -1,6 +1,12 @@
 ### What's new
 
-- **Black hole wallpaper:** a black hole with its glowing disk, in four views. Gargantua and whirlpool are traced ray by ray in characters; trails and sweep show the gas as a long exposure of glowing streaks. A message spirals into it, each waiting app is a hot spot orbiting the hole (rest the cursor on it to clear it), and it feeds when the cursor comes near. Centred, or to the right to keep your desktop icons clear.
+- **Corners:** each corner of your desktop holds one thing: the clock, what's playing, a list of everything waiting, or an action you set off by resting the cursor there (quiet, mark all seen, pause, next wallpaper, keep awake). A light grows in the corner while you rest and flashes when it fires; quiet, pause and keep awake leave a small mark while they're on. Set them up on one page in Settings, with your wallpaper as the preview. Optionally only while you hold Ctrl (Control on a Mac), and one switch turns them all off without losing your layout.
+- **Quiet:** AfterGlow's own do not disturb. Just the wallpaper: no lanterns, pulses or edge light, for 30 minutes, an hour, two, or until you end it. Separate from your system's Do Not Disturb.
+- **Edge, jobs only:** let the edge light up for long work only, and keep messages on the wallpaper.
+- **Echo:** a new message's light can swell a few more times, and once more when you come back to the desktop (Settings → apps, off by default).
+- **A cleaner Settings:** every feature page starts with what it's doing and one on/off switch; the same kind of choice looks the same everywhere; the app icon's AG in the sidebar.
+- **Black hole:** trails is the default view, and a waiting app fades where it is once you've seen it.
+- **Fixed:** on a Mac with a second screen at a different scale, the clock, now playing, corners and edge didn't react to the cursor there.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 
