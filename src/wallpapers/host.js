@@ -61,6 +61,27 @@ if (!("__TAURI_INTERNALS__" in window) && new URLSearchParams(location.search).h
   window.__afterglowMusic = { music, toggle: () => toggleMedia() }; // dev aid
 }
 
+// Hover corners: rest in a corner for an action (hovercorners.js, hover.rs).
+// Not in the clock's or the now-playing card's corner. In a browser, ?hover
+// puts "quiet" top-left and "next" bottom-right, with a stand-in state.
+import { hoverCorners } from "./hovercorners.js";
+let clockCfg = { on: true, corner: "top-right", ...(config.clock ?? {}) };
+let musicCfg = { on: false, corner: "bottom-right", ...(config.nowplaying ?? {}) };
+const takenCorners = () => [clockCfg.on && clockCfg.corner, musicCfg.on && musicCfg.corner].filter(Boolean);
+const tryHover = !("__TAURI_INTERNALS__" in window) && new URLSearchParams(location.search).has("hover");
+const fake = { quiet: false, paused: false, awake: false, media: null, waiting: 2 };
+let hoverState = async () => ({ ...fake });
+let hoverAct = async (action) => {
+  if (action === "quiet") return (fake.quiet = !fake.quiet) ? "quiet for 1 h" : "quiet off";
+  return action;
+};
+const corners = hoverCorners(frames, tryHover ? { corners: { "top-left": "quiet", "bottom-right": "next" } } : (config.hover ?? {}), {
+  state: () => hoverState(),
+  act: (action) => hoverAct(action),
+  taken: takenCorners,
+});
+if (tryHover) window.__afterglowHover = { corners, fake }; // dev aid
+
 // OLED care: a slow shift, and black instead of a frozen picture (oled.js).
 // In a browser, ?oled switches it on (dark after 2 s paused).
 import { oledCare } from "./oled.js";
@@ -89,6 +110,7 @@ function cursor(p) {
   under = hit ?? null;
   clock.cursor(p);
   music.cursor(p);
+  corners.cursor(p);
 }
 
 // Pause: the app sends one flag per frame (a monitor hidden behind app
@@ -175,9 +197,16 @@ if ("__TAURI_INTERNALS__" in window) {
     win.listen("wallpaper", ({ payload }) => show(payload));
     win.listen("echo", ({ payload }) => setEcho(payload));
     win.listen("oled", ({ payload }) => oled.configure(payload ?? {}));
-    win.listen("clock", ({ payload }) => clock.configure(payload ?? {}));
+    win.listen("clock", ({ payload }) => {
+      clockCfg = { ...clockCfg, ...(payload ?? {}) };
+      clock.configure(payload ?? {});
+    });
+    win.listen("hover", ({ payload }) => corners.configure(payload ?? {}));
     win.listen("nowplaying", ({ payload }) => music.setTrack(payload ?? null));
-    win.listen("nowplaying-prefs", ({ payload }) => music.configure(payload ?? {}));
+    win.listen("nowplaying-prefs", ({ payload }) => {
+      musicCfg = { ...musicCfg, ...(payload ?? {}) };
+      music.configure(payload ?? {});
+    });
     win.listen("reaction", ({ payload }) => {
       log(`host got ${payload?.type} for ${frames.length} frame(s)`);
       reaction(payload);
@@ -188,6 +217,11 @@ if ("__TAURI_INTERNALS__" in window) {
     .then(({ invoke }) => invoke("signal_state"))
     .then((n) => n > 0 && reaction({ type: "count", n }))
     .catch(() => {});
+  // what a hover corner would do, and doing it
+  import("@tauri-apps/api/core").then(({ invoke }) => {
+    hoverState = () => invoke("hover_state");
+    hoverAct = (action) => invoke("hover_action", { action });
+  });
   // what's playing, and how to pause it
   import("@tauri-apps/api/core").then(({ invoke }) => {
     toggleMedia = () => invoke("now_playing_toggle").catch(() => {});

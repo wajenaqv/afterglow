@@ -1,41 +1,34 @@
-// Settings → now playing (nowplaying.rs set_now_playing, now_playing_state):
-// when the corner card shows (hover, always, new songs, never), its corner,
+// Settings → corners, now playing's options (nowplaying.rs set_now_playing,
+// now_playing_state): when the card shows (hover, always, new songs), its
 // size, rest-to-pause, which players count, and on macOS whether Spotify and
 // Music are allowed. The song playing now is shown at the top with its cover
-// in characters, read again every 2 s while the page is open. Saved as you
-// click.
+// in characters, read again every 2 s while it's in view. Saved as you click.
+// Where the card is (and whether it's on at all) is the corners page's
+// (cornerspage.js).
 
 import { attempt } from "./powerpage.js";
 import { coverFor, coverView } from "./wallpapers/nowplaying.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const DEFAULTS = { on: false, show: "hover", corner: "bottom-right", size: "medium", rest_to_pause: true, hidden: [] };
+export const NP_DEFAULTS = { on: false, show: "hover", corner: "bottom-right", size: "medium", rest_to_pause: true, hidden: [] };
 const SOURCE_TEXT = { allowed: "allowed", denied: "not allowed", "not-running": "not running", error: "couldn't read it" };
 
-/** taken(): the clock's corner, which the card can't have. Returns { show(saved), corner() }. */
-export function startNowPlaying({ invoke, taken = () => null }) {
-  const page = $("#page-playing");
+/** changed(prefs): after each change (the corners preview redraws);
+ * track(track): the song now, for the preview. Returns { show(saved), get(), set(prefs) }. */
+export function startNowPlaying({ invoke, changed = () => {}, track: told = () => {} }) {
+  const page = $('.cn-panel[data-for="playing"]');
   const note = $("#np-note");
   const view = coverView($("#np-cover"));
-  let cfg = { ...DEFAULTS };
+  let cfg = { ...NP_DEFAULTS };
   let changedAt = -Infinity;
   let shownSong = null;
   let state = null;
+  // in view: the corners page is open and this corner holds the card
+  const inView = () => !page.hidden && !$("#page-corners").hidden && !document.hidden;
 
   function paint() {
-    const show = cfg.on ? cfg.show : "never";
-    for (const b of $$("[data-set]", page)) {
-      const v = b.dataset.set === "show" ? show : String(cfg[b.dataset.set]);
-      b.setAttribute("aria-pressed", String(v === b.dataset.v));
-    }
-    $("#np-choices").classList.toggle("off", !cfg.on);
-    // the clock's corner is taken
-    for (const b of $$('[data-set="corner"]', page)) {
-      const clock = b.dataset.v === taken();
-      b.disabled = clock;
-      b.title = clock ? "the clock is here" : b.dataset.v.replace("-", " ");
-    }
+    for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String(String(cfg[b.dataset.set]) === b.dataset.v));
   }
 
   function change(next) {
@@ -43,14 +36,14 @@ export function startNowPlaying({ invoke, taken = () => null }) {
     const before = cfg;
     cfg = { ...cfg, ...next };
     paint();
-    attempt(invoke("set_now_playing", { prefs: cfg }), () => ((cfg = before), paint()), note);
+    changed(cfg);
+    attempt(invoke("set_now_playing", { prefs: cfg }), () => ((cfg = before), paint(), changed(cfg)), note);
   }
 
   page.addEventListener("click", (e) => {
     const b = e.target.closest("[data-set]");
     if (!b) return;
     const key = b.dataset.set;
-    if (key === "show") return change(b.dataset.v === "never" ? { on: false } : { on: true, show: b.dataset.v });
     change({ [key]: key === "rest_to_pause" ? b.dataset.v === "true" : b.dataset.v });
   });
   $("#np-players").addEventListener("change", (e) => {
@@ -72,8 +65,8 @@ export function startNowPlaying({ invoke, taken = () => null }) {
     if (!track) {
       shownSong = null;
       $("#np-now").classList.add("empty");
-      title.textContent = cfg.on ? "nothing playing right now" : "off";
-      sub.textContent = cfg.on ? "play something and it shows here" : "pick when to show it above";
+      title.textContent = "nothing playing right now";
+      sub.textContent = "play something and it shows here";
       return;
     }
     $("#np-now").classList.remove("empty");
@@ -116,30 +109,34 @@ export function startNowPlaying({ invoke, taken = () => null }) {
   }
 
   async function refresh() {
-    if (page.hidden || document.hidden) return;
+    if ($("#page-corners").hidden || document.hidden) return;
     try {
       state = await invoke("now_playing_state");
     } catch {
       return;
     }
+    told(state.track ?? null);
+    if (!inView()) return;
     paintNow(state.track);
     paintPlayers(state.players ?? []);
     paintSources(state.sources ?? []);
     if (state.note && !note.textContent) note.textContent = state.note;
   }
   setInterval(refresh, 2000);
-  document.addEventListener("page-shown", () => {
-    if (!page.hidden) paint(); // the clock may have moved meanwhile
-    refresh();
-  });
+  document.addEventListener("page-shown", refresh);
   addEventListener("focus", refresh);
 
   return {
-    corner: () => cfg.corner,
+    get: () => cfg,
+    refresh,
+    // the corners page moved it or switched it on or off (already saved)
+    set(prefs) {
+      cfg = { ...cfg, ...prefs };
+    },
     show(saved) {
       // coming to the front reloads settings: not over a change just made
       if (performance.now() - changedAt < 1000) return;
-      cfg = { ...DEFAULTS, ...(saved ?? {}) };
+      cfg = { ...NP_DEFAULTS, ...(saved ?? {}) };
       paint();
       refresh();
     },

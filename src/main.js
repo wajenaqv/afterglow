@@ -9,6 +9,7 @@
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
 //   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude (jobspage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
+//   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
 //   host.rs       power_state, set_paused (powerpage.js)
 //   tray.rs       set_pausing, autostart_state, set_autostart
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
@@ -24,6 +25,7 @@ import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
 import { startEdge } from "./edgepage.js";
+import { startCorners, layoutOf } from "./cornerspage.js";
 import { startJobs } from "./jobspage.js";
 import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
@@ -187,6 +189,37 @@ function standIn(cmd, a) {
     case "set_edge":
       s.edge = a.edge;
       return save();
+    case "set_hover":
+      s.hover = { ...a.hover, corners: s.hover?.corners ?? {} };
+      return save();
+    case "set_corner": {
+      // hover.rs place + apply, in short
+      const m = layoutOf(s);
+      const here = m[a.corner];
+      const was = Object.keys(m).find((c) => m[c] === a.thing && c !== a.corner);
+      if (a.thing && was) {
+        if (here) m[was] = here;
+        else delete m[was];
+      }
+      if (a.thing) m[a.corner] = a.thing;
+      else delete m[a.corner];
+      const at = (t) => Object.keys(m).find((c) => m[c] === t);
+      s.clock = { ...(s.clock ?? {}), on: !!at("clock"), corner: at("clock") ?? s.clock?.corner ?? "top-right" };
+      s.now_playing = { ...(s.now_playing ?? {}), on: !!at("playing"), corner: at("playing") ?? s.now_playing?.corner ?? "bottom-right" };
+      if (s.clock.corner === s.now_playing.corner) {
+        const other = ["top-right", "top-left", "bottom-right", "bottom-left"].find((c) => c !== s.clock.corner);
+        if (s.clock.on) s.now_playing.corner = other;
+        else s.clock.corner = other;
+      }
+      s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing")) };
+      save();
+      return layoutOf(s);
+    }
+    case "set_quiet_now":
+      s.quietNow = a.on ? { on: true, minutes: a.minutes } : null;
+      return save();
+    case "hover_state":
+      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
     case "set_awake":
       s.awake = a.awake;
       return save();
@@ -224,8 +257,15 @@ AG.forEach((line, i) => {
 });
 
 // ---- pages ----
-const PAGES = ["wallpaper", "clock", "playing", "edge", "apps", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general"];
+// the pages that went into corners: their links open corners at that thing
+const FOLDED = { clock: "clock", playing: "playing", hover: "list" };
 function show() {
+  const old = FOLDED[location.hash.slice(1)];
+  if (old) {
+    cornersPage?.pick(old);
+    return location.replace("#corners");
+  }
   const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "wallpaper";
   for (const s of $$("main > section")) s.hidden = s.dataset.page !== page;
   for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
@@ -484,8 +524,8 @@ async function saveRotation() {
 }
 [rotateOn, rotateMinutes, ...wallBoxes()].forEach((el) => el.addEventListener("change", saveRotation));
 // the clock and the now-playing card never share a corner: each page greys out the other's
-let playingPage = null; // made further down (now playing)
-const clockPage = startClock({ invoke, settings: () => settings, taken: () => playingPage?.corner() }); // clockpage.js
+let cornersPage = null; // made further down (corners)
+const clockPage = startClock({ invoke, settings: () => settings, changed: () => cornersPage?.redraw() }); // clockpage.js
 
 // OLED care on or off (settings.rs set_oled)
 
@@ -593,7 +633,8 @@ const power = startPower({ invoke, inApp: IN_APP }); // powerpage.js
 const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
-playingPage = startNowPlaying({ invoke, taken: () => clockPage.corner() }); // nowplayingpage.js
+const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
+cornersPage = startCorners({ invoke, settings: () => settings, clockPage, playingPage }); // cornerspage.js
 const powerNote = $("#power-note");
 const pauseBoxes = $$("[data-pause]");
 const pauseBox = (k) => pauseBoxes.find((b) => b.dataset.pause === k).checked;
@@ -749,6 +790,7 @@ async function load() {
   awakePage.show(saved.awake);
   edgePage.show(saved.edge);
   playingPage.show(saved.now_playing);
+  cornersPage.show(saved);
   jobsPage.show(saved.jobs);
   showPausing(saved);
   $("#autostart").checked = await invoke("autostart_state");

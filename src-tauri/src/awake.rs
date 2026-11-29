@@ -120,6 +120,12 @@ impl Keeper {
     }
 }
 
+/// Switched on by hand (the tray, Settings, a hover corner), whether or not
+/// it's holding right now
+pub fn by_hand(app: &AppHandle) -> bool {
+    app.state::<Keeper>().manual.lock().unwrap().choice != 0
+}
+
 /// Something else changed (a job): look again now
 pub fn nudge(app: &AppHandle) {
     app.state::<Keeper>().nudge();

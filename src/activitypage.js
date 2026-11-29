@@ -26,6 +26,8 @@ function words(e) {
       return "not shown: you blocked it";
     case "blocked":
       return "not shown: blocked";
+    case "quiet":
+      return "not shown: AfterGlow was quiet";
     default:
       return e.kind === "clear" || e.count === 0 ? "nothing waiting any more" : `${e.count ?? 0} waiting`;
   }

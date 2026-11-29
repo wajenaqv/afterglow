@@ -12,6 +12,7 @@
 //   awake            keep awake: the apps, screen too, battery, how long after
 //   edge             light at a screen edge while windows hide the desktop (edge.rs)
 //   now_playing      the now-playing corner (nowplaying.rs)
+//   hover            hover corners and how long quiet lasts (hover.rs)
 //   jobs             long work that says when it's done (jobs.rs)
 //   fps              frame rate for every wallpaper: 30 (smooth), 20 (light), 15 (eco)
 //   theme            the Settings window's colours: afterglow, dark or light
@@ -82,6 +83,8 @@ pub struct Settings {
     pub edge: crate::edge::Edge,
     /// What's playing, in a corner of the wallpaper (nowplaying.rs)
     pub now_playing: crate::nowplaying::Prefs,
+    /// Hover corners, and how long quiet lasts (hover.rs)
+    pub hover: crate::hover::Hover,
     /// Look for a newer version once a day (updates.rs)
     pub check_updates: bool,
     /// The Settings window's colours (src/themes.css)
@@ -130,6 +133,7 @@ impl Default for Settings {
             awake: Default::default(),
             edge: Default::default(),
             now_playing: Default::default(),
+            hover: Default::default(),
             jobs: Default::default(),
             check_updates: true,
             theme: "dark".into(),

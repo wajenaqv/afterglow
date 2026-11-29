@@ -10,6 +10,7 @@
 //   claude.rs    Claude Code as a job, through its hooks
 //   edge.rs      what's waiting as light at a screen edge, and the tray icon's colour
 //   awake.rs     keep the computer awake, by hand or while chosen apps run
+//   hover.rs     hover corners (rest in a corner: quiet, all seen, pause, ...) and quiet
 //   nowplaying.rs  what's playing, for the corner card (cover, title, rest to pause)
 //   endpoint.rs  the local endpoint for signals (POST 127.0.0.1:47811/signal)
 //   connectors/  watchers that turn other apps' activity into signals
@@ -29,6 +30,7 @@ mod edge;
 mod endpoint;
 mod extras;
 mod host;
+mod hover;
 mod jobs;
 mod nowplaying;
 mod platform;
@@ -56,6 +58,7 @@ pub fn run() {
         .manage(awake::Keeper::default())
         .manage(signals::Bus::default())
         .manage(edge::Edges::default())
+        .manage(hover::Quiet::default())
         .manage(jobs::Jobs::default())
         .manage(nowplaying::NowPlaying::default())
         .manage(connectors::Connectors::default())
@@ -82,6 +85,11 @@ pub fn run() {
             claude::connect_claude,
             edge::set_edge,
             edge::try_edge,
+            hover::hover_state,
+            hover::hover_action,
+            hover::set_hover,
+            hover::set_corner,
+            hover::set_quiet_now,
             awake::awake_state,
             awake::awake_apps,
             awake::set_awake,
