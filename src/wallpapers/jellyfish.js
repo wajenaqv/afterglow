@@ -31,7 +31,7 @@
 //          ?hue=1-6: the big jelly's colour in the palette (default: the
 //          moment's for stills, random live)
 
-import { wholePx, params, num, hash, seeded, cssRGB, HOVER, pointer, STILL, STILL_AT, fontReady, sendStill, onReaction, seenLantern, paceFrames } from "./common.js";
+import { wholePx, params, num, hash, seeded, cssRGB, HOVER, pointer, STILL, STILL_AT, fontReady, sendStill, onReaction, seenLantern, paceFrames, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { wantGPU } from "./gpu.js";
 import { createJellyGL } from "./jellyfish-gl.js";
 import { TINTS } from "./palettes.js";
@@ -304,11 +304,18 @@ function showLanterns(items) {
     else giveLantern(lanternJelly(), item);
   }
 }
-// The lantern colour a jelly shows now (several: one after another)
+// The lantern a jelly shows now (several: one after another)
+const shownLantern = (j) => (j.lanterns?.length ? j.lanterns[Math.floor(clock / 4) % j.lanterns.length] : null);
+// how far into an echo its lantern is (common.js echoOf; 0 when echo is off)
+const jellyEcho = (j) => {
+  const l = shownLantern(j);
+  return l ? echoOf(l.source) * (j.lanternAmt || 0) * (1 - (j.drain || 0)) : 0;
+};
+// The lantern colour a jelly shows now, a little whiter at the top of an echo
 function lanternRGB(j) {
-  const ls = j.lanterns;
-  if (!ls?.length) return j.lastLanternRGB;
-  return (j.lastLanternRGB = ls[Math.floor(clock / 4) % ls.length].rgb);
+  const l = shownLantern(j);
+  if (!l) return j.lastLanternRGB;
+  return (j.lastLanternRGB = echoWhite(l.rgb, jellyEcho(j), 255));
 }
 // How lit a jelly is: a pulse, or its lantern (breathing slowly)
 function litAmt(j) {
@@ -461,7 +468,7 @@ function jellyState(j, t) {
   const cz = j.z + Math.cos(t * 0.05 + j.seed) * 0.6 * sway;
   const R = j.r * SIZE * (1 - 0.18 * p);
   const Hb = j.r * SIZE * (0.5 + 0.25 * p);
-  const flash = (0.8 + 0.55 * p) * (1 + 1.4 * (j.excite || 0)) * (1 + 0.8 * litAmt(j));
+  const flash = (0.8 + 0.55 * p) * (1 + 1.4 * (j.excite || 0)) * (1 + 0.8 * litAmt(j)) * (1 + ECHO_LIGHT * jellyEcho(j));
   const [bx, by, bz] = project(cx, y + Hb * 0.4, cz);
   j.screen = { x: bx, y: by, r: (R * focal) / bz };
   return { p, push, y, fade, cx, cz, R, Hb, flash, jr: j.r * SIZE, ct: Math.cos(j.tilt), st: Math.sin(j.tilt), col: colOf(j) };
@@ -528,7 +535,7 @@ function drawJelly(j, t) {
   const BELL_AREA = BELL_STEP * R * ((Math.PI * 2) / BELL_RING); // one bell sample's patch of membrane
   const ARM_AREA = LINE_STEP * 0.07 * j.r * SIZE;
   const TENT_AREA = LINE_STEP * 0.05;
-  const flash = (0.8 + 0.55 * p) * (1 + 1.4 * (j.excite || 0)) * (1 + 0.8 * litAmt(j)); // each contraction, a touch and a pulse make the bell glow brighter
+  const flash = (0.8 + 0.55 * p) * (1 + 1.4 * (j.excite || 0)) * (1 + 0.8 * litAmt(j)) * (1 + ECHO_LIGHT * jellyEcho(j)); // each contraction, a touch and a pulse make the bell glow brighter
   // remember where the bell is on screen, for the hover check
   const [bx, by, bz] = project(cx, y + Hb * 0.4, cz);
   j.screen = { x: bx, y: by, r: (R * focal) / bz };

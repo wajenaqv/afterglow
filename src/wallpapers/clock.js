@@ -34,7 +34,7 @@
 // clock. Paused: the glow animation stops. ?still draws the same layout into
 // a canvas for "save a still".
 
-import { params, num, STILL, STILL_AT, fontReady, sendStill, isPaused, whenResumed, onReaction, seenLantern, pointer, HOVER, cssRGB } from "./common.js";
+import { params, num, STILL, STILL_AT, fontReady, sendStill, isPaused, whenResumed, onReaction, seenLantern, pointer, HOVER, cssRGB, echoOf, ECHO_LIGHT } from "./common.js";
 import { timeText, dateText, is12 } from "./hoverclock.js";
 import { STYLES, WALL_STYLES, clockGrid, everyOf, weightOf } from "./clockstyles.js";
 import { brandColours, paintGrid, parseHex, rowColour as colourOfRow } from "./clockcolours.js";
@@ -81,7 +81,7 @@ style.textContent = `
   @keyframes breathe { 50% { filter: brightness(1.18); } }
   .clock-wall .date { margin-top: 1.4em; font: 400 1em/1.2 "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0.08em; }
   .clock-wall .lanterns { margin-top: 1.3em; height: 1.2em; display: flex; gap: 1.7em; justify-content: center; align-items: center; }
-  .clock-wall .lanterns i { width: 0.5em; height: 0.5em; border-radius: 50%; display: block; position: relative; background: var(--c); animation: lantern 4.5s ease-in-out infinite; animation-delay: var(--late); transition: opacity 0.5s, transform 0.8s; }
+  .clock-wall .lanterns i { width: 0.5em; height: 0.5em; border-radius: 50%; display: block; position: relative; background: var(--c); animation: lantern 4.5s ease-in-out infinite; animation-delay: var(--late); transition: opacity 0.5s, transform 0.8s, filter 0.15s linear; }
   .clock-wall .lanterns i::before { content: ""; position: absolute; inset: -1.1em; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 46%, transparent) 0, color-mix(in srgb, var(--c) 15%, transparent) 38%, transparent 70%); transition: opacity 0.8s, transform 0.8s; }
   .clock-wall .lanterns i.drain { animation: none; transform: scale(0.45); opacity: 0.35; }
   .clock-wall .lanterns i.drain::before { opacity: 0; transform: scale(0.4); }
@@ -246,6 +246,12 @@ function hoverLoop() {
           return Math.hypot(pointer.x - b.left - b.width / 2, pointer.y - b.top - b.height / 2) < reach;
         })
       : null;
+  // echo (common.js): a dot brightens and pales a little, a few times a minute
+  if (!isPaused())
+    for (const d of dots()) {
+      const e = d.classList.contains("drain") ? 0 : echoOf(d.dataset.source);
+      d.style.filter = e > 0.01 ? `brightness(${(1 + ECHO_LIGHT * e).toFixed(2)}) saturate(${(1 - 0.25 * e).toFixed(2)})` : "";
+    }
   if (over && over.dot !== hit) {
     over.dot.classList.remove("drain");
     over = null;

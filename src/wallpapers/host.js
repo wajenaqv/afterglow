@@ -107,6 +107,12 @@ function pause(p) {
 // wallpaper, a new monitor) starts with them.
 let count = null;
 let lanterns = null;
+// Echo (settings.echo): each frame is told on load and on every change
+let echo = !!config.echo;
+const setEcho = (on) => {
+  echo = !!on;
+  frames.forEach((fr) => send(fr, { type: "echo", on: echo }));
+};
 function reaction(r) {
   if (r?.type === "count") count = r;
   if (r?.type === "lanterns") lanterns = r;
@@ -155,6 +161,7 @@ if ("__TAURI_INTERNALS__" in window)
 frames.forEach((fr) =>
   fr.f.addEventListener("load", () => {
     send(fr, { type: "paused", value: !!fr.paused });
+    send(fr, { type: "echo", on: echo });
     if (count) send(fr, { type: "reaction", reaction: count });
     if (lanterns) send(fr, { type: "reaction", reaction: lanterns });
   }),
@@ -166,6 +173,7 @@ if ("__TAURI_INTERNALS__" in window) {
     win.listen("cursor", ({ payload }) => cursor(payload));
     win.listen("paused", ({ payload }) => pause(payload));
     win.listen("wallpaper", ({ payload }) => show(payload));
+    win.listen("echo", ({ payload }) => setEcho(payload));
     win.listen("oled", ({ payload }) => oled.configure(payload ?? {}));
     win.listen("clock", ({ payload }) => clock.configure(payload ?? {}));
     win.listen("nowplaying", ({ payload }) => music.setTrack(payload ?? null));
@@ -193,6 +201,8 @@ if ("__TAURI_INTERNALS__" in window) {
     .then((items) => items?.length && reaction({ type: "lanterns", items }))
     .catch(() => {});
 } else {
+  // in a browser: ?echo switches echo on
+  if (new URLSearchParams(location.search).has("echo")) echo = true;
   // in a browser: the real mouse
   addEventListener("pointermove", (e) => cursor({ x: e.clientX, y: e.clientY }));
   document.documentElement.addEventListener("mouseleave", () => cursor(null));

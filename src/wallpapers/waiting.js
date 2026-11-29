@@ -8,15 +8,18 @@
 //   apps.messages  [{ source, colour, t0, tau, i }]  i = the app's place if it's
 //                  waiting, else 8 and up
 //   apps.flash()   0..1
-//   apps.lit(app)  how far a waiting app has lit up, breathing
+//   apps.lit(app)  how far a waiting app has lit up, breathing (and echoing,
+//                  up to 1 + ECHO_LIGHT; trackApps({ echo: false }) leaves it out
+//                  where the level is a shape, not light). A waiting app's colour
+//                  whitens a little at the top of each echo.
 //   apps.glow(msg) how much of a message is left
 
-import { onReaction } from "./common.js";
+import { onReaction, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 
 export const now = () => performance.now() / 1000;
 const bytes = (c) => c.map((v) => v / 255);
 
-export function trackApps({ onSeen = () => {}, keep = 4 } = {}) {
+export function trackApps({ onSeen = () => {}, keep = 4, echo = true } = {}) {
   let flashAt = -1e9, spot = 0;
   const apps = {
     waiting: [],
@@ -24,7 +27,8 @@ export function trackApps({ onSeen = () => {}, keep = 4 } = {}) {
     flash: () => Math.exp(-Math.max(0, now() - flashAt) / 0.7),
     lit(a) {
       const s = now() - a.born, t = Math.min(1, s / 1.2);
-      return t * t * (3 - 2 * t) * (0.86 + 0.14 * Math.sin((s * 2 * Math.PI) / 5));
+      const e = echo ? echoOf(a.source) : 0;
+      return t * t * (3 - 2 * t) * (0.86 + 0.14 * Math.sin((s * 2 * Math.PI) / 5)) * (1 + ECHO_LIGHT * e);
     },
     glow(m) {
       const s = now() - m.t0;
@@ -52,7 +56,13 @@ export function trackApps({ onSeen = () => {}, keep = 4 } = {}) {
           for (i = 0; taken.has(i); ) i++;
           taken.add(i);
         }
-        return { source: n.source, colour: bytes(n.colour), i, born: kept[k]?.born ?? now() };
+        const base = bytes(n.colour);
+        return {
+          source: n.source, base, i, born: kept[k]?.born ?? now(),
+          get colour() {
+            return echoWhite(this.base, echoOf(this.source));
+          },
+        };
       });
     }
   });

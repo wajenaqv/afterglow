@@ -23,6 +23,7 @@ import { trackApps, now } from "./waiting.js";
 const PAL = MAGNET[params.get("tint")] ?? MAGNET.natural;
 const going = []; // poles that let go: { x, y, q, colour, t0 }
 const apps = trackApps({
+  echo: false, // a waiting app is a charge: echoing it would bend the field
   onSeen: (a) => {
     const [x, y] = place(a.i, lastT);
     going.push({ x, y, q: sign(a.i), colour: a.colour, t0: now() });

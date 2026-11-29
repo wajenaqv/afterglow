@@ -14,7 +14,7 @@
 // passed it. Drawn through cells.js (CPU lays out, GPU or CPU draws).
 // Options: ?tint=green|amber|ice|white ?crt=0
 
-import { params, hash, STILL, STILL_AT, onReaction } from "./common.js";
+import { params, hash, STILL, STILL_AT, onReaction, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { startScene, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
 import { PH, crt, mixc, scale, watchSeen } from "./techy.js";
@@ -167,11 +167,12 @@ function frame(t) {
       const [px, py] = lanternAt(l, T - k * SWEEP);
       put(Math.floor(px / cwH), Math.floor(py / chH), ".", scale(l.colour, 0.5 * Math.exp(-k * 0.7)));
     }
-    const k = 0.4 + 1.2 * Math.exp(-age / 3) + 0.4 * flash; // refreshed each pass, never quite gone
+    const e = echoOf(l.source), colour = echoWhite(l.colour, e);
+    const k = (0.4 + 1.2 * Math.exp(-age / 3) + 0.4 * flash) * (1 + ECHO_LIGHT * e); // refreshed each pass, never quite gone
     const cc = Math.floor(x / cwH), cr = Math.floor(y / chH);
-    put(cc, cr, "@", phosphor(l.colour, age, k));
-    put(cc - 1, cr, "<", phosphor(l.colour, age, k * 0.5));
-    put(cc + 1, cr, ">", phosphor(l.colour, age, k * 0.5));
+    put(cc, cr, "@", phosphor(colour, age, k));
+    put(cc - 1, cr, "<", phosphor(colour, age, k * 0.5));
+    put(cc + 1, cr, ">", phosphor(colour, age, k * 0.5));
     text(cc + 3, cr, l.source.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10), scale(l.colour, 0.35 + 0.4 * Math.exp(-age / 3)));
   }
   // ---- contacts: new messages, coming in from the edge ----

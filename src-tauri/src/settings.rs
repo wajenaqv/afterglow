@@ -8,6 +8,7 @@
 //   pause_covered     pause a monitor's wallpaper while app windows hide it
 //   quiet_dnd         no pulses or flashes during Do Not Disturb
 //   oled             OLED care: slow shift, black when paused or you're away
+//   echo             a new message's light swells a few more times, and again when the desktop shows (opt in)
 //   awake            keep awake: the apps, screen too, battery, how long after
 //   edge             light at a screen edge while windows hide the desktop (edge.rs)
 //   now_playing      the now-playing corner (nowplaying.rs)
@@ -70,6 +71,9 @@ pub struct Settings {
     pub oled: bool,
     /// ...which rests the screen after this many minutes away
     pub oled_minutes: u32,
+    /// Echo: a new message's light on the wallpaper swells a few more times, and once
+    /// more when the desktop shows again (src/wallpapers/common.js echoOf). Off by default.
+    pub echo: bool,
     /// Keep awake: which apps, screen, battery (awake.rs)
     pub awake: crate::awake::Awake,
     /// Long work that says when it's done (jobs.rs)
@@ -122,6 +126,7 @@ impl Default for Settings {
             scramble: true,
             oled: false,
             oled_minutes: 5,
+            echo: false,
             awake: Default::default(),
             edge: Default::default(),
             now_playing: Default::default(),
@@ -313,6 +318,20 @@ pub fn set_oled(app: AppHandle, on: bool, minutes: u32) -> Result<(), String> {
     };
     save(&app, &snapshot);
     host::apply_pause(&app);
+    Ok(())
+}
+
+/// Settings → apps: echo on or off (the walls hear it at once, no reload)
+#[tauri::command]
+pub fn set_echo(app: AppHandle, on: bool) -> Result<(), String> {
+    let host = app.state::<Host>();
+    let snapshot = {
+        let mut s = host.settings.lock().unwrap();
+        s.echo = on;
+        s.clone()
+    };
+    save(&app, &snapshot);
+    host::emit_to_walls(&app, "echo", on);
     Ok(())
 }
 

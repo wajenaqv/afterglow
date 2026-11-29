@@ -27,7 +27,7 @@
 // the whole sky; the left fifth is kept clear for desktop icons by default)
 // ?size=0.3-2.5 ?fx=0 (no shooting stars from the cursor)
 
-import { num, hash, params, HOVER, HOVER_FX, pointer, stillFor, onReaction, seenLantern, STILL } from "./common.js";
+import { num, hash, params, HOVER, HOVER_FX, pointer, stillFor, onReaction, seenLantern, STILL, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { CONSTELLATION } from "./palettes.js";
 import { startScene, setPalette, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
@@ -396,16 +396,17 @@ function lanternSpot(i) {
 function drawLanterns(t) {
   lanterns.forEach((l, i) => {
     const [c0, r0] = toCell(l.x, l.y);
-    const breathe = reduced ? 1 : 0.8 + 0.2 * Math.sin((t * Math.PI * 2) / 4 + i * 1.7);
+    const e = echoOf(l.source), colour = echoWhite(l.colour, e);
+    const breathe = (reduced ? 1 : 0.8 + 0.2 * Math.sin((t * Math.PI * 2) / 4 + i * 1.7)) * (1 + ECHO_LIGHT * e);
     // a soft halo, then the star itself
     for (let r = r0 - 2; r <= r0 + 2; r++)
       for (let c = c0 - 4; c <= c0 + 4; c++) {
         if (c === c0 && r === r0) continue;
         const X = (c + 0.5) * cellW, Y = (r + 0.5) * cellH;
         const g = 0.5 * breathe * Math.exp(-((X - l.x) ** 2 + ((Y - l.y) * 0.8) ** 2) / 0.00012);
-        if (g > 0.03) light(c, r, scale(l.colour, g));
+        if (g > 0.03) light(c, r, scale(colour, g));
       }
-    draw(c0, r0, "*", scale(mixWhite(l.colour, 0.3), 1.8 * breathe));
+    draw(c0, r0, "*", scale(mixWhite(colour, 0.3), 1.8 * breathe));
   });
   // rest the cursor on one for 0.8 s: seen
   if (!HOVER || !pointer.on || !lanterns.length) return void (overSince = null);

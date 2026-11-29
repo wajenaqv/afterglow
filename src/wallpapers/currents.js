@@ -12,7 +12,7 @@
 // Traced, kept apart and drawn by strands.js.
 // Options: ?tint=natural|cool|warm|grey|green ?flow=calm|lively
 
-import { params, seeded, HOVER, STILL, STILL_AT, onReaction } from "./common.js";
+import { params, seeded, HOVER, STILL, STILL_AT, onReaction, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { startScene, reduced, smooth as sstep, clamp } from "./nightscene.js";
 import { watchSeen } from "./techy.js";
 import { CURRENTS } from "./palettes.js";
@@ -210,8 +210,9 @@ function frame(t) {
   const patches = [];
   for (const l of lanterns) {
     const [x, y] = place(l.i);
-    const k = sstep(0, 1.2, real - l.born) * (0.86 + 0.14 * Math.sin(((real - l.born) * TAU) / 5));
-    patches.push([x, y, 1 / 0.13 ** 2, k, l.colour]);
+    const e = echoOf(l.source);
+    const k = sstep(0, 1.2, real - l.born) * (0.86 + 0.14 * Math.sin(((real - l.born) * TAU) / 5)) * (1 + ECHO_LIGHT * e);
+    patches.push([x, y, 1 / 0.13 ** 2, k, echoWhite(l.colour, e)]);
   }
   for (const d of dyes) {
     const s = real - d.t0, rad = 0.12 + 0.16 * (1 - Math.exp(-s / d.tau));

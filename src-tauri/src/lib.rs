@@ -108,6 +108,7 @@ pub fn run() {
             nowplaying::now_playing_toggle,
             settings::set_theme,
             settings::set_oled,
+            settings::set_echo,
             updates::update_state,
             updates::check_update,
             updates::install_update,

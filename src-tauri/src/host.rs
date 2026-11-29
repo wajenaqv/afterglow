@@ -43,11 +43,12 @@ struct Showing {
     query: String,
     clock: crate::extras::Clock,
     now_playing: crate::nowplaying::Prefs,
+    echo: bool,
 }
 
 impl Showing {
     fn from(s: &Settings) -> Self {
-        Showing { wall: s.wallpaper.clone(), query: s.query(), clock: s.clock.clone(), now_playing: s.now_playing.clone() }
+        Showing { wall: s.wallpaper.clone(), query: s.query(), clock: s.clock.clone(), now_playing: s.now_playing.clone(), echo: s.echo }
     }
 }
 
@@ -93,7 +94,7 @@ impl Wall {
                 ]
             })
             .collect();
-        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing });
+        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing, "echo": showing.echo });
         format!("window.__AFTERGLOW__ = {config};")
     }
 }

@@ -75,9 +75,14 @@ const resumers = [];
 export const isPaused = () => paused;
 // Call fn once when the wallpaper is resumed (used to restart the frame loop)
 export const whenResumed = (fn) => resumers.push(fn);
+let pausedAt = 0;
 function setPaused(p) {
+  if (p && !paused) pausedAt = performance.now();
+  // the desktop is showing again after a while hidden: you're likely looking (echo)
+  const back = paused && !p && performance.now() - pausedAt > 2000;
   paused = p;
   if (!p) resumers.splice(0).forEach((fn) => fn());
+  if (back) echoLook();
 }
 
 // ---- frame pacing ----
@@ -188,10 +193,80 @@ const reactionHandlers = [];
 export const onReaction = (fn) => reactionHandlers.push(fn);
 function react(r) {
   if (!r || typeof r.type !== "string") return;
+  echoTrack(r);
   reactionHandlers.forEach((fn) => fn(r));
   // tell the host page it arrived (it logs to the app; see host.js)
   if (FRAMED) parent.postMessage({ type: "reacted", reaction: r.type, handlers: reactionHandlers.length, page: location.pathname }, location.origin);
 }
+// ---- echo (settings.echo, off unless the user turns it on) ----
+// A waiting app's lantern swells again a few times: brighter and a little whiter
+// for 1.6 s, then back to its steady colour. A short reminder, never a blink that
+// goes on: a new message (a lantern lighting, or that app's latest message) gets
+// five echoes 4 s apart, each softer, starting 3 s after it, then the lantern is
+// still; when the desktop shows again after being hidden (echoLook: this frame
+// unpaused after 2 s or more, see setPaused) every waiting app echoes once.
+// One at a time: echoes are planned so no two apps' overlap, so with several
+// apps waiting only one thing on the screen moves at once.
+// Light only, never shape or motion, so every wallpaper can do it: ask
+// echoOf(source) (0..1), brighten the lantern by ECHO_LIGHT x that and whiten its
+// colour with echoWhite. The host sends { type: "echo", on }; in a browser, ?echo
+// or the E key, and B for "back at the desktop". Off at reduced motion and in stills.
+export const ECHO_LIGHT = 0.6;
+let echoOn = params.has("echo") && params.get("echo") !== "0";
+const echoQuiet = STILL || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ECHO_LEN = 1.6, ECHO_GAP = 0.4, ECHO_SETTLE = 3, ECHO_EVERY = 4;
+const ECHO_BURST = [1, 0.85, 0.7, 0.55, 0.4]; // a new message: five echoes, each softer
+const ECHO_LOOK = 0.8; // back at the desktop: one each, this strong
+const lanternSince = new Map(); // source -> seconds (performance clock) its lantern lit: the order for turns
+let echoPlans = []; // { source, at (seconds), k (strength) }
+const echoClock = () => performance.now() / 1000;
+// Plan one echo, moved later until it overlaps no other planned echo (one at a time)
+function planEcho(source, at, k) {
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const p of echoPlans)
+      if (at < p.at + ECHO_LEN + ECHO_GAP && p.at < at + ECHO_LEN + ECHO_GAP) {
+        at = p.at + ECHO_LEN + ECHO_GAP;
+        moved = true;
+      }
+  }
+  echoPlans.push({ source, at, k });
+}
+// A new message: drop what was planned for the app, plan its burst
+function echoBurst(source, t) {
+  echoPlans = echoPlans.filter((p) => p.source !== source || p.at <= t);
+  ECHO_BURST.forEach((k, i) => planEcho(source, t + ECHO_SETTLE + i * ECHO_EVERY, k));
+}
+// Back at the desktop: each waiting app echoes once, oldest first (unless one is coming anyway)
+function echoLook() {
+  const t = echoClock();
+  const order = [...lanternSince].sort((a, b) => a[1] - b[1]).map(([s]) => s);
+  for (const s of order) if (!echoPlans.some((p) => p.source === s && p.at > t)) planEcho(s, t + 0.6, ECHO_LOOK);
+}
+function echoTrack(r) {
+  const t = echoClock();
+  if (r.type === "lanterns" && Array.isArray(r.items)) {
+    const now = new Set(r.items.map((l) => l?.source).filter((s) => typeof s === "string"));
+    for (const s of [...lanternSince.keys()]) if (!now.has(s)) lanternSince.delete(s);
+    echoPlans = echoPlans.filter((p) => now.has(p.source));
+    for (const s of now)
+      if (!lanternSince.has(s)) {
+        lanternSince.set(s, t);
+        echoBurst(s, t);
+      }
+  } else if (r.type === "pulse" && lanternSince.has(r.source)) echoBurst(r.source, t);
+}
+export function echoOf(source) {
+  if (!echoOn || echoQuiet) return 0;
+  const t = echoClock();
+  if (echoPlans.length && echoPlans[0].at + ECHO_LEN < t - 5) echoPlans = echoPlans.filter((p) => p.at + ECHO_LEN > t);
+  for (const p of echoPlans)
+    if (p.source === source && t >= p.at && t < p.at + ECHO_LEN) return p.k * Math.sin((Math.PI * (t - p.at)) / ECHO_LEN) ** 2;
+  return 0;
+}
+// a colour a quarter of the way to white at the top of an echo (top: 1 for 0..1 colours, 255 for bytes)
+export const echoWhite = (rgb, e, top = 1) => (e > 0 ? rgb.map((v) => v + (top - v) * 0.25 * e) : rgb);
+
 // You rested the cursor on an app's lantern: tell the app it's been seen
 // (host.js -> signals.rs dismiss_lantern; the app sends the new list back)
 let testLanterns = []; // in a browser, the L / K keys' lanterns
@@ -214,12 +289,14 @@ if (FRAMED) {
       else pointer.on = false;
     } else if (d?.type === "paused") setPaused(!!d.value);
     else if (d?.type === "reaction") react(d.reaction);
+    else if (d?.type === "echo") echoOn = !!d.on;
   });
 } else if (!STILL) {
   // Opened directly in a browser: keys fire reactions, for tuning them
   //   P pulse (brand green), G pulse (another colour), F flash,
   //   C or + three more waiting, - three fewer, X none waiting
   //   L light another app's lantern (and pulse it), K all lanterns out
+  //   E echo on / off, B back at the desktop (each waiting app echoes once)
   let count = 0;
   const TEST_APPS = [
     ["whatsapp", [37, 211, 102]],
@@ -240,6 +317,8 @@ if (FRAMED) {
     else if (k === "p") react({ type: "pulse", colour: [51, 255, 153], afterglow: 4, source: "test" });
     else if (k === "g") react({ type: "pulse", colour: [234, 67, 53], afterglow: 4, source: "test" });
     else if (k === "f") react({ type: "flash" });
+    else if (k === "e") console.info(`echo ${(echoOn = !echoOn) ? "on" : "off"}`);
+    else if (k === "b") echoLook();
     else if (k === "c" || k === "+" || k === "=") react({ type: "count", n: (count += 3) });
     else if (k === "-") react({ type: "count", n: (count = Math.max(0, count - 3)) });
     else if (k === "x") react({ type: "count", n: (count = 0) });

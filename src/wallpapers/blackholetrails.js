@@ -37,7 +37,7 @@
 // Options: ?view=trails|sweep ?tint=spectrum|fire|natural|cool|green
 // ?place=right ?glow=0 ?fps ?hover=0
 
-import { params, num, hash, STILL, STILL_AT, HOVER, pointer, onReaction, seenLantern, sendStill, paceFrames } from "./common.js";
+import { params, num, hash, STILL, STILL_AT, HOVER, pointer, onReaction, seenLantern, sendStill, paceFrames, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { BLACKHOLE } from "./palettes.js";
 import { wantGPU } from "./gpu.js";
 import { compile, QUAD_VS } from "./glyph-atlas.js";
@@ -296,7 +296,10 @@ function step(now) {
   for (const l of lanterns) {
     if (!reduced) l.a += dt * 0.1 * (R_IN / l.r) ** 1.5;
     const fade = l.fall != null ? 1 - smooth(0, 1.5, real - l.fall) : 1;
-    extra.push({ r: l.r, head: l.a, len: 1.4, colour: l.colour, a: (0.8 + 0.2 * Math.sin(t * 2.2 + l.slot)) * fade, w: 2.2, clump: true });
+    // echo: brighter and whiter (drawn over the trails, so the colour carries it; alpha tops out at 1)
+    const e = l.fall == null ? echoOf(l.source) : 0, up = 1 + ECHO_LIGHT * e;
+    const colour = echoWhite(l.colour, e).map((v) => Math.min(1, v * up));
+    extra.push({ r: l.r, head: l.a, len: 1.4, colour, a: Math.min(1, (0.8 + 0.2 * Math.sin(t * 2.2 + l.slot)) * fade * up), w: 2.2, clump: true });
   }
   return { gain, extra, ringCol, ringA };
 }

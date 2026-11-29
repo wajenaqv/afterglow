@@ -19,7 +19,7 @@
 //
 // Options: ?tint=natural|cool|warm|grey|green ?moon=0
 
-import { params, hash, seeded, STILL, HOVER, pointer, onReaction, seenLantern } from "./common.js";
+import { params, hash, seeded, STILL, HOVER, pointer, onReaction, seenLantern, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { SAKURA } from "./palettes.js";
 import { setPalette, startScene, reduced } from "./nightscene.js";
 import { cellBuffer } from "./cells.js";
@@ -437,9 +437,10 @@ function drawFlowers(t, light) {
     let R = f.R * SC, colour = null, glow = 0, boost = 1;
     const lan = f.slot && lanterns.find((l) => l.slot === idx);
     if (lan) {
-      colour = lan.colour;
-      glow = 0.55 + 0.25 * Math.sin((t * TAU) / 4 + f.ph);
-      boost = 0.95 + 0.2 * Math.sin((t * TAU) / 4 + f.ph);
+      const e = echoOf(lan.source);
+      colour = echoWhite(lan.colour, e);
+      glow = (0.55 + 0.25 * Math.sin((t * TAU) / 4 + f.ph)) * (1 + ECHO_LIGHT * e);
+      boost = (0.95 + 0.2 * Math.sin((t * TAU) / 4 + f.ph)) * (1 + ECHO_LIGHT * e);
     }
     const pu = pulses.find((p) => p.slot === idx);
     if (pu) {

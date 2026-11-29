@@ -20,7 +20,7 @@
 //
 // Options: ?tint=natural|warm|cool|green|colour ?fps
 
-import { params, num, seeded, hash, STILL, STILL_AT, HOVER, pointer, onReaction, seenLantern, fontReady, sendStill, paceFrames } from "./common.js";
+import { params, num, seeded, hash, STILL, STILL_AT, HOVER, pointer, onReaction, seenLantern, fontReady, sendStill, paceFrames, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { STARTRAILS, STAR_COOL, STAR_HOT } from "./palettes.js";
 
 const TAU = Math.PI * 2;
@@ -242,8 +242,9 @@ function render(now) {
     const pu = lit.find((p) => p.star === i);
     let colour = s.col, boost = 1 + 0.8 * flash, width = 1;
     if (lan) {
-      colour = lan.colour;
-      boost *= 1.5 + 0.3 * Math.sin(t * 1.6 + i);
+      const e = echoOf(lan.source);
+      colour = echoWhite(lan.colour, e);
+      boost *= (1.5 + 0.3 * Math.sin(t * 1.6 + i)) * (1 + ECHO_LIGHT * e);
       width = 1.5;
     }
     if (pu) {
@@ -276,7 +277,7 @@ function render(now) {
     const s = STARS[i];
     const lan = lanterns.find((l) => l.star === i);
     const pu = lit.find((p) => p.star === i);
-    const colour = lan ? lan.colour : pu ? mixc(s.col, pu.colour, Math.exp(-(t - pu.t0) / pu.tau)) : s.col;
+    const colour = lan ? echoWhite(lan.colour, echoOf(lan.source)) : pu ? mixc(s.col, pu.colour, Math.exp(-(t - pu.t0) / pu.tau)) : s.col;
     const step = (cw * 3.5) / (s.r * H); // about every three or four characters
     const head = s.b - RATE * t;
     for (let a = step; a < s.trail * 0.3; a += step) {
@@ -290,7 +291,7 @@ function render(now) {
     const s = STARS[i];
     const lan = i < NTRAILS && lanterns.find((l) => l.star === i);
     const tw = reduced ? 0.95 : 0.91 + 0.08 * Math.sin(t * 1.62 + s.ph);
-    const e = s.e * tw * (1 + 0.6 * flash) * (lan ? 1.3 : 1);
+    const e = s.e * tw * (1 + 0.6 * flash) * (lan ? 1.3 * (1 + ECHO_LIGHT * echoOf(lan.source)) : 1);
     if (e < 0.05) continue;
     const chr = e > 0.74 ? "*" : e > 0.46 ? "+" : e > 0.22 ? ":" : ".";
     const [x, y] = starAt(s, t);

@@ -85,6 +85,9 @@ function standIn(cmd, a) {
     case "set_theme":
       s.theme = a.theme;
       return save();
+    case "set_echo":
+      s.echo = a.on;
+      return save();
     case "set_oled":
       s.oled = a.on;
       s.oled_minutes = a.minutes;
@@ -619,6 +622,9 @@ renderInputs.forEach((input) =>
     paintStatus();
   }),
 );
+// Echo while waiting (settings.rs set_echo): the wallpapers hear it at once
+const echoBox = $("#echo");
+echoBox.addEventListener("change", () => attempt(invoke("set_echo", { on: echoBox.checked }), () => (echoBox.checked = !echoBox.checked), $("#echo-note")));
 const oledBox = $("#oled");
 const oledMinutes = $("#oled-minutes");
 function showOled() {
@@ -736,6 +742,7 @@ async function load() {
   showTheme(saved.theme ?? "dark");
   clockPage.show(saved.clock);
   oledBox.checked = saved.oled ?? false;
+  echoBox.checked = saved.echo ?? false;
   oledMinutes.value = String(saved.oled_minutes ?? 5);
   showOled();
   $("#check-updates").checked = saved.check_updates ?? true;
