@@ -4,8 +4,6 @@
 //   - the prompt line types out the "command" for whatever you change
 //     ($ afterglow clock --corner top-right)
 //   - a vim-style status bar along the bottom
-//   - a short boot sequence when the window first opens (skippable, off in
-//     about, never with reduced motion)
 // Checkboxes and radios are drawn as [x] and (•), selects and buttons as filled
 // blocks, in style.css; the native controls stay underneath, so nothing else changes.
 
@@ -145,51 +143,8 @@ export function paintStatus() {
   $(".st-wall", bar).textContent = right;
 }
 
-// ---- boot lines ----
-const BOOT_KEY = "afterglow:boot";
-export const bootOn = () => {
-  try {
-    return localStorage.getItem(BOOT_KEY) !== "off";
-  } catch {
-    return true;
-  }
-};
-export function setBoot(on) {
-  try {
-    localStorage.setItem(BOOT_KEY, on ? "on" : "off");
-  } catch {}
-}
-function boot(lines) {
-  if (REDUCED || !bootOn()) return;
-  const el = document.createElement("div");
-  el.className = "boot";
-  el.setAttribute("aria-hidden", "true");
-  document.body.append(el);
-  let done = false;
-  const end = () => {
-    if (done) return;
-    done = true;
-    el.classList.add("out");
-    setTimeout(() => el.remove(), 260);
-    removeEventListener("keydown", end, true);
-  };
-  el.addEventListener("click", end);
-  addEventListener("keydown", end, true);
-  const all = ["afterglow settings", ...lines.map((l) => `[ OK ] ${l}`)];
-  all.forEach((line, i) =>
-    setTimeout(() => {
-      if (done) return;
-      const p = document.createElement("div");
-      if (line.startsWith("[ OK ]")) p.innerHTML = `<span class="ok">[ OK ]</span> `;
-      p.append(line.replace("[ OK ] ", "").replace(/^afterglow settings$/, "$ afterglow settings"));
-      el.append(p);
-    }, 90 + i * 95),
-  );
-  setTimeout(end, 90 + all.length * 95 + 450);
-}
-
 // ---- start ----
-export function startTerminal({ invoke, status, bootLines }) {
+export function startTerminal({ invoke, status }) {
   invokeFn = invoke;
   statusOf = status;
   cyclers();
@@ -212,5 +167,4 @@ export function startTerminal({ invoke, status, bootLines }) {
   });
   pollApps();
   setInterval(pollApps, 3000);
-  boot(bootLines());
 }

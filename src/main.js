@@ -33,7 +33,7 @@ import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startSidebar } from "./sidebar.js";
 import markSvg from "../assets/icon/mark.svg?raw";
-import { startTerminal, paintStatus, bootOn, setBoot } from "./terminal.js";
+import { startTerminal, paintStatus } from "./terminal.js";
 
 const IN_APP = "__TAURI_INTERNALS__" in window;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -861,7 +861,7 @@ addEventListener("focus", () => load().catch(() => {}));
 show();
 
 // ---- the terminal look (terminal.js): text controls, the command on the
-// prompt line, the status bar and the boot lines ----
+// prompt line and the status bar ----
 const fpsNow = () => fpsInputs.find((i) => i.checked)?.value;
 startTerminal({
   invoke,
@@ -872,14 +872,6 @@ startTerminal({
     // what the wallpapers report, else what this choice should give
     gpu: power.last()?.screens.find((m) => m.renderer)?.renderer === "cpu" ? false : describe(settings.renderer).gpu,
   }),
-  bootLines: () => [
-    "loading settings",
-    `${WALLPAPERS.length} wallpapers, ${SOON.length} on the way`,
-    `renderer: ${describe(settings.renderer).gpu ? "gpu" : "cpu"}`,
-    "listening for your apps",
-  ],
 });
 startSidebar({ invoke });
-$("#boot").checked = bootOn();
-$("#boot").addEventListener("change", (e) => setBoot(e.target.checked));
 load();

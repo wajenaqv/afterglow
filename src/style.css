@@ -1026,7 +1026,7 @@ html:not([data-os="windows"]) .only-win {
    The terminal look (with src/terminal.js): a CRT feel without
    anything to type. Scanlines and a vignette over the window, the sidebar
    as a folder tree, controls drawn as text ([x] (•) < value > [ button ]),
-   square corners, a vim-style status bar and short boot lines.
+   square corners and a vim-style status bar.
    ===================================================================== */
 
 /* scanlines and vignette, over everything, never in the way */
@@ -1291,23 +1291,6 @@ label:has(> input[type="radio"]):hover {
 }
 .statusbar .st-wall {
   margin-left: auto;
-}
-
-/* ---- boot lines ---- */
-.boot {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: var(--bg);
-  padding: 28px 32px;
-  cursor: pointer;
-  transition: opacity 0.25s;
-}
-.boot .ok {
-  color: var(--accent);
-}
-.boot.out {
-  opacity: 0;
 }
 
 /* the previews set the font shorthand, which turns ligatures back on:
