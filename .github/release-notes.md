@@ -1,12 +1,11 @@
 ### What's new
 
-- **Corners:** each corner of your desktop holds one thing: the clock, what's playing, a list of everything waiting, or an action you set off by resting the cursor there (quiet, mark all seen, pause, next wallpaper, keep awake). A light grows in the corner while you rest and flashes when it fires; quiet, pause and keep awake leave a small mark while they're on. Set them up on one page in Settings, with your wallpaper as the preview. Optionally only while you hold Ctrl (Control on a Mac), and one switch turns them all off without losing your layout.
-- **Quiet:** AfterGlow's own do not disturb. Just the wallpaper: no lanterns, pulses or edge light, for 30 minutes, an hour, two, or until you end it. Separate from your system's Do Not Disturb.
-- **Edge, jobs only:** let the edge light up for long work only, and keep messages on the wallpaper.
-- **Echo:** a new message's light can swell a few more times, and once more when you come back to the desktop (Settings → apps, off by default).
-- **A cleaner Settings:** every feature page starts with what it's doing and one on/off switch; the same kind of choice looks the same everywhere; the app icon's AG in the sidebar.
-- **Black hole:** trails is the default view, and a waiting app fades where it is once you've seen it.
-- **Fixed:** on a Mac with a second screen at a different scale, the clock, now playing, corners and edge didn't react to the cursor there.
+- **Calendar corner:** put your next meetings in a corner: today, the next two days or the next five, with a countdown to the next one. Optionally a mark in the corner from 15 minutes before, or a pulse when it starts, and "busy" in place of the titles. Reads your Google or Outlook calendar through the account you sign in with in Settings → apps. Signed in before? Sign in again once, so AfterGlow may read your calendar.
+- **First-run setup:** a new install opens a short setup: pick a wallpaper, switch on your apps, set up the corners. Settings → general runs it again.
+- **Less memory:** when windows have covered the desktop for 5 minutes, the wallpaper closes and gives all its memory back, and opens again as soon as the desktop shows (it starts from black). A monitor that's hidden while another still shows gives back its share too.
+- **Lighter techy wallpapers:** radar, silicon, impossible and the circuit board use 30-70 MB less while showing.
+- **Corners always answer:** a rest in a corner always says what happened ("nothing to mark as seen", "only one wallpaper in the rotation", or why something couldn't be done), and corners work while paused, as long as the desktop shows.
+- **Wallpaper order:** silk, currents and magnet come right after the clock; black hole is last.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 

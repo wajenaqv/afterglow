@@ -1,6 +1,6 @@
 [package]
 name = "afterglow"
-version = "0.1.13"
+version = "0.1.14"
 description = "Live ASCII wallpapers that glow when something happens"
 authors = ["Mohammad Wajih"]
 license = "MIT"
