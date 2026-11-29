@@ -72,6 +72,13 @@ fn neighbour(walls: &[String], current: &str, forward: bool) -> Option<String> {
     }
 }
 
+/// Is there a next wallpaper to go to (the hover corner says so if not)
+pub fn has_next(app: &AppHandle) -> bool {
+    let host = app.state::<Host>();
+    let s = host.settings.lock().unwrap();
+    neighbour(&s.rotate.walls, &s.wallpaper, true).is_some()
+}
+
 /// Go to the next or previous wallpaper by hand (commands.rs). The rotation's
 /// clock starts afresh, so it doesn't switch again a moment later.
 pub fn step_wallpaper(app: &AppHandle, forward: bool) -> Result<(), String> {

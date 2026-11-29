@@ -46,16 +46,24 @@ const LIST_EVERY = 2000; // ms between looks while the list is up
 const LIST_MAX = 8; // lines unless the settings say (list_lines); the rest as "and 3 more"
 const JOB_WORDS = { needs: "needs you", done: "done", failed: "failed" };
 
+/** Why a corner's action can't run now, said in its corner instead of
+ * doing nothing; null: it can */
+export function cannot(action, st) {
+  if (action === "seen" && !st.waiting) return "nothing to mark as seen";
+  if (action === "next" && st.can_next === false) return "only one wallpaper in the rotation";
+  return null;
+}
+
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const KEY = /Mac/.test(navigator.userAgent) ? "control" : "Ctrl";
 
-/** What a corner's label says, for the state now; null: nothing to do */
+/** What a corner's label says, for the state now */
 export function labelFor(action, st) {
   switch (action) {
     case "quiet":
       return st.quiet ? "end quiet" : "quiet";
     case "seen":
-      return st.waiting ? "all seen" : null;
+      return "all seen";
     case "pause":
       return st.paused ? "play wallpaper" : "pause wallpaper";
     case "next":
@@ -82,6 +90,8 @@ function css() {
     .hover-corner b { font-weight: 400; color: var(--fg); text-shadow: 0 0 6px rgba(var(--glow), var(--glow-a)); }
     .hover-corner b.head { color: var(--bright); }
     .hover-corner.said { font-size: 15px; }
+    /* nothing to do here (nothing waiting, one wallpaper): said, not filled */
+    .hover-corner.blocked { color: rgba(var(--glow), .6); }
     .hover-corner.said b { color: var(--bright); }
     /* the corner itself: an L that grows and brightens while you rest, a
        soft light behind it, and a flash when the action fires */
@@ -151,7 +161,8 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     root.append(el);
     return el;
   };
-  const spots = frames.map((fr) => ({
+  const spots = frames.map((fr, i) => ({
+    i,
     fr,
     el: make("pre", "hover-corner"),
     arc: make("div", "hc-arc"),
@@ -274,6 +285,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
   const waiting = (s) => cfg.hold_ctrl && !s.ctrl && !s.done;
   // "[ quiet ]" with the first p of it lit, the leading letter brightest
   function draw(s) {
+    if (s.blocked) return void (s.el.textContent = `[ ${s.blocked} ]`);
     const text = waiting(s) ? `[ hold ${KEY} · ${s.label} ]` : `[ ${s.label} ]`;
     const n = s.done ? text.length : Math.round(s.p * text.length);
     const lit = text.slice(0, n);
@@ -293,6 +305,12 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     if (s.done) return void (s.raf = 0);
     if (now - s.since > WAIT && s.label) {
       s.el.classList.add("on");
+      // nothing to do: it says why, and stays put while you're here
+      if (s.blocked) {
+        draw(s);
+        s.raf = 0;
+        return;
+      }
       // without the key held it doesn't fill (and lets go of what it had)
       s.p = waiting(s) ? Math.max(0, s.p - (dt * 3) / FILL) : reduced ? 1 : Math.min(1, s.p + dt / FILL);
       draw(s);
@@ -300,19 +318,24 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     }
     if (s.p >= 1) {
       s.done = true; // once per visit
-      fire(s);
       const action = s.action;
+      const say = (text, ok) => {
+        s.label = text;
+        draw(s);
+        s.el.classList.add("on", "said");
+        clearTimeout(s.hideTimer);
+        s.hideTimer = setTimeout(() => s.el.classList.remove("on"), SAID);
+        if (ok) fire(s);
+        else grow(s, 0); // it didn't happen: no flash, the corner lets go
+      };
       Promise.resolve(act(action))
         .then((said) => {
           if (!s.done) return;
-          s.label = typeof said === "string" && said ? said : s.label;
-          draw(s);
-          s.el.classList.add("on", "said");
-          clearTimeout(s.hideTimer);
-          s.hideTimer = setTimeout(() => s.el.classList.remove("on"), SAID);
+          say(typeof said === "string" && said ? said : s.label, true);
           lookAgain(); // the mark follows (quiet on, paused, ...)
         })
-        .catch(() => s.el.classList.remove("on"));
+        // it failed: say so, in a few words, instead of the label vanishing
+        .catch((e) => s.done && say(`couldn't: ${String(e?.message ?? e).slice(0, 48)}`, false));
       s.raf = 0;
       return;
     }
@@ -326,6 +349,8 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     s.p = 0;
     s.done = false;
     s.label = null;
+    s.blocked = null;
+    s.el.classList.remove("blocked", "said");
     clearTimeout(s.hideTimer);
     place(s);
     marks();
@@ -334,8 +359,12 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     Promise.resolve(state())
       .then((st) => {
         if (ask !== s.ask || !st) return;
-        // behind app windows: only "pause" while you paused it
-        if (s.fr.paused && !(s.action === "pause" && st.paused)) return;
+        // behind app windows or a fullscreen app it can't be seen: it stays
+        // out of the way. Paused for any other reason (by you, on battery,
+        // resting) the desktop still shows, so corners still work.
+        const why = st.reasons?.[s.i];
+        const hidden = why !== undefined ? why === "covered" || why === "fullscreen" : s.fr.paused && !(s.action === "pause" && st.paused);
+        if (hidden) return;
         if (s.action === "list") {
           s.listTimer = setTimeout(() => ask === s.ask && showList(s, st), Math.max(0, WAIT - (performance.now() - s.since)));
           return;
@@ -343,6 +372,8 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
         s.el.classList.remove("list");
         s.label = labelFor(s.action, st);
         if (!s.label) return;
+        s.blocked = cannot(s.action, st);
+        s.el.classList.toggle("blocked", !!s.blocked);
         s.last = performance.now();
         if (!s.raf) s.raf = requestAnimationFrame((t) => loop(s, t));
       })

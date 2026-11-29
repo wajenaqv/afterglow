@@ -159,6 +159,12 @@ pub struct HoverState {
     pub paused: bool,
     pub awake: bool,
     pub waiting: usize,
+    /// "next wallpaper" has somewhere to go (more than one in the rotation's list)
+    pub can_next: bool,
+    /// Why each monitor of the asking window is paused ("" = it isn't): a
+    /// corner is blocked only behind windows or a fullscreen app, not when
+    /// the wallpaper is merely paused (battery, by you, resting)
+    pub reasons: Vec<String>,
     /// Everything waiting, also while quiet (that's when you'd peek)
     pub list: Vec<Waiting>,
     pub prefs: Hover,
@@ -182,9 +188,11 @@ fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
 }
 
 #[tauri::command]
-pub fn hover_state(app: AppHandle) -> HoverState {
+pub fn hover_state(app: AppHandle, window: tauri::WebviewWindow) -> HoverState {
     let prefs = app.state::<Host>().settings.lock().unwrap().hover.clone();
     HoverState {
+        can_next: crate::extras::has_next(&app),
+        reasons: host::pause_reasons(&app, window.label()),
         quiet: quiet(&app),
         quiet_left: minutes_left(&app),
         paused: app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed),

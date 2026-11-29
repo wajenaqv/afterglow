@@ -464,6 +464,12 @@ pub fn apply_pause(app: &AppHandle) {
 
 // ---- Settings → performance ----
 
+/// Why each monitor of a wallpaper window is paused, in host.html's order
+/// ("" = running): "you", "fullscreen", "battery", "resting" or "covered"
+pub fn pause_reasons(app: &AppHandle, label: &str) -> Vec<String> {
+    app.state::<Host>().reasons.lock().unwrap().get(label).map(|r| r.iter().map(|s| s.to_string()).collect()).unwrap_or_default()
+}
+
 /// The Pause switch (the tray's and Settings')
 #[tauri::command]
 pub fn set_paused(app: AppHandle, on: bool) {

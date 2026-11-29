@@ -256,6 +256,9 @@ function css() {
     .np-card .np-artist { font: 400 13px/1.3 "JetBrains Mono", monospace; color: rgba(var(--np-glow), .85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .np-card .np-bar { font: 400 12px/1.4 "JetBrains Mono", monospace; color: rgba(var(--np-glow), .55); white-space: pre; }
     .np-card .np-bar b { font-weight: 400; color: rgb(var(--np-glow)); text-shadow: 0 0 5px rgba(var(--np-glow), .7); }
+    /* a rest on the cover that the player didn't follow: said, then gone */
+    .np-card .np-said { font: 400 12px/1.4 "JetBrains Mono", monospace; color: rgba(var(--np-glow), .85); min-height: 0; opacity: 0; transition: opacity .4s; }
+    .np-card .np-said.on { opacity: 1; }
     .np-card.paused .np-eq, .np-card.paused .np-title { opacity: .6; }
     @media (prefers-reduced-motion: reduce) { .np-card, .np-card .np-ring { transition: none; } }`;
   document.head.append(style);
@@ -299,7 +302,7 @@ export function nowPlaying(frames, prefs = {}, { toggle = () => {}, root = docum
     const el = document.createElement("div");
     el.className = "np-card";
     el.setAttribute("aria-hidden", "true");
-    el.innerHTML = `<div class="np-cw"><pre class="np-cover"></pre><pre class="np-ring gone"></pre></div><div class="np-meta"><div class="np-eq"></div><div class="np-title"></div><div class="np-artist"></div><div class="np-bar"></div></div>`;
+    el.innerHTML = `<div class="np-cw"><pre class="np-cover"></pre><pre class="np-ring gone"></pre></div><div class="np-meta"><div class="np-eq"></div><div class="np-title"></div><div class="np-artist"></div><div class="np-bar"></div><div class="np-said"></div></div>`;
     root.append(el);
     const c = { fr, el, view: coverView(el.querySelector(".np-cover")), ring: el.querySelector(".np-ring"), on: false, hovered: false, showTimer: 0, hideTimer: 0 };
     c.ringState = { p: 0, onCover: false, armed: true, since: 0, raf: 0, last: 0 };
@@ -475,6 +478,18 @@ export function nowPlaying(frames, prefs = {}, { toggle = () => {}, root = docum
       r.armed = false; // not again until the cursor has left the cover
       drawRing(c, 1);
       toggle();
+      // the player answers through the next look; if it hasn't changed in a
+      // few seconds, the card says so instead of nothing happening
+      const was = track?.playing;
+      const song = track?.song;
+      clearTimeout(c.saidTimer);
+      c.saidTimer = setTimeout(() => {
+        if (!track || track.song !== song || track.playing !== was) return;
+        const said = c.el.querySelector(".np-said");
+        said.textContent = `${track.player_name || "the player"} didn't ${was ? "pause" : "play"}`;
+        said.classList.add("on");
+        setTimeout(() => said.classList.remove("on"), 3000);
+      }, 4000);
       setTimeout(() => c.ring.classList.add("gone"), 350);
     } else if (r.armed) drawRing(c, r.p);
     if (r.armed && r.p === 0) c.ring.classList.add("gone");
