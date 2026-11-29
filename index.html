@@ -23,8 +23,7 @@
         <h2 class="side-head" id="side-desktop">desktop</h2>
         <ul aria-labelledby="side-desktop">
           <li><a href="#wallpaper" data-page="wallpaper"><span>wallpaper</span> <i></i></a></li>
-          <li><a href="#clock" data-page="clock"><span>clock</span> <i></i></a></li>
-          <li><a href="#playing" data-page="playing"><span>now playing</span> <i></i></a></li>
+          <li><a href="#corners" data-page="corners"><span>corners</span> <i></i></a></li>
           <li><a href="#edge" data-page="edge"><span>edge</span> <i></i></a></li>
         </ul>
         <h2 class="side-head" id="side-aware">aware</h2>
@@ -61,84 +60,132 @@
           <p class="dim hint stills"><span id="still-note">"save a still" in a wallpaper's panel saves a PNG at your screen's size to Pictures/AfterGlow.</span> <button type="button" id="open-stills">open folder</button></p>
         </section>
 
-        <!-- clock -->
-        <section id="page-clock" data-page="clock" hidden>
-          <h2>clock</h2>
-          <div class="clock-show" role="group" aria-label="show the clock">
-            <button type="button" data-set="show" data-v="hover"><b>on hover</b><span>rest the cursor in its corner</span></button>
-            <button type="button" data-set="show" data-v="always"><b>always</b><span>on every monitor</span></button>
-            <button type="button" data-set="show" data-v="never"><b>never</b><span>no corner clock</span></button>
-          </div>
-          <p class="hint" id="clock-hidden" hidden>The clock wallpaper is showing, so this corner clock stays hidden until you pick another wallpaper.</p>
-          <p class="hint" id="clock-note" role="status"></p>
-          <div id="clock-choices">
+        <!-- corners (src/cornerspage.js; the clock's options src/clockpage.js, now playing's src/nowplayingpage.js) -->
+        <section id="page-corners" data-page="corners" hidden>
+          <div class="cn-head">
             <div>
-              <div class="clock-tabs" id="clock-tabs" role="group" aria-label="kinds of style"></div>
-              <div class="clock-styles" id="clock-styles" role="group" aria-label="clock style"></div>
+              <h2>corners</h2>
+              <p class="dim hint">Each corner of your desktop holds one thing. Rest the cursor there to see it or set it off.</p>
             </div>
-            <div class="clock-side">
-              <div id="clock-screen">
-                <iframe title="" tabindex="-1" aria-hidden="true" src="about:blank"></iframe>
-                <div class="face"></div>
-                <button type="button" class="spot top-left" data-set="corner" data-v="top-left" aria-label="clock top left">move here</button>
-                <button type="button" class="spot top-right" data-set="corner" data-v="top-right" aria-label="clock top right">move here</button>
-                <button type="button" class="spot bottom-left" data-set="corner" data-v="bottom-left" aria-label="clock bottom left">move here</button>
-                <button type="button" class="spot bottom-right" data-set="corner" data-v="bottom-right" aria-label="clock bottom right">move here</button>
-              </div>
-              <p class="dim hint" id="clock-tip"></p>
-              <div class="clock-rows">
-                <span>colour</span>
-                <div class="seg" role="group" aria-label="colour"><button type="button" data-set="colour" data-v="wallpaper"><i id="clock-match"></i>wallpaper</button><button type="button" data-set="colour" data-v="brand"><i id="clock-brand"></i>green</button><button type="button" id="clock-pick"><i id="clock-picked"></i>custom</button></div>
-                <!-- one or the other: a picked colour has no gradient -->
-                <span id="clock-fill-label">fill</span>
-                <div class="seg" id="clock-fill" role="group" aria-label="fill"><button type="button" data-set="fill" data-v="gradient">gradient</button><button type="button" data-set="fill" data-v="solid">solid</button></div>
-                <div class="clock-picks" id="clock-picks" hidden><span id="clock-swatches"></span><input type="color" id="clock-own" value="#ff5fa2" title="any colour" aria-label="any colour" /></div>
-                <span>corner</span>
-                <div class="seg" role="group" aria-label="corner"><button type="button" data-set="corner" data-v="top-left" title="top left" aria-label="top left"><i class="mon top-left"></i></button><button type="button" data-set="corner" data-v="top-right" title="top right" aria-label="top right"><i class="mon top-right"></i></button><button type="button" data-set="corner" data-v="bottom-left" title="bottom left" aria-label="bottom left"><i class="mon bottom-left"></i></button><button type="button" data-set="corner" data-v="bottom-right" title="bottom right" aria-label="bottom right"><i class="mon bottom-right"></i></button></div>
-                <span>size</span>
-                <div class="seg" role="group" aria-label="size"><button type="button" data-set="size" data-v="small" title="small" aria-label="small">S</button><button type="button" data-set="size" data-v="medium" title="medium" aria-label="medium">M</button><button type="button" data-set="size" data-v="large" title="large" aria-label="large">L</button><button type="button" data-set="size" data-v="huge" title="huge" aria-label="huge">XL</button></div>
-                <span>hours</span>
-                <div class="seg" role="group" aria-label="hours"><button type="button" data-set="hours" data-v="auto">auto</button><button type="button" data-set="hours" data-v="12">12 h</button><button type="button" data-set="hours" data-v="24">24 h</button></div>
-              </div>
-            </div>
+            <div class="cn-switch" role="group" aria-label="preview"><button type="button" data-mode="edit" aria-pressed="true">arrange</button><button type="button" data-mode="try" aria-pressed="false">try it</button></div>
           </div>
-        </section>
+          <div id="corners-screen" class="edit">
+            <iframe title="" tabindex="-1" aria-hidden="true" src="about:blank"></iframe>
+            <div class="face"></div>
+            <button type="button" class="cn-slot top-left" data-corner="top-left"><span class="zone"></span><span class="bracket"></span><span class="chip"></span></button>
+            <button type="button" class="cn-slot top-right" data-corner="top-right"><span class="zone"></span><span class="bracket"></span><span class="chip"></span></button>
+            <button type="button" class="cn-slot bottom-left" data-corner="bottom-left"><span class="zone"></span><span class="bracket"></span><span class="chip"></span></button>
+            <button type="button" class="cn-slot bottom-right" data-corner="bottom-right"><span class="zone"></span><span class="bracket"></span><span class="chip"></span></button>
+            <div class="cn-intro" aria-hidden="true"><b>↖</b> click a corner to choose what goes there <b>↗</b></div>
+          </div>
+          <p class="cn-foot" id="cn-foot">click a corner to change it · arrow keys move between them</p>
 
-        <!-- now playing (src/nowplayingpage.js) -->
-        <section id="page-playing" data-page="playing" hidden>
-          <h2>now playing</h2>
-          <p class="dim hint">What's playing, in a corner of the wallpaper: the cover drawn in characters, the song and how far along it is. Rest the cursor on the cover to pause or play.</p>
-          <div class="clock-show" role="group" aria-label="show what's playing">
-            <button type="button" data-set="show" data-v="hover"><b>on hover</b><span>rest the cursor in its corner</span></button>
-            <button type="button" data-set="show" data-v="always"><b>always</b><span>while something plays or is paused</span></button>
-            <button type="button" data-set="show" data-v="change"><b>new songs</b><span>a few seconds per song, and on hover</span></button>
-            <button type="button" data-set="show" data-v="never"><b>never</b><span>off</span></button>
-          </div>
-          <div class="np-now" id="np-now">
-            <pre class="np-page-cover" id="np-cover" aria-hidden="true"></pre>
-            <div><p class="np-page-title" id="np-title"></p><p class="dim" id="np-sub"></p></div>
-          </div>
-          <div id="np-choices">
-            <div class="clock-rows">
-              <span>corner</span>
-              <div class="seg" role="group" aria-label="corner"><button type="button" data-set="corner" data-v="top-left" title="top left" aria-label="top left"><i class="mon top-left"></i></button><button type="button" data-set="corner" data-v="top-right" title="top right" aria-label="top right"><i class="mon top-right"></i></button><button type="button" data-set="corner" data-v="bottom-left" title="bottom left" aria-label="bottom left"><i class="mon bottom-left"></i></button><button type="button" data-set="corner" data-v="bottom-right" title="bottom right" aria-label="bottom right"><i class="mon bottom-right"></i></button></div>
-              <span>size</span>
-              <div class="seg" role="group" aria-label="size"><button type="button" data-set="size" data-v="small" title="small" aria-label="small">S</button><button type="button" data-set="size" data-v="medium" title="medium" aria-label="medium">M</button><button type="button" data-set="size" data-v="large" title="large" aria-label="large">L</button></div>
-              <span>pause</span>
-              <div class="seg" role="group" aria-label="rest on the cover to pause"><button type="button" data-set="rest_to_pause" data-v="true">rest on the cover</button><button type="button" data-set="rest_to_pause" data-v="false">off</button></div>
+          <div class="cn-inspector">
+            <div>
+              <p class="cn-eyebrow">corner</p>
+              <h3 class="cn-name" id="cn-name">top right</h3>
+              <div id="cn-choices" role="group" aria-label="what goes in this corner"></div>
             </div>
-            <p class="dim hint">The clock and this never share a corner: the clock's is greyed out here, and this one's on the clock page.</p>
-            <h3 class="sub">players</h3>
-            <p class="dim hint" id="np-players-hint">Players show up here once they've played something. Switch one off to keep it out of the corner (a muted video on a web page, say).</p>
-            <div class="list" id="np-players"></div>
-            <div id="np-sources" hidden>
-              <h3 class="sub">on this Mac</h3>
-              <p class="dim hint">macOS lets AfterGlow see Spotify and Music, and asks you once for each. Other players aren't visible on a Mac.</p>
-              <div class="list" id="np-source-list"></div>
+            <div id="cn-opts">
+              <!-- the clock (clockpage.js) -->
+              <div class="cn-panel" data-for="clock" hidden>
+                <h4>clock</h4>
+                <p class="cn-about">The time and date, in the wallpaper's colours.</p>
+                <p class="hint" id="clock-hidden" hidden>The clock wallpaper is showing, so this corner clock stays hidden until you pick another wallpaper.</p>
+                <p class="hint" id="clock-note" role="status"></p>
+                <div id="clock-choices">
+                  <div class="cn-rows">
+                    <span>shows</span>
+                    <div class="seg" role="group" aria-label="when the clock shows"><button type="button" data-set="show" data-v="hover">on hover</button><button type="button" data-set="show" data-v="always">always, on every monitor</button></div>
+                    <span>style</span>
+                    <div>
+                      <div class="clock-tabs" id="clock-tabs" role="group" aria-label="kinds of style"></div>
+                      <div class="clock-styles" id="clock-styles" role="group" aria-label="clock style"></div>
+                    </div>
+                    <span>colour</span>
+                    <div class="seg" role="group" aria-label="colour"><button type="button" data-set="colour" data-v="wallpaper"><i id="clock-match"></i>the wallpaper's</button><button type="button" data-set="colour" data-v="brand"><i id="clock-brand"></i>green</button><button type="button" id="clock-pick"><i id="clock-picked"></i>custom</button></div>
+                    <!-- one or the other: a picked colour has no gradient -->
+                    <span id="clock-fill-label">fill</span>
+                    <div>
+                      <div class="seg" id="clock-fill" role="group" aria-label="fill"><button type="button" data-set="fill" data-v="gradient">gradient</button><button type="button" data-set="fill" data-v="solid">solid</button></div>
+                      <div class="clock-picks" id="clock-picks" hidden><span id="clock-swatches"></span><input type="color" id="clock-own" value="#ff5fa2" title="any colour" aria-label="any colour" /></div>
+                    </div>
+                    <span>size</span>
+                    <div class="seg" role="group" aria-label="size"><button type="button" data-set="size" data-v="small">small</button><button type="button" data-set="size" data-v="medium">medium</button><button type="button" data-set="size" data-v="large">large</button><button type="button" data-set="size" data-v="huge">huge</button></div>
+                    <span>hours</span>
+                    <div class="seg" role="group" aria-label="hours"><button type="button" data-set="hours" data-v="auto">like the system</button><button type="button" data-set="hours" data-v="12">12 h</button><button type="button" data-set="hours" data-v="24">24 h</button></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- now playing (nowplayingpage.js) -->
+              <div class="cn-panel" data-for="playing" hidden>
+                <h4>now playing</h4>
+                <p class="cn-about">The cover drawn in characters, the song and how far along it is.</p>
+                <div class="np-now" id="np-now">
+                  <pre class="np-page-cover" id="np-cover" aria-hidden="true"></pre>
+                  <div><p class="np-page-title" id="np-title"></p><p class="dim" id="np-sub"></p></div>
+                </div>
+                <div id="np-choices">
+                  <div class="cn-rows">
+                    <span>shows</span>
+                    <div class="seg" role="group" aria-label="when it shows"><button type="button" data-set="show" data-v="hover">on hover</button><button type="button" data-set="show" data-v="always">always</button><button type="button" data-set="show" data-v="change">a few seconds per new song</button></div>
+                    <span>size</span>
+                    <div class="seg" role="group" aria-label="size"><button type="button" data-set="size" data-v="small">small</button><button type="button" data-set="size" data-v="medium">medium</button><button type="button" data-set="size" data-v="large">large</button></div>
+                    <span>the cover</span>
+                    <div class="seg" role="group" aria-label="rest on the cover to pause"><button type="button" data-set="rest_to_pause" data-v="true">rest on it to pause or play</button><button type="button" data-set="rest_to_pause" data-v="false">just a picture</button></div>
+                  </div>
+                  <h5 class="cn-sub">players</h5>
+                  <p class="dim hint" id="np-players-hint">Players show up here once they've played something. Switch one off to keep it out of the corner (a muted video on a web page, say).</p>
+                  <div class="list" id="np-players"></div>
+                  <div id="np-sources" hidden>
+                    <h5 class="cn-sub">on this Mac</h5>
+                    <p class="dim hint">macOS lets AfterGlow see Spotify and Music, and asks you once for each. Other players aren't visible on a Mac.</p>
+                    <div class="list" id="np-source-list"></div>
+                  </div>
+                  <p class="dim hint">Signed in to Spotify on the apps page? Music playing on your phone or another computer shows here too, when nothing plays on this one.</p>
+                </div>
+                <p class="hint" id="np-note" role="status"></p>
+              </div>
+
+              <!-- the waiting list -->
+              <div class="cn-panel" data-for="list" hidden>
+                <h4>waiting list</h4>
+                <p class="cn-about">Everything still lit, in each app's colour, while you rest there.</p>
+                <div class="cn-rows">
+                  <span>lines</span>
+                  <div class="seg" role="group" aria-label="lines"><button type="button" data-hover="list_lines" data-v="5">5</button><button type="button" data-hover="list_lines" data-v="8">8</button><button type="button" data-hover="list_lines" data-v="12">12</button></div>
+                  <span>jobs</span>
+                  <div class="seg" role="group" aria-label="jobs"><button type="button" data-hover="list_jobs" data-v="true">listed too</button><button type="button" data-hover="list_jobs" data-v="false">apps only</button></div>
+                </div>
+              </div>
+
+              <!-- quiet -->
+              <div class="cn-panel" data-for="quiet" hidden>
+                <h4>quiet</h4>
+                <p class="cn-about">Rest here and AfterGlow goes quiet: just the wallpaper, no lanterns, pulses or edge light. Rest again to end it. Messages still count in the background, and your system's Do Not Disturb isn't touched.</p>
+                <div class="cn-rows">
+                  <span>lasts</span>
+                  <div class="seg" role="group" aria-label="quiet lasts"><button type="button" data-hover="quiet_minutes" data-v="30">30 min</button><button type="button" data-hover="quiet_minutes" data-v="60">1 hour</button><button type="button" data-hover="quiet_minutes" data-v="120">2 hours</button><button type="button" data-hover="quiet_minutes" data-v="0">until I end it</button></div>
+                  <span>now</span>
+                  <p class="cn-now"><button type="button" id="quiet-now">be quiet now</button> <span class="dim" id="quiet-state"></span></p>
+                </div>
+              </div>
+
+              <!-- the other actions, and nothing -->
+              <div class="cn-panel" data-for="action" hidden>
+                <h4 id="cn-action-name"></h4>
+                <p class="cn-about" id="cn-action-about"></p>
+                <p class="dim">Rest about a second: the label fills, then it happens.</p>
+              </div>
+              <div class="cn-panel" data-for="" hidden>
+                <h4 class="dim">nothing here</h4>
+                <p class="cn-about">This corner stays empty. Pick something beside it.</p>
+              </div>
             </div>
-            <p class="dim hint">Signed in to Spotify on the apps page? Music playing on your phone or another computer shows here too, when nothing plays on this one.</p>
           </div>
-          <p class="hint" id="np-note" role="status"></p>
+          <p class="cn-note dim">Corners never fire behind app windows. The full-screen clock is a wallpaper: it's on the wallpaper page.</p>
+          <p class="hint" id="cn-note" role="status"></p>
         </section>
 
         <!-- apps -->
@@ -223,9 +270,11 @@
             <div class="clock-rows edge-rows">
               <span>side</span><div class="seg" role="group" aria-label="side"><button type="button" data-set="side" data-v="bottom">bottom</button><button type="button" data-set="side" data-v="top">top</button><button type="button" data-set="side" data-v="left">left</button><button type="button" data-set="side" data-v="right">right</button></div>
               <span>strength</span><div class="seg" role="group" aria-label="strength"><button type="button" data-set="strength" data-v="faint">faint</button><button type="button" data-set="strength" data-v="soft">soft</button><button type="button" data-set="strength" data-v="clear">clear</button></div>
+              <span>shows</span><div class="seg" role="group" aria-label="what it shows"><button type="button" data-set="show" data-v="all">everything waiting</button><button type="button" data-set="show" data-v="jobs">jobs only</button></div>
             </div>
           </div>
           <p class="hint"><button type="button" id="edge-try">try it</button> <span class="dim">shows three apps waiting for ten seconds</span></p>
+          <p class="dim hint">Jobs only: the edge lights up for long work (done, failed, needs you, still running) and messages stay on the wallpaper. Jobs are on the jobs page.</p>
           <p class="dim hint">Rest the cursor on a light for a moment and it counts as seen, like a lantern on the wallpaper.</p>
           <p class="hint" id="edge-note" role="status"></p>
         </section>

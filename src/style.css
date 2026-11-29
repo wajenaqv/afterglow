@@ -615,6 +615,7 @@ table.apps {
   grid-template-columns: 78px minmax(0, 1fr);
 }
 
+
 .jobs-helper {
   margin: 6px 0;
   padding: 10px 12px;
@@ -632,7 +633,7 @@ table.apps {
 #page-awake [hidden],
 #page-jobs [hidden],
 #page-activity [hidden],
-#page-clock [hidden] {
+#page-corners [hidden] {
   display: none !important;
 }
 .power-now {
@@ -797,149 +798,7 @@ html:not([data-os="windows"]) .only-win {
   min-width: 30ch;
 }
 
-/* ---- the clock page (clockpage.js): styles left, preview and choices right ---- */
-.clock-show {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  max-width: 1180px;
-  margin: 0 0 16px;
-}
-.clock-show button {
-  display: grid;
-  gap: 1px;
-  padding: 7px 14px;
-  text-align: left;
-}
-.clock-show b {
-  font-size: 15px;
-}
-.clock-show b::before {
-  content: "( ) ";
-  font-weight: 400;
-}
-.clock-show button[aria-pressed="true"] b::before {
-  content: "(•) ";
-}
-.clock-show span {
-  font-size: 12px;
-  color: var(--quiet);
-}
-.clock-show button[aria-pressed="true"] {
-  background: var(--on);
-  border-color: var(--on);
-  color: var(--bg);
-}
-.clock-show button[aria-pressed="true"] span,
-.clock-show button:hover span {
-  color: var(--bg);
-}
-.clock-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 0 18px;
-}
-/* the four corners, where they are on the screen */
-.corners {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--ctl-edge);
-}
-.corners button {
-  border: 0;
-  background: none;
-  padding: 8px 2px;
-  color: var(--quiet);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.corners button:nth-child(even) {
-  border-left: 1px solid var(--ctl-edge);
-}
-.corners button:nth-child(n + 3) {
-  border-top: 1px solid var(--ctl-edge);
-}
-.corners button[aria-pressed="true"] {
-  background: var(--on);
-  color: var(--bg);
-}
-#clock-choices {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
-  gap: 22px;
-  align-items: start;
-  max-width: 1180px;
-}
-#clock-choices.off {
-  opacity: 0.35;
-}
-.clock-side {
-  position: sticky;
-  top: 0;
-}
-#clock-note:empty {
-  display: none;
-}
-/* a 1120 x 630 screen, scaled to the column (--k) */
-#clock-screen {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--dim) 45%, var(--bg));
-  background: var(--bg);
-}
-#clock-screen iframe,
-#clock-screen .face {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1120px;
-  height: 630px;
-  border: 0;
-  transform: scale(var(--k, 0.35));
-  transform-origin: 0 0;
-  pointer-events: none;
-}
-#clock-screen .spot {
-  position: absolute;
-  z-index: 3;
-  width: 38%;
-  height: 42%;
-  padding: 0;
-  border: 1px dashed transparent;
-  background: none;
-  color: transparent;
-}
-#clock-screen .spot:hover,
-#clock-screen .spot:focus-visible {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  color: var(--accent);
-}
-#clock-screen .spot[aria-pressed="true"]:hover {
-  background: none;
-  color: transparent;
-}
-.spot.top-left,
-.spot.bottom-left {
-  left: 6px;
-}
-.spot.top-right,
-.spot.bottom-right {
-  right: 6px;
-}
-.spot.top-left,
-.spot.top-right {
-  top: 6px;
-}
-.spot.bottom-left,
-.spot.bottom-right {
-  bottom: 6px;
-}
-#clock-tip {
-  margin: 6px 0 0;
-  font-size: 12px;
-}
+/* ---- the clock's options (clockpage.js, on the corners page) ---- */
 /* the choices: a label and a row of equal parts, every row alike */
 .clock-rows {
   display: grid;
@@ -1030,7 +889,7 @@ html:not([data-os="windows"]) .only-win {
 .clock-picks {
   gap: 12px;
 }
-#page-clock .swatch[aria-pressed="true"] {
+#page-corners .swatch[aria-pressed="true"] {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
@@ -1092,15 +951,6 @@ html:not([data-os="windows"]) .only-win {
 .clock-style[aria-pressed="true"] .name::before {
   content: "● ";
   color: var(--on);
-}
-@media (max-width: 860px) {
-  #clock-choices {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .clock-side {
-    position: static;
-    order: -1;
-  }
 }
 
 /* scrollbars in the app's colours: thin, dim on the background */
@@ -1707,4 +1557,490 @@ body:not([data-page="wallpaper"]) .wall-panel {
 }
 #np-choices .clock-rows + .hint {
   margin-top: 10px;
+}
+
+/* ---- corners (cornerspage.js): one big picture, the selected corner under it ---- */
+#page-corners {
+  max-width: 1080px;
+}
+.cn-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+.cn-head > div:first-child {
+  min-width: 0;
+}
+.cn-head .hint {
+  margin: 0;
+}
+/* arrange / try it: two words, the picked one filled */
+.cn-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ctl-faint);
+  flex: none;
+}
+.cn-switch button,
+.cn-switch button:hover:not(:disabled) {
+  border: 0;
+  padding: 3px 12px;
+  background: none;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.cn-switch button::before,
+.cn-switch button::after {
+  content: none !important;
+}
+.cn-switch button[aria-pressed="true"],
+.cn-switch button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--on);
+  color: var(--bg);
+}
+
+/* the picture: a 1120 x 630 screen scaled to the page (--k). The things on it
+   are the desktop's own, in the desktop's colours, whatever the theme. */
+#corners-screen {
+  --fg: #33ff99;
+  --bright: #ffffff;
+  --glow: 51, 255, 153;
+  --glow-a: 0.45;
+  --cn: 51, 255, 153;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+  outline: 1px solid color-mix(in srgb, var(--dim) 40%, transparent);
+}
+#corners-screen iframe,
+#corners-screen .face {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1120px;
+  height: 630px;
+  border: 0;
+  transform: scale(var(--k, 0.6));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.cn-still pre {
+  position: absolute;
+  margin: 0;
+}
+.cn-slot,
+.cn-slot:hover:not(:disabled) {
+  position: absolute;
+  z-index: 3;
+  width: 31%;
+  height: 32%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.cn-slot::before,
+.cn-slot::after {
+  content: none !important;
+}
+.cn-slot.top-left {
+  left: 0;
+  top: 0;
+}
+.cn-slot.top-right {
+  right: 0;
+  top: 0;
+}
+.cn-slot.bottom-left {
+  left: 0;
+  bottom: 0;
+}
+.cn-slot.bottom-right {
+  right: 0;
+  bottom: 0;
+}
+.cn-slot .zone {
+  position: absolute;
+  inset: 0;
+  border: 0 dashed transparent;
+  transition:
+    background 0.3s,
+    border-color 0.3s;
+}
+.cn-slot.top-left .zone {
+  border-width: 0 1px 1px 0;
+}
+.cn-slot.top-right .zone {
+  border-width: 0 0 1px 1px;
+}
+.cn-slot.bottom-left .zone {
+  border-width: 1px 1px 0 0;
+}
+.cn-slot.bottom-right .zone {
+  border-width: 1px 0 0 1px;
+}
+.edit .cn-slot:hover .zone,
+.edit .cn-slot:focus-visible .zone {
+  background: rgba(var(--cn), 0.035);
+  border-color: rgba(var(--cn), 0.18);
+}
+.edit .cn-slot.sel .zone {
+  border-color: rgba(var(--cn), 0.35);
+}
+.edit .cn-slot.top-left.sel .zone {
+  background: radial-gradient(circle at 0 0, rgba(var(--cn), 0.13), transparent 75%);
+}
+.edit .cn-slot.top-right.sel .zone {
+  background: radial-gradient(circle at 100% 0, rgba(var(--cn), 0.13), transparent 75%);
+}
+.edit .cn-slot.bottom-left.sel .zone {
+  background: radial-gradient(circle at 0 100%, rgba(var(--cn), 0.13), transparent 75%);
+}
+.edit .cn-slot.bottom-right.sel .zone {
+  background: radial-gradient(circle at 100% 100%, rgba(var(--cn), 0.13), transparent 75%);
+}
+/* an L hugging the screen's corner */
+.cn-slot .bracket {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid rgba(var(--cn), 0.5);
+  transition: all 0.25s;
+}
+.cn-slot.top-left .bracket {
+  left: 6px;
+  top: 6px;
+  border-width: 2px 0 0 2px;
+}
+.cn-slot.top-right .bracket {
+  right: 6px;
+  top: 6px;
+  border-width: 2px 2px 0 0;
+}
+.cn-slot.bottom-left .bracket {
+  left: 6px;
+  bottom: 6px;
+  border-width: 0 0 2px 2px;
+}
+.cn-slot.bottom-right .bracket {
+  right: 6px;
+  bottom: 6px;
+  border-width: 0 2px 2px 0;
+}
+.edit .cn-slot:hover .bracket {
+  border-color: rgba(var(--cn), 0.8);
+}
+.edit .cn-slot.sel .bracket {
+  width: 36px;
+  height: 36px;
+  border-color: rgb(var(--cn));
+  filter: drop-shadow(0 0 5px rgba(var(--cn), 0.9));
+}
+/* a tag saying what the corner holds: it reads as something to pick */
+.cn-slot .chip {
+  position: absolute;
+  font-size: 11px;
+  padding: 1px 7px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #b8bcba;
+  border: 1px solid rgba(var(--cn), 0.3);
+  white-space: nowrap;
+  transition: all 0.25s;
+}
+.cn-slot .chip::after {
+  content: " \25BE";
+  color: rgba(var(--cn), 0.65);
+}
+.cn-slot.top-left .chip,
+.cn-slot.bottom-left .chip {
+  left: 10px;
+}
+.cn-slot.top-right .chip,
+.cn-slot.bottom-right .chip {
+  right: 10px;
+}
+.cn-slot.top-left .chip,
+.cn-slot.top-right .chip {
+  bottom: -10px;
+}
+.cn-slot.bottom-left .chip,
+.cn-slot.bottom-right .chip {
+  top: -10px;
+}
+.edit .cn-slot:hover .chip {
+  color: #fff;
+  border-color: rgb(var(--cn));
+}
+.edit .cn-slot.sel .chip {
+  color: #000;
+  background: rgb(var(--cn));
+  border-color: rgb(var(--cn));
+}
+.edit .cn-slot.sel .chip::after {
+  color: #000;
+}
+.try .cn-slot {
+  pointer-events: none;
+}
+.try .cn-slot .bracket,
+.try .cn-slot .chip {
+  opacity: 0;
+}
+/* the first time: the corners light up in turn, a note in the middle */
+@keyframes cn-beckon {
+  0%,
+  100% {
+    border-color: rgba(var(--cn), 0.5);
+    filter: none;
+  }
+  50% {
+    border-color: rgb(var(--cn));
+    filter: drop-shadow(0 0 6px rgba(var(--cn), 0.9));
+  }
+}
+#corners-screen.intro .cn-slot:not(.sel) .bracket {
+  animation: cn-beckon 1.6s ease-in-out 2;
+}
+#corners-screen.intro .cn-slot.top-right .bracket {
+  animation-delay: 0.25s;
+}
+#corners-screen.intro .cn-slot.bottom-right .bracket {
+  animation-delay: 0.5s;
+}
+#corners-screen.intro .cn-slot.bottom-left .bracket {
+  animation-delay: 0.75s;
+}
+.cn-intro {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.82);
+  border: 1px solid rgba(var(--cn), 0.35);
+  color: #dcdfdd;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+.cn-intro b {
+  color: rgb(var(--cn));
+  font-weight: 400;
+}
+#corners-screen:not(.intro) .cn-intro,
+#corners-screen.try .cn-intro {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #corners-screen.intro .bracket {
+    animation: none !important;
+  }
+}
+.cn-foot {
+  margin: 8px 0 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* the inspector: the corner's name, what it can hold, that thing's options */
+.cn-inspector {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 44px;
+  margin-top: 30px;
+}
+.cn-eyebrow {
+  margin: 0;
+  color: var(--dim);
+  font-size: 11px;
+}
+.cn-name {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--bright);
+}
+.cn-name em {
+  font-style: normal;
+  color: var(--on);
+}
+.cn-group {
+  margin: 14px 0 4px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.cn-choice,
+.cn-choice:hover:not(:disabled) {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px 5px 6px;
+  text-align: left;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  color: var(--fg);
+}
+.cn-choice::before,
+.cn-choice::after {
+  content: none !important;
+}
+.cn-choice:hover:not(:disabled) {
+  background: var(--ctl-faint);
+  color: var(--bright);
+}
+.cn-choice .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--dim);
+}
+.cn-choice small {
+  font-size: 10px;
+  color: var(--dim);
+}
+.cn-choice[aria-pressed="true"],
+.cn-choice[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--bright);
+  border-left-color: var(--on);
+  background: color-mix(in srgb, var(--on) 9%, var(--bg));
+}
+.cn-choice[aria-pressed="true"] .dot {
+  background: var(--on);
+  border-color: var(--on);
+  box-shadow: 0 0 6px var(--on);
+}
+.cn-panel h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--bright);
+}
+.cn-about {
+  margin: 4px 0 20px;
+  color: var(--dim);
+  max-width: 560px;
+}
+.cn-sub {
+  margin: 24px 0 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fg);
+}
+.cn-rows {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+}
+.cn-rows > span {
+  color: var(--dim);
+  font-size: 12px;
+}
+.cn-now {
+  margin: 0;
+}
+/* a few choices read as words: the picked one lit and underlined */
+#cn-opts .seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  height: auto;
+  border: 0;
+}
+#cn-opts .seg button,
+#cn-opts .seg button:hover:not(:disabled) {
+  display: inline-flex;
+  gap: 6px;
+  padding: 1px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  color: var(--fg);
+}
+#cn-opts .seg button::before,
+#cn-opts .seg button::after {
+  content: none !important;
+}
+#cn-opts .seg button:hover:not(:disabled) {
+  color: var(--bright);
+}
+#cn-opts .seg button[aria-pressed="true"],
+#cn-opts .seg button[aria-pressed="true"]:hover {
+  color: var(--on);
+  border-bottom-color: var(--on);
+  box-shadow: none;
+}
+#cn-opts .seg i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  align-self: center;
+}
+.cn-note {
+  margin-top: 36px;
+  font-size: 12px;
+}
+#cn-note:empty {
+  display: none;
+}
+
+/* smaller windows (Settings goes down to 640 px) */
+@media (max-width: 1000px) {
+  .cn-inspector {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+@media (max-width: 860px) {
+  .cn-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .cn-inspector {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    margin-top: 22px;
+  }
+  #cn-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+  #cn-choices .cn-group {
+    grid-column: 1 / -1;
+  }
+  #cn-opts {
+    padding-top: 18px;
+    border-top: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  }
+  .cn-rows {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .cn-slot .chip {
+    font-size: 10px;
+    padding: 0 5px;
+  }
+  .cn-intro {
+    white-space: normal;
+    width: 72%;
+    text-align: center;
+  }
+  .cn-rows {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .cn-rows > span {
+    margin-top: 10px;
+  }
 }

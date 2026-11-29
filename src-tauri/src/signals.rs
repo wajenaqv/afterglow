@@ -31,6 +31,11 @@
 // and replayed one after another when you're back (replay_missed, called
 // each second by the host's pause loop).
 //
+// Quiet (hover.rs): AfterGlow shows the wallpaper and nothing else. No
+// lanterns, a count of 0, and pulses and flashes are dropped (outcome
+// "quiet"); counts still update underneath, so what's waiting lights up
+// again when quiet ends.
+//
 // Signals come from the Settings window's simulator (send_signal), the
 // local endpoint (endpoint.rs) and the connectors.
 
@@ -193,8 +198,11 @@ impl Bus {
 }
 
 /// How many are waiting in all (the jellies): not blocked apps, nor those
-/// whose count is switched off
+/// whose count is switched off. 0 while quiet.
 pub fn total(app: &AppHandle) -> u32 {
+    if crate::hover::quiet(app) {
+        return 0;
+    }
     let mut n = 0;
     for (source, waiting) in app.state::<Bus>().unread() {
         let a = apps::get(app, &source);
@@ -314,6 +322,11 @@ fn process(app: &AppHandle, sig: Signal, real: bool) -> Result<(), String> {
     if sig.kind != "flash" {
         emit_lanterns(app);
     }
+    // Quiet: the wallpaper and nothing else
+    if matches!(reaction, Reaction::Pulse { .. } | Reaction::Flash) && crate::hover::quiet(app) {
+        record(app, &source, &sig.kind, sig.count, "quiet", colour_of(&reaction));
+        return Ok(());
+    }
     if sig.kind == "new" && sig.linger != Some(false) {
         crate::edge::pop(app, &source);
     }
@@ -343,6 +356,10 @@ pub fn announce(app: &AppHandle, source: &str, name: &str, colour: [u8; 3]) {
     emit_lanterns(app);
     let reaction = Reaction::Pulse { colour, afterglow: 4.0, source: source.into() };
     let sig = Signal { source: name.into(), kind: "new".into(), count: None, colour: None, afterglow: None, linger: None };
+    if crate::hover::quiet(app) {
+        record(app, name, "new", None, "quiet", colour_of(&reaction));
+        return;
+    }
     if quiet(app) {
         return hold(app, &sig, name, reaction, "held-dnd");
     }
@@ -356,9 +373,17 @@ pub fn announce(app: &AppHandle, source: &str, name: &str, colour: [u8; 3]) {
 
 // ---- lanterns ----
 
+/// The lanterns to show: none while quiet
+pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
+    if crate::hover::quiet(app) {
+        return Vec::new();
+    }
+    all_lanterns(app)
+}
+
 /// Every app with something waiting that hasn't been seen, in its colour.
 /// A blocked app gets none.
-pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
+pub fn all_lanterns(app: &AppHandle) -> Vec<Lantern> {
     let bus = app.state::<Bus>();
     let unread = bus.unread.lock().unwrap().clone();
     let pending = bus.pending.lock().unwrap().clone();
@@ -400,6 +425,24 @@ pub fn dismiss_lantern(app: AppHandle, source: String) {
     emit_lanterns(&app);
 }
 
+/// A hover corner: everything waiting counts as seen. Returns how many were lit.
+pub fn dismiss_all(app: &AppHandle) -> usize {
+    let lit = all_lanterns(app);
+    let bus = app.state::<Bus>();
+    for l in &lit {
+        if l.source.starts_with(crate::jobs::PREFIX) {
+            crate::jobs::seen(app, &l.source);
+            continue;
+        }
+        bus.pending.lock().unwrap().remove(&l.source);
+        let n = bus.unread.lock().unwrap().get(&l.source).copied().unwrap_or(0);
+        bus.seen.lock().unwrap().insert(l.source.clone(), n);
+    }
+    crate::alog!("afterglow: all {} lanterns seen", lit.len());
+    emit_lanterns(app);
+    lit.len()
+}
+
 /// The lanterns now (for a wallpaper that just loaded)
 #[tauri::command]
 pub fn lantern_state(app: AppHandle) -> Vec<Lantern> {
@@ -422,7 +465,7 @@ pub fn watching(app: &AppHandle) -> bool {
 /// missed, one after another, so the first thing you see is what happened
 pub fn replay_missed(app: &AppHandle) {
     let bus = app.state::<Bus>();
-    if bus.missed.lock().unwrap().is_empty() || !watching(app) || quiet(app) {
+    if bus.missed.lock().unwrap().is_empty() || !watching(app) || quiet(app) || crate::hover::quiet(app) {
         return;
     }
     let held: Vec<Missed> = std::mem::take(&mut *bus.missed.lock().unwrap());

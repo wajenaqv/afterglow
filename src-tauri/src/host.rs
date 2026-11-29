@@ -43,11 +43,12 @@ struct Showing {
     query: String,
     clock: crate::extras::Clock,
     now_playing: crate::nowplaying::Prefs,
+    hover: crate::hover::Hover,
 }
 
 impl Showing {
     fn from(s: &Settings) -> Self {
-        Showing { wall: s.wallpaper.clone(), query: s.query(), clock: s.clock.clone(), now_playing: s.now_playing.clone() }
+        Showing { wall: s.wallpaper.clone(), query: s.query(), clock: s.clock.clone(), now_playing: s.now_playing.clone(), hover: s.hover.clone() }
     }
 }
 
@@ -75,10 +76,6 @@ struct Wall {
 }
 
 impl Wall {
-    fn contains(&self, x: f64, y: f64) -> bool {
-        x >= self.x as f64 && y >= self.y as f64 && x < (self.x as f64 + self.w as f64) && y < (self.y as f64 + self.h as f64)
-    }
-
     /// What host.html needs: its monitors in CSS px relative to the window.
     fn init_script(&self, showing: &Showing) -> String {
         let screens: Vec<[f64; 4]> = self
@@ -93,7 +90,7 @@ impl Wall {
                 ]
             })
             .collect();
-        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing });
+        let config = serde_json::json!({ "wall": showing.wall, "query": showing.query, "screens": screens, "clock": showing.clock, "nowplaying": showing.now_playing, "hover": showing.hover });
         format!("window.__AFTERGLOW__ = {config};")
     }
 }
@@ -206,28 +203,36 @@ pub(crate) fn place(window: &tauri::WebviewWindow, x: i32, y: i32, w: u32, h: u3
     }
 }
 
-/// The cursor in the same units as the monitor list: each monitor's own
-/// physical pixels from the origin (see `place`).
-///
-/// macOS: Tauri reports the cursor as points times the MAIN screen's scale,
-/// while a monitor's position is points times its own scale, so on a second
-/// screen with another scale the cursor fell outside its wall (no hover).
-/// Here it's turned back into points and scaled by the screen it's on.
-fn cursor_now(app: &AppHandle, screens: &[Screen]) -> Option<(f64, f64)> {
+/// The cursor: physical px on Windows; points on macOS, which lays its
+/// screens out in one space of points (see `local_in`). Tauri reports it on
+/// macOS as points times the MAIN screen's scale.
+fn cursor_now(app: &AppHandle) -> Option<(f64, f64)> {
     let pos = app.cursor_position().ok()?;
     if !cfg!(target_os = "macos") {
         return Some((pos.x, pos.y));
     }
     let main = app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0);
-    let (px, py) = (pos.x / main, pos.y / main);
-    for s in screens {
-        let k = if s.scale > 0.0 { s.scale } else { 1.0 };
-        let (x, y, w, h) = (s.x as f64 / k, s.y as f64 / k, s.w as f64 / k, s.h as f64 / k);
-        if px >= x && py >= y && px < x + w && py < y + h {
-            return Some((px * k, py * k));
-        }
-    }
-    Some((px * main, py * main))
+    Some((pos.x / main, pos.y / main))
+}
+
+/// Where the cursor (from cursor_now) is over a rectangle given in its own
+/// monitor's physical px (a wall, an edge strip; see `place`), in CSS px from
+/// its top-left; None when it's outside.
+pub(crate) fn cursor_in(cursor: (f64, f64), x: i32, y: i32, w: u32, h: u32, scale: f64) -> Option<(f64, f64)> {
+    local_in(cfg!(target_os = "macos"), cursor, x, y, w, h, scale)
+}
+
+/// macOS (`points`): a monitor's position is points times its OWN scale, so
+/// monitors with different scales share no pixel space. A 1x screen to the
+/// right of a 2x MacBook starts at x = 1920 while the MacBook's own rectangle
+/// runs to 3840: the cursor on the second screen was found "inside" the
+/// MacBook's window, and the second screen's clock, card and corners never
+/// heard it. There the rectangle is turned into points and compared with the
+/// cursor in points.
+fn local_in(points: bool, (cx, cy): (f64, f64), x: i32, y: i32, w: u32, h: u32, scale: f64) -> Option<(f64, f64)> {
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    let (lx, ly) = if points { (cx - x as f64 / s, cy - y as f64 / s) } else { ((cx - x as f64) / s, (cy - y as f64) / s) };
+    (lx >= 0.0 && ly >= 0.0 && lx < w as f64 / s && ly < h as f64 / s).then_some((lx, ly))
 }
 
 fn current_screens(app: &AppHandle) -> Vec<Screen> {
@@ -321,26 +326,24 @@ fn cursor_loop(app: AppHandle) {
     let mut last_label: Option<String> = None;
     loop {
         thread::sleep(Duration::from_millis(33));
-        let screens = app.state::<Host>().screens.lock().unwrap().clone();
-        let Some((x, y)) = cursor_now(&app, &screens) else { continue };
-        let pos = Cursor { x, y };
-        if last == Some((pos.x, pos.y)) {
+        let Some(pos) = cursor_now(&app) else { continue };
+        if last == Some(pos) {
             continue;
         }
-        last = Some((pos.x, pos.y));
-        crate::edge::cursor(&app, pos.x, pos.y);
+        last = Some(pos);
+        crate::edge::cursor(&app, pos);
 
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
-        let here = walls.iter().find(|w| w.contains(pos.x, pos.y));
+        let found = walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at)));
+        let here = found.map(|(w, _)| w);
         // the window the cursor left hears that it's gone
         if let Some(prev) = &last_label {
             if here.map(|w| &w.label) != Some(prev) {
                 let _ = app.emit_to(EventTarget::webview_window(prev), "cursor", None::<Cursor>);
             }
         }
-        if let Some(w) = here {
-            let local = Cursor { x: (pos.x - w.x as f64) / w.scale, y: (pos.y - w.y as f64) / w.scale };
-            let _ = app.emit_to(EventTarget::webview_window(&w.label), "cursor", Some(local));
+        if let Some((w, (x, y))) = found {
+            let _ = app.emit_to(EventTarget::webview_window(&w.label), "cursor", Some(Cursor { x, y }));
         }
         last_label = here.map(|w| w.label.clone());
     }
@@ -569,6 +572,7 @@ fn fullscreen_loop(app: AppHandle) {
 fn pause_loop(app: AppHandle) {
     loop {
         apply_pause(&app);
+        crate::hover::tick(&app);
         crate::signals::replay_missed(&app);
         thread::sleep(Duration::from_secs(1));
     }
@@ -593,6 +597,28 @@ fn monitor_loop(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    use super::local_in;
+
+    #[test]
+    fn a_second_mac_screen_with_another_scale_gets_its_own_cursor() {
+        // a 2x MacBook (1920 x 1243 pt) and a 1x screen to its right
+        let book = (0, 0, 3840, 2486, 2.0);
+        let ext = (1920, 0, 2560, 1440, 1.0);
+        let on_ext = (2500.0, 300.0); // points
+        let hit = |r: (i32, i32, u32, u32, f64)| local_in(true, on_ext, r.0, r.1, r.2, r.3, r.4);
+        assert_eq!(hit(book), None);
+        assert_eq!(hit(ext), Some((580.0, 300.0)));
+        // on the MacBook: CSS px are points
+        assert_eq!(local_in(true, (100.0, 50.0), book.0, book.1, book.2, book.3, book.4), Some((100.0, 50.0)));
+    }
+
+    #[test]
+    fn windows_stays_in_physical_px() {
+        // 150% monitor at x = -1080: CSS px = physical / scale
+        assert_eq!(local_in(false, (-930.0, 300.0), -1080, 0, 1620, 2880, 1.5), Some((100.0, 200.0)));
+        assert_eq!(local_in(false, (600.0, 300.0), -1080, 0, 1620, 2880, 1.5), None);
+    }
+
     use super::resting;
 
     #[test]

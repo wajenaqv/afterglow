@@ -1,0 +1,391 @@
+// Corners: each corner of the desktop holds one thing (Settings → corners,
+// src/cornerspage.js). The clock and the now-playing card keep their own
+// settings (settings.clock, settings.now_playing: on and corner say where
+// they are); everything else is here, in `hover.corners`. `layout` puts the
+// three together and `set_corner` changes them as one, so two things never
+// share a corner.
+//
+// The hover corners: rest the cursor in a corner and something happens
+// (CORNER_ACTIONS; "list" isn't an action: it shows what's waiting, for as
+// long as you stay); host.js draws them and their filling label
+// (src/wallpapers/hovercorners.js) and calls hover_action. A corner only
+// works while you can see the desktop there (not behind app windows).
+//
+// Also AfterGlow's own quiet: the wallpaper and nothing else. No lanterns, no
+// extra jellies, no pulses or flashes, no edge light, no tray colour. It's
+// separate from the system's Do Not Disturb, and it isn't saved: quitting
+// ends it. Pulses that arrive while quiet are dropped, not held (whatever is
+// still waiting lights up again when quiet ends, as lanterns). Counts still
+// update underneath.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+use crate::host::{self, Host};
+use crate::settings::{self, Settings};
+use crate::signals;
+use crate::extras::CORNERS;
+
+/// What a corner can do ("" = nothing)
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "quiet", "seen", "pause", "next", "awake"];
+/// What a corner can hold: the clock, the now-playing card, or an action
+pub const THINGS: &[&str] = &["clock", "playing", "list", "quiet", "seen", "pause", "next", "awake"];
+/// The waiting list's choices of lines
+pub const LIST_LINES: &[u32] = &[5, 8, 12];
+/// How long quiet lasts, in minutes (0 = until you end it)
+pub const QUIET_MINUTES: &[u32] = &[30, 60, 120, 0];
+
+/// Saved in settings.json (`hover`)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Hover {
+    /// corner -> action; corners left out do nothing
+    pub corners: BTreeMap<String, String>,
+    /// How long quiet lasts when a corner or Settings starts it
+    pub quiet_minutes: u32,
+    /// The waiting list: at most this many lines, and jobs listed too
+    pub list_lines: u32,
+    pub list_jobs: bool,
+}
+
+impl Default for Hover {
+    fn default() -> Self {
+        Hover { corners: BTreeMap::new(), quiet_minutes: 60, list_lines: 8, list_jobs: true }
+    }
+}
+
+impl Hover {
+    /// Unknown corners and actions are dropped
+    pub fn tidy(mut self) -> Self {
+        self.corners.retain(|c, a| CORNERS.contains(&c.as_str()) && CORNER_ACTIONS.contains(&a.as_str()) && !a.is_empty());
+        if !QUIET_MINUTES.contains(&self.quiet_minutes) {
+            self.quiet_minutes = Hover::default().quiet_minutes;
+        }
+        if !LIST_LINES.contains(&self.list_lines) {
+            self.list_lines = Hover::default().list_lines;
+        }
+        self
+    }
+}
+
+/// Quiet now (Tauri's `manage`). Outer None: not quiet; Some(None): until
+/// it's ended; Some(Some(t)): until t.
+#[derive(Default)]
+pub struct Quiet {
+    until: Mutex<Option<Option<Instant>>>,
+}
+
+/// Is AfterGlow quiet now?
+pub fn quiet(app: &AppHandle) -> bool {
+    match *app.state::<Quiet>().until.lock().unwrap() {
+        None => false,
+        Some(None) => true,
+        Some(Some(t)) => Instant::now() < t,
+    }
+}
+
+/// Minutes left, or None when it lasts until ended (or isn't on)
+fn minutes_left(app: &AppHandle) -> Option<u64> {
+    match *app.state::<Quiet>().until.lock().unwrap() {
+        Some(Some(t)) => Some(t.saturating_duration_since(Instant::now()).as_secs().div_ceil(60)),
+        _ => None,
+    }
+}
+
+/// Start (minutes: 0 = until ended) or end quiet, and tell everything
+pub fn set_quiet(app: &AppHandle, on: bool, minutes: u32) {
+    let next = on.then(|| (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes as u64 * 60)));
+    *app.state::<Quiet>().until.lock().unwrap() = next;
+    crate::alog!("afterglow: quiet {}", if on { if minutes > 0 { format!("on for {minutes} min") } else { "on".into() } } else { "off".into() });
+    changed(app);
+}
+
+/// Lanterns, count and edge follow the new state
+fn changed(app: &AppHandle) {
+    signals::refresh(app);
+    crate::tray::sync(app);
+}
+
+/// Each second (host's pause loop): a quiet with an end time ends by itself
+pub fn tick(app: &AppHandle) {
+    let state = app.state::<Quiet>();
+    let ended = {
+        let mut until = state.until.lock().unwrap();
+        let over = matches!(*until, Some(Some(t)) if Instant::now() >= t);
+        if over {
+            *until = None;
+        }
+        over
+    };
+    if ended {
+        crate::alog!("afterglow: quiet ended (time's up)");
+        changed(app);
+    }
+}
+
+// ---- what host.js asks ----
+
+/// One line of the "list" corner: something waiting
+#[derive(Serialize)]
+pub struct Waiting {
+    pub name: String,
+    /// "#rrggbb"
+    pub colour: String,
+    /// how many, when the app says (scripts and jobs don't)
+    pub count: Option<u32>,
+    /// jobs: needs, done, failed; apps: ""
+    pub kind: &'static str,
+    /// when the app was last heard from (ms since 1970), 0: not known
+    pub at: u64,
+}
+
+/// What the corners need to label themselves
+#[derive(Serialize)]
+pub struct HoverState {
+    pub quiet: bool,
+    /// minutes left of quiet, null: until ended
+    pub quiet_left: Option<u64>,
+    /// paused from the tray or Settings (a corner can unpause it)
+    pub paused: bool,
+    pub awake: bool,
+    pub waiting: usize,
+    /// Everything waiting, also while quiet (that's when you'd peek)
+    pub list: Vec<Waiting>,
+    pub prefs: Hover,
+}
+
+fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
+    let unread = app.state::<signals::Bus>().unread();
+    signals::all_lanterns(app)
+        .into_iter()
+        .map(|l| {
+            let job = l.source.starts_with(crate::jobs::PREFIX);
+            Waiting {
+                name: crate::apps::name_of(app, &l.source),
+                colour: format!("#{:02x}{:02x}{:02x}", l.colour[0], l.colour[1], l.colour[2]),
+                count: if job { None } else { unread.get(&l.source).copied().filter(|n| *n > 0) },
+                kind: l.kind,
+                at: if job { 0 } else { crate::apps::get(app, &l.source).seen },
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn hover_state(app: AppHandle) -> HoverState {
+    let prefs = app.state::<Host>().settings.lock().unwrap().hover.clone();
+    HoverState {
+        quiet: quiet(&app),
+        quiet_left: minutes_left(&app),
+        paused: app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed),
+        awake: crate::awake::by_hand(&app),
+        waiting: signals::all_lanterns(&app).len(),
+        list: waiting_list(&app),
+        prefs,
+    }
+}
+
+/// A corner was rested on: do its thing. Returns what to say ("quiet for 1 h").
+#[tauri::command]
+pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
+    crate::alog!("afterglow: hover corner: {action}");
+    match action.as_str() {
+        "quiet" => {
+            if quiet(&app) {
+                set_quiet(&app, false, 0);
+                Ok("quiet off".into())
+            } else {
+                let minutes = app.state::<Host>().settings.lock().unwrap().hover.quiet_minutes;
+                set_quiet(&app, true, minutes);
+                Ok(match minutes {
+                    0 => "quiet".into(),
+                    m if m % 60 == 0 => format!("quiet for {} h", m / 60),
+                    m => format!("quiet for {m} min"),
+                })
+            }
+        }
+        "seen" => {
+            let n = signals::dismiss_all(&app);
+            Ok(if n == 0 { "nothing waiting".into() } else { "all seen".into() })
+        }
+        "pause" => {
+            let on = !app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed);
+            host::set_paused(app.clone(), on);
+            Ok(if on { "paused" } else { "playing" }.into())
+        }
+        "next" => crate::extras::step_wallpaper(&app, true).map(|_| "next wallpaper".into()),
+        "awake" => {
+            let on = !crate::awake::by_hand(&app);
+            crate::awake::choose(&app, if on { "on" } else { "off" })?;
+            Ok(if on { "keeping awake" } else { "awake off" }.into())
+        }
+        other => Err(format!("unknown action {other}")),
+    }
+}
+
+// ---- Settings → corners ----
+
+/// corner -> what it holds, from the clock, the card and the hover corners
+pub fn layout(s: &Settings) -> BTreeMap<String, String> {
+    let mut m = s.hover.corners.clone();
+    if s.now_playing.on {
+        m.insert(s.now_playing.corner.clone(), "playing".into());
+    }
+    if s.clock.on {
+        m.insert(s.clock.corner.clone(), "clock".into());
+    }
+    m
+}
+
+/// Put `thing` ("" = nothing) in `corner`. A thing that was in another
+/// corner moves here, and what was here goes there (a swap).
+pub fn place(m: &mut BTreeMap<String, String>, corner: &str, thing: &str) {
+    let here = m.get(corner).cloned();
+    if !thing.is_empty() {
+        let was = m.iter().find(|(c, t)| *t == thing && c.as_str() != corner).map(|(c, _)| c.clone());
+        if let Some(was) = was {
+            match &here {
+                Some(h) => m.insert(was, h.clone()),
+                None => m.remove(&was),
+            };
+        }
+        m.insert(corner.to_string(), thing.to_string());
+    } else {
+        m.remove(corner);
+    }
+}
+
+/// Write a layout back where each part lives. The clock or card that's in no
+/// corner is off, and keeps a corner of its own (set_clock and
+/// set_now_playing refuse the other one's corner).
+fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
+    let at = |thing: &str| m.iter().find(|(_, t)| t.as_str() == thing).map(|(c, _)| c.clone());
+    let (clock, card) = (at("clock"), at("playing"));
+    s.clock.on = clock.is_some();
+    s.now_playing.on = card.is_some();
+    if let Some(c) = clock {
+        s.clock.corner = c;
+    }
+    if let Some(c) = card {
+        s.now_playing.corner = c;
+    }
+    if s.clock.corner == s.now_playing.corner {
+        // one of them is off: it moves to a corner the other doesn't have
+        let other = CORNERS.iter().find(|c| **c != s.clock.corner).unwrap().to_string();
+        if s.clock.on {
+            s.now_playing.corner = other;
+        } else {
+            s.clock.corner = other;
+        }
+    }
+    s.hover.corners = m.iter().filter(|(_, t)| CORNER_ACTIONS.contains(&t.as_str())).map(|(c, t)| (c.clone(), t.clone())).collect();
+}
+
+/// Settings → corners: what one corner holds. Returns the new layout.
+#[tauri::command]
+pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTreeMap<String, String>, String> {
+    if !CORNERS.contains(&corner.as_str()) || !(thing.is_empty() || THINGS.contains(&thing.as_str())) {
+        return Err("unknown corner or thing".into());
+    }
+    let host = app.state::<Host>();
+    let (snapshot, m) = {
+        let mut s = host.settings.lock().unwrap();
+        let mut m = layout(&s);
+        place(&mut m, &corner, &thing);
+        apply(&mut s, &m);
+        (s.clone(), layout(&s))
+    };
+    settings::save(&app, &snapshot);
+    host::emit_to_walls(&app, "clock", snapshot.clock.clone());
+    host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
+    host::emit_to_walls(&app, "hover", snapshot.hover.clone());
+    crate::nowplaying::nudge(&app);
+    crate::alog!("afterglow: corners: {m:?}");
+    Ok(m)
+}
+
+/// Settings → corners: quiet's length and the waiting list's choices (the
+/// corners themselves go through set_corner)
+#[tauri::command]
+pub fn set_hover(app: AppHandle, hover: Hover) {
+    let host = app.state::<Host>();
+    let (snapshot, prefs) = {
+        let mut s = host.settings.lock().unwrap();
+        let corners = s.hover.corners.clone();
+        s.hover = Hover { corners, ..hover }.tidy();
+        (s.clone(), s.hover.clone())
+    };
+    settings::save(&app, &snapshot);
+    host::emit_to_walls(&app, "hover", prefs);
+}
+
+/// Settings' quiet switch (minutes: 0 = until ended)
+#[tauri::command]
+pub fn set_quiet_now(app: AppHandle, on: bool, minutes: u32) {
+    set_quiet(&app, on, if QUIET_MINUTES.contains(&minutes) { minutes } else { 60 });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_corners_and_actions_are_dropped() {
+        let mut corners = BTreeMap::new();
+        corners.insert("top-left".to_string(), "quiet".to_string());
+        corners.insert("middle".to_string(), "quiet".to_string());
+        corners.insert("top-right".to_string(), "explode".to_string());
+        corners.insert("bottom-left".to_string(), "".to_string());
+        let h = Hover { corners, quiet_minutes: 7, list_lines: 3, list_jobs: true }.tidy();
+        assert_eq!(h.list_lines, 8);
+        assert_eq!(h.corners.len(), 1);
+        assert_eq!(h.corners["top-left"], "quiet");
+        assert_eq!(h.quiet_minutes, 60);
+    }
+
+    fn corners(s: &Settings) -> Vec<(String, String)> {
+        layout(s).into_iter().collect()
+    }
+
+    #[test]
+    fn a_thing_moved_to_a_taken_corner_swaps_with_it() {
+        let mut s = Settings::default(); // the clock top right, the card off
+        s.now_playing.on = true;
+        s.now_playing.corner = "bottom-right".into();
+        s.hover.corners.insert("top-left".into(), "quiet".into());
+        let mut m = layout(&s);
+        place(&mut m, "top-left", "clock");
+        apply(&mut s, &m);
+        assert_eq!(corners(&s), [("bottom-right".into(), "playing".into()), ("top-left".into(), "clock".into()), ("top-right".into(), "quiet".into())]);
+        assert!(s.clock.on && s.clock.corner == "top-left");
+    }
+
+    #[test]
+    fn taking_the_clock_out_turns_it_off_and_keeps_corners_apart() {
+        let mut s = Settings::default();
+        s.now_playing.on = true;
+        s.now_playing.corner = "bottom-right".into();
+        let mut m = layout(&s);
+        place(&mut m, "top-right", "");
+        apply(&mut s, &m);
+        assert!(!s.clock.on);
+        // then the card moves to where the clock was: the clock (off) must move away
+        let mut m = layout(&s);
+        place(&mut m, "top-right", "playing");
+        apply(&mut s, &m);
+        assert!(s.now_playing.on && s.now_playing.corner == "top-right");
+        assert_ne!(s.clock.corner, s.now_playing.corner);
+        assert_eq!(corners(&s), [("top-right".into(), "playing".into())]);
+    }
+
+    #[test]
+    fn nothing_in_older_settings() {
+        let s: settings::Settings = serde_json::from_str(r#"{"wallpaper": "paws"}"#).unwrap();
+        assert!(s.hover.corners.is_empty());
+        assert_eq!(s.hover.quiet_minutes, 60);
+    }
+}

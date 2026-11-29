@@ -307,6 +307,7 @@ fn sync_here(app: &AppHandle) {
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let text = match crate::edge::waiting_line(app) {
+            _ if crate::hover::quiet(app) => format!("{}\nquiet: wallpaper only", tooltip(&s)),
             Some(line) => format!("{}\n{line}", tooltip(&s)),
             None => tooltip(&s),
         };

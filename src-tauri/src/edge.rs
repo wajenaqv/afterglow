@@ -6,8 +6,12 @@
 // The windows only exist while they're needed (a webview costs memory): made
 // when something waits on a covered monitor, gone LINGER after nothing does.
 // Never shown over a fullscreen app, while paused from the tray, during Do
-// Not Disturb (when the user wants that quiet) or while OLED care rests the
-// screen.
+// Not Disturb (when the user wants that quiet), while AfterGlow is quiet
+// (hover.rs) or while OLED care rests the screen.
+//
+// What it shows (`show`): everything waiting, or only jobs (jobs.rs: done,
+// failed, needs you, running), for people who want the edge for their long
+// work and the wallpaper for messages.
 //
 // Also the tray icon: it takes the waiting apps' colours in turn.
 //
@@ -28,6 +32,8 @@ use crate::{platform, settings, tray};
 pub const LOOKS: &[&str] = &["thread", "glyphs", "embers", "tide"];
 pub const SIDES: &[&str] = &["bottom", "top", "left", "right"];
 pub const STRENGTHS: &[&str] = &["faint", "soft", "clear"];
+/// What the edge shows: "all" waiting, or "jobs" only
+pub const SHOWS: &[&str] = &["all", "jobs"];
 
 /// How deep the windows reach into the screen, in CSS px (tide needs the most)
 const DEPTH: f64 = 130.0;
@@ -45,13 +51,15 @@ pub struct Edge {
     pub look: String,
     pub side: String,
     pub strength: String,
+    /// "all" or "jobs" (SHOWS)
+    pub show: String,
     /// The tray icon takes the colour of what's waiting
     pub tray: bool,
 }
 
 impl Default for Edge {
     fn default() -> Self {
-        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), tray: false }
+        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), show: "all".into(), tray: false }
     }
 }
 
@@ -68,7 +76,15 @@ impl Edge {
         if !STRENGTHS.contains(&self.strength.as_str()) {
             self.strength = d.strength;
         }
+        if !SHOWS.contains(&self.show.as_str()) {
+            self.show = d.show;
+        }
         self
+    }
+
+    /// Does the edge show this lantern?
+    fn shows(&self, source: &str) -> bool {
+        self.show != "jobs" || source.starts_with(crate::jobs::PREFIX)
     }
 }
 
@@ -152,6 +168,9 @@ pub fn nudge(app: &AppHandle) {
 
 /// Something new from an app: its light swells, also when it's already lit
 pub fn pop(app: &AppHandle, source: &str) {
+    if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) {
+        return;
+    }
     for s in app.state::<Edges>().strips.lock().unwrap().clone() {
         let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-pop", source.to_string());
     }
@@ -169,12 +188,15 @@ fn tick(app: &AppHandle) {
         let s = host.settings.lock().unwrap();
         (s.edge.clone(), s.quiet_dnd)
     };
-    let waiting = signals::lanterns(app);
+    // none while AfterGlow is quiet; the tray takes every app's colour,
+    // whatever the edge shows
+    let mut waiting = signals::lanterns(app);
     tray_icon(app, &cfg, &waiting);
+    waiting.retain(|l| cfg.shows(&l.source));
 
     let trying = edges.trying.lock().unwrap().is_some_and(|until| Instant::now() < until);
     let mut items = if trying { samples() } else { waiting };
-    if !trying {
+    if !trying && !crate::hover::quiet(app) {
         items.extend(crate::jobs::running_light(app));
     }
     let allowed = (cfg.on || trying)
@@ -290,16 +312,15 @@ fn build(app: &AppHandle, s: &Strip) -> Result<(), String> {
 }
 
 /// From the host's cursor loop: the edge windows take no mouse events, so
-/// they're told where the cursor is ({x, y} in CSS px, null: not here)
-pub fn cursor(app: &AppHandle, x: f64, y: f64) {
+/// they're told where the cursor is ({x, y} in CSS px, null: not here).
+/// `at` is host::cursor_now's (points on macOS).
+pub fn cursor(app: &AppHandle, at: (f64, f64)) {
     for s in app.state::<Edges>().strips.lock().unwrap().clone() {
         if !s.shown {
             continue;
         }
-        let (lx, ly) = (x - s.rect.x as f64, y - s.rect.y as f64);
-        let here = lx >= 0.0 && ly >= 0.0 && lx < s.rect.w as f64 && ly < s.rect.h as f64;
-        let at = here.then(|| [lx / s.scale, ly / s.scale]);
-        let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-cursor", at);
+        let local = host::cursor_in(at, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale).map(|(x, y)| [x, y]);
+        let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-cursor", local);
     }
 }
 
@@ -382,12 +403,22 @@ mod tests {
     fn unknown_choices_go_back_to_the_default() {
         let e = Edge { look: "lasers".into(), side: "".into(), strength: "clear".into(), ..Edge::default() }.tidy();
         assert_eq!((e.look.as_str(), e.side.as_str(), e.strength.as_str()), ("thread", "bottom", "clear"));
+        let e = Edge { show: "everything".into(), ..Edge::default() }.tidy();
+        assert_eq!(e.show, "all");
+    }
+
+    #[test]
+    fn jobs_only_shows_jobs() {
+        let e = Edge { show: "jobs".into(), ..Edge::default() };
+        assert!(e.shows("job:4") && !e.shows("whatsapp"));
+        assert!(Edge::default().shows("whatsapp"));
     }
 
     #[test]
     fn off_in_older_settings() {
         let s: settings::Settings = serde_json::from_str(r#"{"wallpaper": "paws"}"#).unwrap();
         assert!(!s.edge.on && !s.edge.tray);
+        assert_eq!(s.edge.show, "all");
     }
 
     #[test]

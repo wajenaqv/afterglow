@@ -1,13 +1,11 @@
-// Settings → clock (extras.rs set_clock, src/wallpapers/hoverclock.js): the
-// styles on the left; on the right, staying in view, the showing wallpaper with
-// the clock on it, and the choices. Everything is saved as you click it.
-// The preview wallpaper only exists while this page is open, and only runs
-// while the window is in front.
+// Settings → corners, the clock's options (extras.rs set_clock,
+// src/wallpapers/hoverclock.js): when it shows, the styles, colour, fill,
+// size and hours. Saved as you click. Where it is (and whether it's on at
+// all) is the corners page's: cornerspage.js puts it in a corner, and its
+// preview draws it there.
 
-import { hoverClock } from "./wallpapers/hoverclock.js";
 import { clockGrid, STYLES, validStyle, weightOf } from "./wallpapers/clockstyles.js";
 import { brandColours, clockColours, paintGrid, wallColours } from "./wallpapers/clockcolours.js";
-import { queryFor } from "./wallpapers/catalog.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -20,31 +18,25 @@ const GROUPS = {
   objects: ["flip-dot", "split-flap", "circuit", "constellation", "dial", "binary", "bars"],
 };
 const SWATCHES = ["#ffffff", "#33ff99", "#58a6ff", "#8f7bff", "#ff5fa2", "#ff5a4f", "#ffb454"];
-// The preview is this many CSS px of screen, scaled to fit its box
-const SCREEN = { x: 0, y: 0, w: 1120, h: 630 };
-const DEFAULTS = { on: true, always: false, style: "slant", corner: "top-right", colour: "wallpaper", fill: "gradient", size: "medium", hours: "auto" };
+export const CLOCK_DEFAULTS = { on: true, always: false, style: "slant", corner: "top-right", colour: "wallpaper", fill: "gradient", size: "medium", hours: "auto" };
 const fade = ([a, b]) => `linear-gradient(rgb(${a.join(",")}), rgb(${b.join(",")}))`;
+const SAMPLE = new Date(2026, 0, 1, 16, 43, 25).getTime();
 
-/** settings(): main.js's { wallpaper, options }; taken(): the now-playing card's
- * corner, which the clock can't have. Returns { show(saved clock), corner() } */
-export function startClock({ invoke, settings, taken = () => null }) {
-  const page = $("#page-clock");
+/** settings(): main.js's { wallpaper, options }; changed(clock): after each
+ * change (the corners preview redraws). Returns { show(saved clock), get(),
+ * set(clock), setHue(hue) } */
+export function startClock({ invoke, settings, changed = () => {} }) {
+  const page = $('.cn-panel[data-for="clock"]');
   const note = $("#clock-note");
-  const frame = $("#clock-screen iframe");
-  const face = $("#clock-screen .face");
-  let cfg = { ...DEFAULTS };
+  let cfg = { ...CLOCK_DEFAULTS };
   let group = "all";
-  let clock = null;
   let hue = null; // the big jellyfish's, once the preview says it
 
-  const show = () => (!cfg.on ? "never" : cfg.always ? "always" : "hover");
-  // what's showing; the clock wallpaper hides the corner clock, so then the
-  // preview is a plain black screen
+  // what's showing; the clock wallpaper has no colours to match: the usual ones
   const wall = () => {
     const { wallpaper, options } = settings();
-    return { wall: wallpaper, tint: options?.[wallpaper]?.tint ?? "", options: options?.[wallpaper] ?? {} };
+    return { wall: wallpaper, tint: options?.[wallpaper]?.tint ?? "" };
   };
-  // the clock wallpaper has no colours to match: the usual ones
   const matched = () => {
     const w = wall();
     return w.wall === "clock" ? { wall: "jellyfish", tint: "" } : w;
@@ -59,7 +51,7 @@ export function startClock({ invoke, settings, taken = () => null }) {
     b.innerHTML = `<span class="art"><pre></pre></span><span class="name"></span>`;
     $(".name", b).textContent = id;
     // every style fits the same tile
-    const cells = clockGrid(id, "4:43", new Date(2026, 0, 1, 16, 43, 25).getTime());
+    const cells = clockGrid(id, "4:43", SAMPLE);
     $("pre", b).style.fontSize = `${Math.min(88 / (cells[0].length * 0.6), 54 / (cells.length * 1.05), 30)}px`;
     $("pre", b).style.fontWeight = weightOf(id);
     $("#clock-styles").append(b);
@@ -74,18 +66,13 @@ export function startClock({ invoke, settings, taken = () => null }) {
     const w = matched();
     const colours = clockColours(cfg.colour, w.wall, w.tint, hue);
     const picked = cfg.colour.startsWith("#");
-    for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String((b.dataset.set === "show" ? show() : cfg[b.dataset.set]) === b.dataset.v));
-    // the now-playing card's corner is taken
-    for (const b of $$('[data-set="corner"]', page)) {
-      const theirs = b.dataset.v === taken();
-      b.disabled = theirs;
-      b.title = theirs ? "now playing is here" : b.dataset.v.replace("-", " ");
-    }
+    const show = cfg.always ? "always" : "hover";
+    for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String((b.dataset.set === "show" ? show : cfg[b.dataset.set]) === b.dataset.v));
     for (const b of $$("[data-group]", page)) b.setAttribute("aria-pressed", String(b.dataset.group === group));
     for (const b of $$(".clock-style", page)) {
       b.setAttribute("aria-pressed", String(b.dataset.style === cfg.style));
       b.hidden = !GROUPS[group].includes(b.dataset.style);
-      paintGrid($("pre", b), clockGrid(b.dataset.style, "4:43", new Date(2026, 0, 1, 16, 43, 25).getTime()), colours, cfg.fill === "solid");
+      paintGrid($("pre", b), clockGrid(b.dataset.style, "4:43", SAMPLE), colours, cfg.fill === "solid");
     }
     $("#clock-match").style.background = fade(wallColours(w.wall, w.tint, hue));
     if (picked) own.value = cfg.colour;
@@ -95,46 +82,15 @@ export function startClock({ invoke, settings, taken = () => null }) {
     $("#clock-fill").hidden = picked;
     $("#clock-picks").hidden = !picked;
     $("#clock-fill-label").textContent = picked ? "pick" : "fill";
-    const off = show() === "never";
-    $("#clock-choices").inert = off;
-    $("#clock-choices").classList.toggle("off", off);
-    $("#clock-tip").textContent = off ? "the clock is off" : "you can also click a corner here to move it";
-    $("#clock-hidden").hidden = wall().wall !== "clock" || off;
-    clock ??= hoverClock([SCREEN], {}, w, face);
-    clock.configure({ ...cfg, on: true, always: true });
-    clock.setWall(w);
-    clock.setHue(0, hue);
+    $("#clock-hidden").hidden = wall().wall !== "clock";
   }
-
-  // ---- the preview wallpaper ----
-  function load() {
-    const w = wall();
-    const q = queryFor(w.options);
-    const want = page.hidden || w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
-    if (frame.getAttribute("src") === want) return;
-    hue = null;
-    frame.src = want;
-  }
-  const tell = () => frame.contentWindow?.postMessage({ type: "paused", value: document.hidden || !document.hasFocus() }, location.origin);
-  frame.addEventListener("load", () => {
-    tell();
-    const said = frame.contentDocument?.documentElement.dataset.hue;
-    hue = said === undefined ? null : Number(said);
-    if (!page.hidden) paint();
-  });
-  for (const type of ["focus", "blur"]) addEventListener(type, tell);
-  document.addEventListener("visibilitychange", tell);
-  new ResizeObserver(([e]) => $("#clock-screen").style.setProperty("--k", String(e.contentRect.width / SCREEN.w))).observe($("#clock-screen"));
-  document.addEventListener("page-shown", () => {
-    load();
-    if (!page.hidden) paint();
-  });
 
   // ---- choosing ----
   let saved = { ...cfg };
   function change(next) {
     cfg = { ...cfg, ...next };
     paint();
+    changed(cfg);
     const sent = cfg;
     invoke("set_clock", { clock: sent })
       .then(() => {
@@ -144,6 +100,7 @@ export function startClock({ invoke, settings, taken = () => null }) {
       .catch((e) => {
         cfg = { ...saved };
         paint();
+        changed(cfg);
         note.textContent = `not saved: ${e}`;
       });
   }
@@ -154,7 +111,7 @@ export function startClock({ invoke, settings, taken = () => null }) {
       group = b.dataset.group;
       paint();
     } else if (b.dataset.style) change({ style: b.dataset.style });
-    else if (b.dataset.set === "show") change({ on: b.dataset.v !== "never", always: b.dataset.v === "always" });
+    else if (b.dataset.set === "show") change({ always: b.dataset.v === "always" });
     else if (b.dataset.set) change({ [b.dataset.set]: b.dataset.v });
   });
   $("#clock-pick").addEventListener("click", () => change({ colour: own.value }));
@@ -162,16 +119,27 @@ export function startClock({ invoke, settings, taken = () => null }) {
   own.addEventListener("input", () => {
     cfg = { ...cfg, colour: own.value };
     paint();
+    changed(cfg);
   });
   own.addEventListener("change", () => change({ colour: own.value }));
 
   return {
-    corner: () => cfg.corner,
-    show(c = {}) {
-      cfg = { ...DEFAULTS, ...c, style: validStyle(c.style) }; // an unknown style falls back to slant
+    get: () => cfg,
+    // the corners page moved it or switched it on or off (already saved)
+    set(c) {
+      cfg = { ...cfg, ...c };
       saved = { ...cfg };
-      load();
-      if (!page.hidden) paint();
     },
+    show(c = {}) {
+      cfg = { ...CLOCK_DEFAULTS, ...c, style: validStyle(c.style) }; // an unknown style falls back to slant
+      saved = { ...cfg };
+      paint();
+    },
+    setHue(h) {
+      if (hue === h) return;
+      hue = h;
+      paint();
+    },
+    paint,
   };
 }

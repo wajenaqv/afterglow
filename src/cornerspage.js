@@ -1,0 +1,319 @@
+// Settings → corners (hover.rs set_corner, set_hover, set_quiet_now): each
+// corner of the desktop holds one thing: the clock, the now-playing card, the
+// waiting list, or an action that runs after a rest. The page is built round
+// one big picture, the showing wallpaper with the four corners on it; click
+// a corner (or use the arrow keys) and what it holds is listed under it, with
+// that thing's options beside the list (the clock's are clockpage.js's, now
+// playing's nowplayingpage.js's).
+//
+// The picture draws the real things (hoverclock.js, nowplaying.js,
+// hovercorners.js) on a 1120 x 630 screen scaled to fit. "arrange" shows
+// everything at once and a click picks a corner; "try it" behaves like the
+// desktop: rest the cursor in a corner. Trying an action only says what it
+// would do. The wallpaper only runs while this page is open and in front.
+
+import { hoverClock } from "./wallpapers/hoverclock.js";
+import { nowPlaying } from "./wallpapers/nowplaying.js";
+import { hoverCorners, labelFor, listHTML } from "./wallpapers/hovercorners.js";
+import { queryFor } from "./wallpapers/catalog.js";
+import { attempt } from "./powerpage.js";
+import { CLOCK_DEFAULTS } from "./clockpage.js";
+import { NP_DEFAULTS } from "./nowplayingpage.js";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const SCREEN = { x: 0, y: 0, w: 1120, h: 630 };
+const NAMES = { "top-left": "top left", "top-right": "top right", "bottom-left": "bottom left", "bottom-right": "bottom right" };
+// hover.rs THINGS, in the order they're listed
+export const THINGS = {
+  clock: { name: "clock", kind: "shows" },
+  playing: { name: "now playing", kind: "shows" },
+  list: { name: "waiting list", kind: "shows" },
+  quiet: { name: "quiet", kind: "does" },
+  seen: { name: "all seen", kind: "does", about: "Everything waiting counts as seen: the lanterns go out." },
+  pause: { name: "pause", kind: "does", about: "Pauses the wallpaper, or plays it again." },
+  next: { name: "next wallpaper", kind: "does", about: "Switches to the next wallpaper in the rotation's list." },
+  awake: { name: "keep awake", kind: "does", about: "Keeps the computer awake until you rest here again." },
+};
+const HOVER_DEFAULTS = { corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true };
+// a song for the picture when nothing plays
+const SAMPLE = { player: "sample", player_name: "Sample", title: "Low Tide", artist: "Harbour Lights", album: "", playing: true, position_ms: 72000, length_ms: 214000, at: Date.now(), cover: "", song: "sample" };
+const SAMPLE_LIST = [
+  { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 },
+  { name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 },
+];
+
+/** The corners from the saved parts (hover.rs layout) */
+export function layoutOf(s = {}) {
+  const m = { ...(s.hover?.corners ?? {}) };
+  const np = { ...NP_DEFAULTS, ...(s.now_playing ?? {}) };
+  const clock = { ...CLOCK_DEFAULTS, ...(s.clock ?? {}) };
+  if (np.on) m[np.corner] = "playing";
+  if (clock.on) m[clock.corner] = "clock";
+  return m;
+}
+
+/** settings(): main.js's { wallpaper, options }; clockPage, playingPage: their
+ * pages. Returns { show(saved settings) } */
+export function startCorners({ invoke, settings, clockPage, playingPage }) {
+  const page = $("#page-corners");
+  const screen = $("#corners-screen");
+  const frame = $("iframe", screen);
+  const face = $(".face", screen);
+  const note = $("#cn-note");
+  let layout = {};
+  let hover = { ...HOVER_DEFAULTS };
+  let sel = "top-right";
+  let mode = "edit";
+  let st = { quiet: false, quiet_left: null, paused: false, awake: false, waiting: 0, list: [] };
+  let track = null;
+  let shownSong = "";
+  const told = {}; // what each part of the picture was last told (drawPicture)
+
+  // ---- the picture ----
+  const wall = () => {
+    const { wallpaper, options } = settings();
+    return { wall: wallpaper, tint: options?.[wallpaper]?.tint ?? "", options: options?.[wallpaper] ?? {} };
+  };
+  const clock = hoverClock([SCREEN], { on: false }, wall(), face);
+  const music = nowPlaying([SCREEN], { on: false }, { toggle: () => {}, root: face });
+  const where = (thing) => Object.keys(layout).find((c) => layout[c] === thing);
+  const tryCorners = hoverCorners([SCREEN], { corners: {} }, {
+    state: async () => ({ ...st, ...(await invoke("hover_state").catch(() => ({}))) }),
+    // trying only says what it would do
+    act: async (action) => `${labelFor(action, st)} (just trying)`,
+    taken: () => [where("clock"), where("playing")].filter(Boolean),
+    root: face,
+  });
+  // arrange: the list and the actions' labels drawn still, one per corner
+  const still = document.createElement("div");
+  still.className = "cn-still";
+  face.append(still);
+
+  function drawPicture() {
+    const c = { ...CLOCK_DEFAULTS, ...clockPage.get() };
+    const np = { ...NP_DEFAULTS, ...playingPage.get() };
+    const clockAt = where("clock");
+    const cardAt = where("playing");
+    const arranging = mode === "edit";
+    // each part is told again only when its settings changed: configuring
+    // resets it, which would cut short a rest in "try it"
+    const once = (part, value, tell) => {
+      const key = JSON.stringify(value);
+      if (told[part] === key) return;
+      told[part] = key;
+      tell(value);
+    };
+    once("wall", wall(), (w) => clock.setWall(w));
+    once("clock", { ...c, on: !!clockAt, corner: clockAt ?? c.corner, always: arranging || c.always }, (v) => clock.configure(v));
+    // the card only hears about a new song (it decodes the cover again)
+    const song = track?.title ? track : SAMPLE;
+    const key = `${song.song}|${song.playing}|${song.cover.length}`;
+    if (key !== shownSong) {
+      shownSong = key;
+      music.setTrack({ ...song, at: song === SAMPLE ? Date.now() : song.at });
+    }
+    once("music", { ...np, on: !!cardAt, corner: cardAt ?? np.corner, show: arranging ? "always" : np.show }, (v) => music.configure(v));
+    const actions = Object.fromEntries(Object.entries(layout).filter(([, t]) => t !== "clock" && t !== "playing"));
+    once("corners", { ...hover, corners: arranging ? {} : actions }, (v) => tryCorners.configure(v));
+    still.hidden = !arranging;
+    still.innerHTML = Object.entries(actions)
+      .map(([corner, thing]) => {
+        const right = corner.endsWith("right");
+        const bottom = corner.startsWith("bottom");
+        const pos = `${right ? "right" : "left"}:36px;${bottom ? "bottom:72px" : "top:30px"}`;
+        const text = thing === "list" ? listHTML(st.list?.length ? st.list : SAMPLE_LIST, { lines: hover.list_lines, jobs: hover.list_jobs }) : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
+        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" ? text : esc(text)}</pre>`;
+      })
+      .join("");
+  }
+
+  function load() {
+    const w = wall();
+    const q = queryFor(w.options);
+    const want = page.hidden || w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
+    if (frame.getAttribute("src") === want) return;
+    frame.src = want;
+  }
+  const tell = () => frame.contentWindow?.postMessage({ type: "paused", value: document.hidden || !document.hasFocus() }, location.origin);
+  frame.addEventListener("load", () => {
+    tell();
+    const said = frame.contentDocument?.documentElement.dataset.hue;
+    const hue = said === undefined ? null : Number(said);
+    clock.setHue(0, hue);
+    clockPage.setHue(hue);
+  });
+  for (const type of ["focus", "blur"]) addEventListener(type, tell);
+  document.addEventListener("visibilitychange", tell);
+  new ResizeObserver(([e]) => screen.style.setProperty("--k", String(e.contentRect.width / SCREEN.w))).observe(screen);
+
+  // "try it": the cursor over the picture, in the screen's own px
+  const scaled = (e) => {
+    const r = screen.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * SCREEN.w, y: ((e.clientY - r.top) / r.height) * SCREEN.h };
+  };
+  screen.addEventListener("pointermove", (e) => {
+    if (mode !== "try") return;
+    const p = scaled(e);
+    clock.cursor(p);
+    music.cursor(p);
+    tryCorners.cursor(p);
+  });
+  screen.addEventListener("pointerleave", () => {
+    clock.cursor(null);
+    music.cursor(null);
+    tryCorners.cursor(null);
+  });
+
+  // ---- the inspector ----
+  function paint() {
+    const here = layout[sel] ?? "";
+    for (const b of $$(".cn-slot", screen)) {
+      const thing = layout[b.dataset.corner];
+      $(".chip", b).textContent = thing ? THINGS[thing].name : "empty";
+      b.classList.toggle("sel", b.dataset.corner === sel);
+      b.setAttribute("aria-pressed", String(b.dataset.corner === sel));
+      b.setAttribute("aria-label", `${NAMES[b.dataset.corner]}: ${thing ? THINGS[thing].name : "empty"}`);
+    }
+    $("#cn-name").innerHTML = `${NAMES[sel]} <em>· ${here ? THINGS[here].name : "empty"}</em>`;
+    let html = "";
+    for (const [kind, title] of [["shows", "shows something"], ["does", "does something, after a rest"]]) {
+      html += `<p class="cn-group">${title}</p>`;
+      for (const [k, th] of Object.entries(THINGS).filter(([, th]) => th.kind === kind)) {
+        const other = Object.keys(layout).find((c) => layout[c] === k && c !== sel);
+        html += choice(k, th.name, other ? `in ${NAMES[other]}` : "", here === k);
+      }
+    }
+    html += `<p class="cn-group">&nbsp;</p>` + choice("", "nothing", "", !here);
+    $("#cn-choices").innerHTML = html;
+    // the options of what's here
+    const panel = here === "" ? "" : THINGS[here]?.about ? "action" : here;
+    for (const p of $$(".cn-panel", page)) p.hidden = p.dataset.for !== panel;
+    if (panel === "action") {
+      $("#cn-action-name").textContent = THINGS[here].name;
+      $("#cn-action-about").textContent = THINGS[here].about;
+    }
+    for (const b of $$("[data-hover]", page)) b.setAttribute("aria-pressed", String(String(hover[b.dataset.hover]) === b.dataset.v));
+    $("#quiet-now").textContent = st.quiet ? "end quiet" : "be quiet now";
+    $("#quiet-state").textContent = !st.quiet ? "" : st.quiet_left == null ? "quiet until you end it" : `${st.quiet_left} min left`;
+    $("#cmd").textContent = `corners ${sel}`;
+    drawPicture();
+    if (here === "playing") playingPage.refresh();
+  }
+  const choice = (k, name, other, on) =>
+    `<button type="button" class="cn-choice" data-thing="${k}" aria-pressed="${on}"><span class="dot"></span><span>${esc(name)}</span><small>${esc(other)}</small></button>`;
+
+  function select(corner, byHand = true) {
+    if (byHand) endIntro();
+    sel = corner;
+    paint();
+  }
+
+  // the first time: the corners light up in turn and a note says what to do
+  function endIntro() {
+    screen.classList.remove("intro");
+    localStorage.setItem("afterglow:corners-intro", "seen");
+  }
+  if (!localStorage.getItem("afterglow:corners-intro")) {
+    screen.classList.add("intro");
+    setTimeout(endIntro, 9000);
+  }
+
+  // put something in this corner: Rust swaps it with where it was
+  async function put(thing) {
+    const before = layout;
+    layout = { ...layout };
+    // what the swap will be, so the page answers at once
+    const was = Object.keys(layout).find((c) => layout[c] === thing && c !== sel);
+    if (thing && was) {
+      if (layout[sel]) layout[was] = layout[sel];
+      else delete layout[was];
+    }
+    if (thing) layout[sel] = thing;
+    else delete layout[sel];
+    paint();
+    try {
+      layout = await invoke("set_corner", { corner: sel, thing });
+      const saved = await invoke("get_settings");
+      clockPage.set({ on: saved.clock?.on, corner: saved.clock?.corner });
+      playingPage.set({ on: saved.now_playing?.on, corner: saved.now_playing?.corner });
+      note.textContent = "";
+    } catch (e) {
+      layout = before;
+      note.textContent = `not saved: ${e}`;
+    }
+    paint();
+  }
+
+  page.addEventListener("click", (e) => {
+    const slot = e.target.closest(".cn-slot");
+    if (slot && mode === "edit") return select(slot.dataset.corner);
+    const c = e.target.closest("[data-thing]");
+    if (c) return put(c.dataset.thing);
+    const h = e.target.closest("[data-hover]");
+    if (h) {
+      const before = hover;
+      const v = h.dataset.v === "true" ? true : h.dataset.v === "false" ? false : Number(h.dataset.v);
+      hover = { ...hover, [h.dataset.hover]: v };
+      paint();
+      return attempt(invoke("set_hover", { hover }), () => ((hover = before), paint()), note);
+    }
+    const m = e.target.closest("[data-mode]");
+    if (m) {
+      mode = m.dataset.mode;
+      for (const b of $$("[data-mode]", page)) b.setAttribute("aria-pressed", String(b === m));
+      screen.classList.toggle("edit", mode === "edit");
+      screen.classList.toggle("try", mode === "try");
+      $("#cn-foot").textContent = mode === "edit" ? "click a corner to change it · arrow keys move between them" : "like on your desktop: rest the cursor in a corner (actions only say what they'd do)";
+      if (mode === "try") endIntro();
+      drawPicture();
+    }
+  });
+  $("#quiet-now").addEventListener("click", () => attempt(invoke("set_quiet_now", { on: !st.quiet, minutes: hover.quiet_minutes }).then(refresh), () => {}, note));
+  // arrow keys move between corners while arranging
+  addEventListener("keydown", (e) => {
+    const k = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" }[e.key];
+    if (!k || page.hidden || mode !== "edit" || e.target.closest("input, select, textarea")) return;
+    let [v, h] = sel.split("-");
+    if (k === "left" || k === "right") h = k;
+    else v = k;
+    e.preventDefault();
+    select(`${v}-${h}`);
+    $(`.cn-slot[data-corner="${sel}"]`, screen).focus();
+  });
+
+  // quiet's state, the waiting list
+  async function refresh() {
+    if (page.hidden || document.hidden) return;
+    const next = await invoke("hover_state").catch(() => null);
+    if (next) st = next;
+    paint();
+  }
+  setInterval(refresh, 5000);
+  document.addEventListener("page-shown", () => {
+    load();
+    if (!page.hidden) refresh();
+  });
+
+  return {
+    // after a change on the clock's or now playing's options: redraw the picture
+    redraw: drawPicture,
+    setTrack(t) {
+      track = t;
+      if (!page.hidden) drawPicture();
+    },
+    show(saved = {}) {
+      layout = layoutOf(saved);
+      hover = { ...HOVER_DEFAULTS, ...(saved.hover ?? {}) };
+      load();
+      if (!page.hidden) paint();
+    },
+    // an old link (#clock, #playing, #hover) opens with that corner picked
+    pick(thing) {
+      const c = Object.keys(layout).find((k) => layout[k] === thing);
+      if (c) sel = c;
+    },
+  };
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

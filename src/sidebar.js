@@ -3,20 +3,21 @@
 // the bottom. Read again every 3 s, and a moment after anything is changed.
 
 import { WALLPAPERS } from "./wallpapers/catalog.js";
+import { layoutOf, THINGS } from "./cornerspage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const sum = (o) => Object.values(o ?? {}).reduce((a, n) => a + (Number(n) || 0), 0);
 
 /** page -> [text, is it on] from what Rust says. Parts that couldn't be read are missing. */
-export function states({ settings: s, apps, unread, awake, jobs, playing }) {
+export function states({ settings: s, apps, unread, awake, jobs, playing, hover }) {
   const out = {};
   if (s) {
     out.wallpaper = [(WALLPAPERS.find((w) => w.id === (s.wallpaper ?? "jellyfish"))?.name ?? s.wallpaper).toLowerCase(), true];
-    const c = { on: true, always: false, ...(s.clock ?? {}) };
-    out.clock = !c.on ? ["off", false] : s.wallpaper === "clock" ? ["hidden", false] : [c.always ? "always" : "on hover", true];
-    out.edge = s.edge?.on ? [s.edge.look, true] : ["off", false];
-    if (!s.now_playing?.on) out.playing = ["off", false];
-    else if (playing) out.playing = !playing.track ? ["nothing playing", false] : [playing.track.playing ? "playing" : "paused", true];
+    out.edge = s.edge?.on ? [s.edge.show === "jobs" ? "jobs only" : s.edge.look, true] : ["off", false];
+    // what the corners hold, round the screen: "waiting · clock · now"
+    const m = layoutOf(s);
+    const held = ["top-left", "top-right", "bottom-right", "bottom-left"].filter((c) => m[c]).map((c) => THINGS[m[c]].name.split(" ")[0]);
+    out.corners = hover?.quiet ? ["quiet", true] : held.length ? [held.join(" · "), true] : ["empty", false];
   }
   if (apps) {
     const on = apps.apps.filter((a) => a.allowed).length;
@@ -51,8 +52,8 @@ export function startSidebar({ invoke }) {
     if (running) return void (again = true);
     running = true;
     const get = (cmd) => invoke(cmd).catch(() => null);
-    const [settings, apps, unread, awake, jobs, playing] = await Promise.all(["get_settings", "apps_state", "unread_by_app", "awake_state", "jobs_state", "now_playing_state"].map(get));
-    for (const [page, [text, on]] of Object.entries(states({ settings, apps, unread, awake, jobs, playing }))) {
+    const [settings, apps, unread, awake, jobs, playing, hover] = await Promise.all(["get_settings", "apps_state", "unread_by_app", "awake_state", "jobs_state", "now_playing_state", "hover_state"].map(get));
+    for (const [page, [text, on]] of Object.entries(states({ settings, apps, unread, awake, jobs, playing, hover }))) {
       const el = $(`.side a[data-page="${page}"] i`);
       if (!el) continue;
       if (el.textContent !== text) el.textContent = text;
