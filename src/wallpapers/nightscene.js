@@ -85,10 +85,13 @@ function ink(col, chr, h = 0.5, css = null) {
 //                           (scene-gl.js): { glsl, bind }. Used when the
 //                           Rendering setting allows (gpu.js) and the scene has
 //                           no overlay; otherwise the CPU renderer below.
+//   wash                    optional: k > 0 fills each drawn cell behind its
+//                           character with k times its colour (direct scenes,
+//                           whose sample() returns a css colour; scene-gl.js too)
 //   fill                    true: stretch the characters so a capital fills its
 //                           row; otherwise each row leaves a dark gap, and a
 //                           solid surface looks striped
-export function startScene({ label, fps = 20, layout, frame: onFrame, sample, overlay, fontPx: sizeFor, gpu, fill: filled }) {
+export function startScene({ label, fps = 20, layout, frame: onFrame, sample, overlay, fontPx: sizeFor, gpu, fill: filled, wash = 0 }) {
   const newCanvas = () => {
     const c = document.createElement("canvas");
     c.className = "canvas-wall";
@@ -99,7 +102,7 @@ export function startScene({ label, fps = 20, layout, frame: onFrame, sample, ov
   let canvas = newCanvas();
   document.body.appendChild(canvas);
   let ctx = null;
-  let GLR = gpu && !overlay && wantGPU() ? createSceneGL(canvas, { still: STILL, spec: gpu }) : null;
+  let GLR = gpu && !overlay && wantGPU() ? createSceneGL(canvas, { still: STILL, spec: { ...gpu, wash } }) : null;
   if (GLR) {
     document.documentElement.dataset.renderer = "gpu";
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -162,6 +165,7 @@ export function startScene({ label, fps = 20, layout, frame: onFrame, sample, ov
     onFrame?.(t);
     if (GLR) return GLR.draw({ H, bg: BG });
     const groups = new Map();
+    const backs = wash > 0 ? new Map() : null; // the glow behind each character
     const put = (c, r, ik) => {
       if (!ik) return;
       let list = groups.get(ik[1]);
@@ -180,11 +184,23 @@ export function startScene({ label, fps = 20, layout, frame: onFrame, sample, ov
         cell[1] = r;
         const [col, chr, css] = sample(((c + 0.5) * cw) / H, Y, t, cell);
         put(c, r, ink(col, chr, hash(c, r, 5), css));
+        if (backs && css && chr !== " ") {
+          const k = Math.round(col[0] * 255 * wash) + "," + Math.round(col[1] * 255 * wash) + "," + Math.round(col[2] * 255 * wash);
+          let list = backs.get(k);
+          if (!list) backs.set(k, (list = []));
+          list.push(c, r);
+        }
       }
     }
     for (const [c, r, chr, col] of top) put(c, r, ink(col, chr));
     ctx.fillStyle = `rgb(${BG.join(",")})`;
     ctx.fillRect(0, 0, W, H);
+    if (backs)
+      for (const [k, list] of backs) {
+        const [r, g, b] = k.split(",").map(Number);
+        ctx.fillStyle = `rgb(${BG[0] + r},${BG[1] + g},${BG[2] + b})`;
+        for (let i = 0; i < list.length; i += 2) ctx.fillRect(list[i] * cw, list[i + 1] * ch, cw, ch);
+      }
     if (fill) {
       ctx.save();
       ctx.transform(1, 0, 0, fill.k, 0, fill.dy);
