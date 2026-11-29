@@ -175,14 +175,3 @@ export const BLACKHOLE = {
   // after a long-exposure picture: a red outer edge, blue, white-hot inside
   spectrum: { heat: [[0.55, 0.05, 0.03], [1, 0.24, 0.1], [0.22, 0.35, 0.9], [0.65, 0.78, 1], [1, 1, 1]], star: [0.8, 0.85, 1] },
 };
-
-// Canopy: linear light. sun = the disk and its glow, sky = through the gaps,
-// mist = the haze between the leaves, ray = the beams, leaf = the leaves in
-// shadow, lit = leaves with the sun behind them, haze = the far crowns
-export const CANOPY = {
-  natural: { sun: [1, 0.93, 0.8], sky: [0.025, 0.085, 0.095], mist: [0.03, 0.09, 0.1], ray: [0.55, 0.82, 0.78], leaf: [0.002, 0.006, 0.006], lit: [0.3, 0.5, 0.13], haze: [0.02, 0.055, 0.06], rim: [0.9, 0.95, 0.7] },
-  warm: { sun: [1, 0.8, 0.52], sky: [0.07, 0.04, 0.015], mist: [0.08, 0.05, 0.025], ray: [0.95, 0.66, 0.34], leaf: [0.005, 0.003, 0.002], lit: [0.5, 0.32, 0.06], haze: [0.05, 0.03, 0.012], rim: [1, 0.8, 0.45] },
-  cool: { sun: [0.86, 0.92, 1], sky: [0.02, 0.035, 0.08], mist: [0.025, 0.045, 0.1], ray: [0.52, 0.66, 0.96], leaf: [0.002, 0.003, 0.007], lit: [0.14, 0.26, 0.44], haze: [0.017, 0.03, 0.065], rim: [0.75, 0.85, 1] },
-  grey: { sun: [0.95, 0.95, 0.97], sky: [0.05, 0.052, 0.058], mist: [0.055, 0.057, 0.063], ray: [0.75, 0.77, 0.8], leaf: [0.004, 0.004, 0.005], lit: [0.3, 0.31, 0.33], haze: [0.035, 0.036, 0.04], rim: [0.9, 0.9, 0.92] },
-  green: { sun: [0.86, 1, 0.92], sky: [0.01, 0.07, 0.04], mist: [0.012, 0.085, 0.045], ray: [0.3, 1, 0.6], leaf: [0.001, 0.005, 0.003], lit: [0.1, 0.52, 0.28], haze: [0.008, 0.05, 0.03], rim: [0.6, 1, 0.8] },
-};

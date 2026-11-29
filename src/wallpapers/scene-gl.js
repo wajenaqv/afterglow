@@ -15,9 +15,6 @@
 // `unit` up are free for it). Optional: init(gl) once (false = use the CPU) and
 // pre(gl, { cols, rows }) each frame, to draw into textures of its own first.
 // soft: true (direct scenes) blurs the characters a touch up and down as well.
-// wash: k (direct scenes) fills each drawn cell behind its character with k
-// times the character's colour, a faint glow so the picture reads as light
-// rather than text on black (the canopy).
 
 import { GLYPH_GLSL, QUAD_VS, buildAtlas, compile, floatTex, gpuContext } from "./glyph-atlas.js";
 
@@ -48,7 +45,6 @@ uniform float uDpr, uCanvasH;
 uniform vec3 uBG; // 0..255
 uniform float uDirect; // 1 for direct scenes (see lightFS)
 uniform float uSoft; // 1: soften up and down too
-uniform float uWash; // direct scenes: the cell behind a character, this much of its colour
 out vec4 o;
 ${GLYPH_GLSL}
 // a direct scene's glyph, softened sideways (main says why)
@@ -87,8 +83,7 @@ void main() {
       ink = 0.5 * ink
         + 0.25 * softInk(g, c, vec2(loc.x, max(loc.y - 1.0, 0.0)))
         + 0.25 * softInk(g, c, vec2(loc.x, min(loc.y + 1.0, uAtlasH - 1.0)));
-    vec3 back = bg + (c / 255.0) * uWash;
-    o = vec4(mix(back, c / 255.0, ink), 1.0);
+    o = vec4(mix(bg, c / 255.0, ink), 1.0);
     return;
   }
   float L = 0.3 * col.r + 0.59 * col.g + 0.11 * col.b;
@@ -164,7 +159,6 @@ export function createSceneGL(canvas, { still, spec }) {
     gl.uniform3f(glyph.u.uBG, ...bg);
     gl.uniform1f(glyph.u.uDirect, spec.ramp ? 1 : 0);
     gl.uniform1f(glyph.u.uSoft, spec.soft ? 1 : 0);
-    gl.uniform1f(glyph.u.uWash, spec.wash ?? 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
