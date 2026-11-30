@@ -11,7 +11,12 @@
 // opens the wallpaper page. The sidebar is hidden while it's open.
 
 import { WALLPAPERS } from "./wallpapers/catalog.js";
-import markSvg from "../assets/icon/mark.svg?raw";
+import sidebarSvg from "../assets/icon/mark.svg?raw";
+
+// The sidebar has the same AG inline, and url(#ag-fade) finds the first
+// element with that id: the sidebar's, hidden on this page, so its fade drew
+// nothing and only the blurred glow showed. This copy gets its own ids.
+const markSvg = sidebarSvg.replace(/ag-(fade|glow)/g, "wl-ag-$1");
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
