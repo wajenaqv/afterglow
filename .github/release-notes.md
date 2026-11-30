@@ -1,11 +1,11 @@
 ### What's new
 
-- **Calendar corner:** put your next meetings in a corner: today, the next two days or the next five, with a countdown to the next one. Optionally a mark in the corner from 15 minutes before, or a pulse when it starts, and "busy" in place of the titles. Reads your Google or Outlook calendar through the account you sign in with in Settings → apps. Signed in before? Sign in again once, so AfterGlow may read your calendar.
-- **First-run setup:** a new install opens a short setup: pick a wallpaper, switch on your apps, set up the corners. Settings → general runs it again.
-- **Less memory:** when windows have covered the desktop for 5 minutes, the wallpaper closes and gives all its memory back, and opens again as soon as the desktop shows (it starts from black). A monitor that's hidden while another still shows gives back its share too.
-- **Lighter techy wallpapers:** radar, silicon, impossible and the circuit board use 30-70 MB less while showing.
-- **Corners always answer:** a rest in a corner always says what happened ("nothing to mark as seen", "only one wallpaper in the rotation", or why something couldn't be done), and corners work while paused, as long as the desktop shows.
-- **Wallpaper order:** silk, currents and magnet come right after the clock; black hole is last.
+- **Less CPU on Windows:** the wallpaper sleeps between frames instead of waking on every screen refresh, so it costs about a third less on fast monitors (on a 360 Hz screen, 360 wake-ups a second fell to about 160).
+- **Less memory:** a Settings window left minimised closes itself after a minute; reopen it from the tray.
+- **Steam:** a flashing chat window counts once, until you open it, instead of pulsing again and again.
+- **Settings opens straight away:** the typing start-up lines are gone.
+- **Fixed:** the AG logo in the first-run setup was blurry.
+- A smaller log: AfterGlow no longer writes a line for every reaction.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 
