@@ -155,6 +155,13 @@ export function paceFrames(fps, draw) {
 // up to about 16 ms in WebView2 on Windows: at 30 fps the intervals between
 // frames ran from 19 to 47 ms, against 32 to 34 ms with this loop (Windows 11,
 // 360 Hz and 100 Hz monitors).
+//
+// But asking on EVERY refresh is a wake-up per refresh for nothing (360 a
+// second on a 360 Hz monitor, to draw 30). So after a frame the loop sleeps on
+// a timer for most of the wait and only asks on each refresh for the last
+// LEAD ms, which is more than a timer is ever late by: the frame still lands
+// on the refresh it was due on.
+const LEAD = 20;
 function paceOnRefresh(fps, draw) {
   const target = 1000 / fps;
   let step = target, due = 0, prev = 0;
@@ -164,7 +171,6 @@ function paceOnRefresh(fps, draw) {
       prev = 0;
       return whenResumed(() => requestAnimationFrame(tick));
     }
-    requestAnimationFrame(tick);
     if (prev && ticks.length < 60) {
       ticks.push(now - prev);
       if (ticks.length === 60) {
@@ -175,9 +181,13 @@ function paceOnRefresh(fps, draw) {
       }
     }
     prev = now;
-    if (document.hidden || now < due - 2) return;
+    if (document.hidden || now < due - 2) return requestAnimationFrame(tick);
     due = now - due > step * 2 ? now + step : due + step; // resync after a stall
     draw(now);
+    // the refresh is measured first (asking on every one); then sleep
+    const wait = due - performance.now() - LEAD;
+    if (ticks.length < 60 || wait < 4) return requestAnimationFrame(tick);
+    setTimeout(() => requestAnimationFrame(tick), wait);
   }
   requestAnimationFrame(tick);
 }
