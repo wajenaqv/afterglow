@@ -292,6 +292,15 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     let showing = Showing::from(&host.settings.lock().unwrap());
     crate::alog!("afterglow: {} monitor(s) {:?} -> {} wallpaper window(s)", screens.len(), screens, walls.len());
 
+    // The new list first, before any window closes or opens: the pause loop
+    // runs on its own thread, and from here on a wake it asks for on an old
+    // window finds that window gone from the list and is dropped (wake_wall).
+    // Opening a webview can take a few hundred ms, long enough for that.
+    *host.walls.lock().unwrap() = walls.clone();
+    *host.screens.lock().unwrap() = screens;
+    host.unseen_since.lock().unwrap().clear();
+    host.asleep.lock().unwrap().clear();
+
     for (label, window) in app.webview_windows() {
         if label.starts_with("wall-") {
             let _ = window.destroy();
@@ -301,12 +310,6 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     for wall in &walls {
         open_wall(app, wall, &showing)?;
     }
-
-    *host.walls.lock().unwrap() = walls;
-    *host.screens.lock().unwrap() = screens;
-    // new windows, awake
-    host.unseen_since.lock().unwrap().clear();
-    host.asleep.lock().unwrap().clear();
     // macOS: a black system wallpaper for Mission Control / Space switches,
     // also on displays plugged in later (this runs on every rebuild)
     #[cfg(target_os = "macos")]
@@ -349,7 +352,12 @@ fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<(
 /// frees it every time. Nothing stands in for it: an extra window of ours in
 /// the wallpaper layer made Explorer paint its own picture over everything.
 fn sleep_wall(app: &AppHandle, wall: &Wall) {
-    if !app.state::<Host>().asleep.lock().unwrap().insert(wall.label.clone()) {
+    let host = app.state::<Host>();
+    // a window from before the monitors changed: nothing to put to sleep
+    if !host.walls.lock().unwrap().iter().any(|w| w.label == wall.label) {
+        return;
+    }
+    if !host.asleep.lock().unwrap().insert(wall.label.clone()) {
         return;
     }
     crate::alog!("afterglow: {} asleep: covered for {} s", wall.label, unload_secs());
@@ -380,6 +388,14 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
     let showing = Showing::from(&host.settings.lock().unwrap());
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
+        // The monitors may have changed while this waited for the main thread
+        // (build_walls runs there too): the pause loop was still looking at
+        // the old windows and woke one that no longer exists. Opening it would
+        // leave a stray window over the new ones that nothing pauses or closes.
+        if !a.state::<Host>().walls.lock().unwrap().iter().any(|w| w.label == woken.label) {
+            crate::alog!("afterglow: {} not opened: the monitors changed", woken.label);
+            return;
+        }
         if let Err(e) = open_wall(&a, &woken, &showing) {
             crate::alog!("afterglow: waking {} failed: {e}", woken.label);
         }
