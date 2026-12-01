@@ -215,7 +215,7 @@ let seen = () => {};
 if ("__TAURI_INTERNALS__" in window)
   import("@tauri-apps/api/core").then(({ invoke }) => (seen = (source) => invoke("dismiss_lantern", { source }).catch(() => {})));
 addEventListener("message", (e) => {
-  if (e.origin === location.origin && e.data?.type === "seen" && typeof e.data.source === "string") seen(e.data.source.slice(0, 32));
+  if (e.origin === location.origin && e.data?.type === "seen" && typeof e.data.source === "string") seen(e.data.source.slice(0, 80)); // a job's is "job:" + an id of up to 64 (jobs.rs valid_id): cut at 32, a job's light never went out
   if (CHATTY && e.origin === location.origin && e.data?.type === "reacted") log(`frame ${e.data.page} handled ${e.data.reaction} (${e.data.handlers} handler)`);
 });
 
