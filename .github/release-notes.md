@@ -1,8 +1,8 @@
 ### What's new
 
-- **New wallpaper, shimmer:** sunlight on open water seen from above. A blaze of light far off breaks into scattered points of sun glitter nearer you, moving with the waves. Five palettes, and the water can be soft colour or black.
-- **Waiting apps float on it:** each app with something waiting is a light in its colour on the water, with a path of glitter running from it towards you. Rest your cursor on it and it goes out.
-- **Messages:** a gust crosses the water in the app's colour. If that app's light is already there, the light flares instead.
+- **Fixed: a second wallpaper over part of the screen.** When monitors switched off and came back, a leftover wallpaper window could sit over a corner of the main screen and keep running on its own. It no longer appears.
+- **Fixed: a finished job's light now goes out when you rest your cursor on it,** on every wallpaper. Before, lights for long jobs (such as a Claude Code session) stayed lit on the wallpaper.
+- **Shimmer is nearer the top** of the wallpaper list.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 
