@@ -201,6 +201,17 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
+    id: "shimmer",
+    name: "shimmer",
+    about: "Sunlight glittering on open water.",
+    tag: "nature",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
     id: "silk",
     name: "silk",
     about: "Sheer silk, glowing where it folds.",
@@ -305,17 +316,6 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [PALETTE],
     reacts: ["pulse", "flash"],
-  },
-  {
-    id: "shimmer",
-    name: "shimmer",
-    about: "Sunlight glittering on open water.",
-    tag: "nature",
-    options: [
-      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
-      { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
-    ],
-    reacts: ["pulse", "lanterns", "flash"],
   },
   {
     id: "startrails",
