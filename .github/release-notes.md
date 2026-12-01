@@ -1,11 +1,8 @@
 ### What's new
 
-- **Less CPU on Windows:** the wallpaper sleeps between frames instead of waking on every screen refresh, so it costs about a third less on fast monitors (on a 360 Hz screen, 360 wake-ups a second fell to about 160).
-- **Less memory:** a Settings window left minimised closes itself after a minute; reopen it from the tray.
-- **Steam:** a flashing chat window counts once, until you open it, instead of pulsing again and again.
-- **Settings opens straight away:** the typing start-up lines are gone.
-- **Fixed:** the AG logo in the first-run setup was blurry.
-- A smaller log: AfterGlow no longer writes a line for every reaction.
+- **New wallpaper, shimmer:** sunlight on open water seen from above. A blaze of light far off breaks into scattered points of sun glitter nearer you, moving with the waves. Five palettes, and the water can be soft colour or black.
+- **Waiting apps float on it:** each app with something waiting is a light in its colour on the water, with a path of glitter running from it towards you. Rest your cursor on it and it goes out.
+- **Messages:** a gust crosses the water in the app's colour. If that app's light is already there, the light flares instead.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 

@@ -52,6 +52,13 @@ export const DETAILS = {
     flash: "The sky brightens.",
     hover: "None.",
   },
+  shimmer: {
+    about: "Open water seen from above, with the sun on it: a blaze of light far off that breaks into scattered points of glitter nearer you, moving with the waves.",
+    message: "A gust crosses the water towards you, its glitter in the app's colour, which lingers faintly and fades. If that app's light is already on the water, the light flares instead.",
+    waiting: "A light in the app's colour floats on the water, with a path of glitter running from it towards you. Rest your cursor on it and it goes out.",
+    flash: "The light on the water flares.",
+    hover: "None.",
+  },
   sakura: {
     about: "A cherry branch at night, crossing the moon. The wind comes in gusts: the twigs sway, and petals tear loose and flutter down.",
     message: "A blossom opens in the app's colour, sheds a few petals, and fades back to pink.",
@@ -298,6 +305,17 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [PALETTE],
     reacts: ["pulse", "flash"],
+  },
+  {
+    id: "shimmer",
+    name: "shimmer",
+    about: "Sunlight glittering on open water.",
+    tag: "nature",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
   },
   {
     id: "startrails",

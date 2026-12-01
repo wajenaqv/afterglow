@@ -93,6 +93,15 @@ export const CLOUDS = {
   warm: { glow: [[0.65, 0.2, 0.3], [1.0, 0.4, 0.34], [1.0, 0.62, 0.22]], amb: [0.15, 0.08, 0.09] },
 };
 
+// Shimmer: the water's colour and the sunlight's
+export const SHIMMER = {
+  natural: { water: [0.05, 0.3, 0.4], glint: [1.0, 0.94, 0.8] },
+  warm: { water: [0.3, 0.13, 0.08], glint: [1.0, 0.74, 0.38] },
+  cool: { water: [0.09, 0.15, 0.32], glint: [0.82, 0.9, 1.0] },
+  grey: { water: [0.15, 0.16, 0.18], glint: [0.95, 0.96, 0.98] },
+  green: { water: [0.04, 0.28, 0.17], glint: [0.49, 1.0, 0.75] },
+};
+
 // Sakura
 export const SAKURA = {
   natural: { pale: [1.0, 0.86, 0.92], petal: [1.0, 0.62, 0.78], deep: [0.95, 0.36, 0.56], heart: [1.0, 0.4, 0.55], bark: [0.5, 0.34, 0.36], leaf: [0.42, 0.48, 0.22], moon: [0.85, 0.88, 0.95], anther: [1.0, 0.84, 0.5] },

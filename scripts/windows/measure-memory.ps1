@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $base = "http://127.0.0.1:$Port"
 
 $walls = @("jellyfish", "big-jellyfish", "clock", "silk", "currents", "magnet", "paws", "sakura",
-    "constellation", "silicon", "circuit", "attractor", "impossible", "radar", "cloudsea", "startrails", "blackhole")
+    "constellation", "silicon", "circuit", "attractor", "impossible", "radar", "cloudsea", "shimmer", "startrails", "blackhole")
 if ($Only.Count) { $walls = $Only }
 
 # The AfterGlow process: the one whose path matches -Exe, else the only one running
