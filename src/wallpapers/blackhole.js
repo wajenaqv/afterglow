@@ -33,7 +33,7 @@
 // (cells.js), which the CPU draws as text and the GPU from a texture, so the
 // two renderers can't drift apart.
 //
-// Options: ?view=gargantua|whirlpool ?tint=fire|natural|cool|green ?place=right
+// Options: ?view=gargantua|whirlpool ?tint=fire|natural|cool|green
 
 import { hash, params, HOVER, pointer, seenLantern, STILL } from "./common.js";
 import { BLACKHOLE } from "./palettes.js";
@@ -48,9 +48,6 @@ const VIEWS = {
   whirlpool: { elev: 24, size: 0.115, rout: 17, arms: 3.2, whirl: true },
 };
 const VIEW = VIEWS[params.get("view")] ?? VIEWS.gargantua;
-// Centred by default (owner); ?place=right moves it right of centre, clear
-// of the desktop icons on the left (a portrait screen is always centred)
-const CENTRE = params.get("place") !== "right";
 
 const RAMP = ".:-;=+*ox%#@"; // by ink, light to heavy
 const cells = cellBuffer(RAMP);
@@ -151,8 +148,7 @@ function layout(d) {
   shadowPx = unit * VIEW.size;
   perRow = (SHADOW / shadowPx) * d.ch; // M per row
   starCell = (perRow / D) * 0.9;
-  // right of centre, keeping the left fifth clear for desktop icons
-  cx = (d.W * (d.A > 1.2 && !CENTRE ? 0.6 : 0.5)) / d.cw;
+  cx = (d.W * 0.5) / d.cw; // always centred (owner)
   cy = (d.H * 0.5) / d.ch;
   done = 0;
   readyAt = 0;

@@ -21,7 +21,7 @@ import { PH, CRT, mixc, scale, watchSeen } from "./techy.js";
 import { trackApps } from "./waiting.js";
 import { makeBoard } from "./circuitboard.js";
 
-const BUSY = params.get("traffic") === "busy", BIG = params.get("board") === "processor";
+const BUSY = params.get("traffic") === "busy", BIG = params.get("board") === "processor", FILL = params.get("fill") === "screen";
 // seconds between packets, how many at once, how often a chip sends something on
 const EVERY = BUSY ? 0.09 : 0.32, MAX = BUSY ? 60 : 16, PASS_ON = BUSY ? 0.7 : 0.4;
 const SPEED = BUSY ? 30 : 24; // cells a second
@@ -46,7 +46,7 @@ function layout(d) {
   if (d.cols === cols && d.rows === rows) return; // the fonts arriving changes nothing
   ({ cols, rows } = d);
   cells.resize(cols, rows);
-  B = makeBoard(cols, rows, BIG);
+  B = makeBoard(cols, rows, BIG, FILL);
   ICS = B.chips.filter((c) => c.kind === "ic");
   const N = cols * rows;
   GLYPH = [new Uint8Array(N), new Uint8Array(N)];

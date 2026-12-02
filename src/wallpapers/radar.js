@@ -46,9 +46,9 @@ function layout(d) {
   cwH = d.cw / d.H;
   chH = d.ch / d.H;
   A = d.A;
-  // the scope a little right of centre (the left fifth stays quiet for desktop icons)
+  // the scope centred (owner)
   R = Math.min(0.44, A * 0.42);
-  CX = A > 1.2 ? Math.max(A * 0.58, A * 0.2 + R + 0.06) : A / 2;
+  CX = A / 2;
   CY = 0.5;
   cells.resize(cols, rows);
 }

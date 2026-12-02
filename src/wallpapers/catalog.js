@@ -301,7 +301,7 @@ export const WALLPAPERS = [
     name: "circuit board",
     about: "A circuit board at work, bits running between its chips.",
     tag: "tech",
-    options: [{ key: "board", label: "chips", choices: [["", "mixed"], ["processor", "one big processor"]] }, { key: "traffic", label: "traffic", choices: [["", "calm"], ["busy", "busy"]] }, PHOSPHOR, CRT],
+    options: [{ key: "board", label: "chips", choices: [["", "mixed"], ["processor", "one big processor"]] }, { key: "traffic", label: "traffic", choices: [["", "calm"], ["busy", "busy"]] }, { key: "fill", label: "layout", choices: [["", "clear of the icons"], ["screen", "fill the screen"]] }, PHOSPHOR, CRT],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -352,7 +352,6 @@ export const WALLPAPERS = [
     options: [
       { key: "view", label: "view", choices: [["", "trails"], ["sweep", "sweep"], ["gargantua", "gargantua"], ["whirlpool", "whirlpool"]] },
       { key: "tint", label: "palette", choices: [["", "default"], ["fire", "fire"], ["spectrum", "white, blue, red"], ["natural", "natural"], ["cool", "ice"], ["green", "AfterGlow green"]] },
-      { key: "place", label: "position", choices: [["", "centred"], ["right", "right (clear of the icons)"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },

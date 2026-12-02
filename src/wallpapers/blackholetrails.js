@@ -35,7 +35,7 @@
 // (then it fades where it is); a flash brightens every trail. No hover effect.
 //
 // Options: ?view=trails|sweep ?tint=spectrum|fire|natural|cool|green
-// ?place=right ?glow=0 ?fps ?hover=0
+// ?glow=0 ?fps ?hover=0
 
 import { params, num, hash, STILL, STILL_AT, HOVER, pointer, onReaction, seenLantern, sendStill, paceFrames, echoOf, echoWhite, ECHO_LIGHT } from "./common.js";
 import { BLACKHOLE } from "./palettes.js";
@@ -61,12 +61,11 @@ const heat = (h) => {
 const ODD = [[1, 0.8, 0.45], [1, 0.45, 0.35], [0.95, 0.95, 0.6]]; // a few streaks another colour
 
 const VIEWS = {
-  // elevation (degrees), the shadow's radius as a share of the screen, outer edge (M), where the hole sits, tilt
-  trails: { elev: 9, size: 0.12, rout: 36, cx: 0.6, cy: 0.5, roll: 0, count: 1700, spread: 1.25, gain: 1.9, crop: false },
-  sweep: { elev: 14, size: 0.095, rout: 95, cx: 0.6, cy: 0.32, ccy: 0.44, roll: -0.16, count: 2600, spread: 1.45, gain: 1.6, crop: true },
+  // elevation (degrees), the shadow's radius as a share of the screen, outer edge (M), how far down the hole sits, tilt
+  trails: { elev: 9, size: 0.12, rout: 36, cy: 0.5, roll: 0, count: 1700, spread: 1.25, gain: 1.9, crop: false },
+  sweep: { elev: 14, size: 0.095, rout: 95, cy: 0.44, roll: -0.16, count: 2600, spread: 1.45, gain: 1.6, crop: true },
 };
 const VIEW = VIEWS[params.get("view")] ?? VIEWS.trails;
-const CENTRE = params.get("place") !== "right"; // centred unless ?place=right (owner)
 const GLOW = params.get("glow") === "0" ? 0 : 0.5;
 const SHADOW = 3 * Math.sqrt(3), R_IN = 6;
 const SPEED = 0.35; // rad/s at the inner edge
@@ -207,7 +206,6 @@ function shapes() {
 function place() {
   W = innerWidth;
   H = innerHeight;
-  const wide = W / H > 1.2;
   const unit = VIEW.crop ? Math.min(H, W / 1.4) : Math.min(H, W / 1.6);
   shadowPx = unit * VIEW.size;
   scale = shadowPx / SHADOW;
@@ -218,8 +216,8 @@ function place() {
     scale = Math.min(scale, (0.47 * W) / (1.08 * VIEW.rout));
     shadowPx = scale * SHADOW;
   }
-  cx = W * (wide && !CENTRE ? VIEW.cx : 0.5);
-  cy = H * (CENTRE && VIEW.ccy ? VIEW.ccy : VIEW.cy); // sweep sits lower when centred
+  cx = W * 0.5; // always centred (owner)
+  cy = H * VIEW.cy;
   shapes();
   const n = Math.round((W * H) / 2600);
   STARS = Array.from({ length: n }, (_, i) => {

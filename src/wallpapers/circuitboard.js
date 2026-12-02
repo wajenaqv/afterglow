@@ -2,7 +2,8 @@
 // traces found from pin to pin on two layers, as an autorouter would. Made
 // once per screen size.
 //
-//   makeBoard(cols, rows, big) -> {
+//   makeBoard(cols, rows, big, fill) -> {   fill: the whole screen, not only
+//   right of the left fifth (kept quiet for desktop icons)
 //     chips   [{ kind, x, y, w, h, n, label, ref, outs: [[trace, backwards]] }]
 //     traces  [{ cells, ch, L: layer 0 (top) or 1, A, B: chips at its ends or null, edge, via }]
 //     decor   [[x, y, character, light]]
@@ -15,8 +16,8 @@ const DIRS = [[1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 
 const PARTS = ["74HC595", "ATMEGA", "LM358", "NE555", "AG-01", "SN7400", "MAX232", "CD4017", "ESP32", "RP2040", "W25Q64", "TL072", "PCF8574", "DS1307", "LM317"];
 const SMALL = ["-[===]-", "o-||-o", "(+)", "[R47]", "-|>|-", "o o o", "(o)", "-[10K]-"];
 
-export function makeBoard(cols, rows, big) {
-  const r = seeded(big ? 31 : 12), int = (a, b) => a + Math.floor((b - a + 1) * r()), N = cols * rows, wide = cols * 0.6 > rows;
+export function makeBoard(cols, rows, big, fill = false) {
+  const r = seeded(big ? 31 : 12), int = (a, b) => a + Math.floor((b - a + 1) * r()), N = cols * rows, wide = cols * 0.6 > rows && !fill;
   const area = Math.min(1.3, N / 34000), x0 = wide ? Math.floor(cols * 0.2) : 3; // how much fits, next to a 1600x900 screen
   const solid = new Uint8Array(N), keep = new Uint8Array(N); // the parts; the parts and their pins
   const occ = [new Uint8Array(N), new Uint8Array(N)], chips = [], decor = [], traces = [];
