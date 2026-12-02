@@ -859,6 +859,49 @@ pub fn ctrl_held() -> bool {
     unsafe { CGEventSourceFlagsState(0) & 0x0004_0000 != 0 }
 }
 
+/// Is the desktop itself under this point (points, the cursor's space), not a
+/// window, the menu bar or the Dock? Hover corners, lanterns and the
+/// wallpaper's hover only hear the cursor there (an app's menu in a screen
+/// corner used to fire the corner behind it). Any on-screen window of
+/// another app at or above the normal level counts, except ones as big as a
+/// whole display above it (system overlays that take no clicks).
+pub fn desktop_at(x: f64, y: f64) -> bool {
+    let me = std::process::id() as f64;
+    let shown = displays();
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
+        if list.is_null() {
+            return true;
+        }
+        let mut free = true;
+        for i in 0..CFArrayGetCount(list) {
+            let info = CFArrayGetValueAtIndex(list, i);
+            let Some(layer) = info_number(info, kCGWindowLayer, CF_NUMBER_SINT64) else { continue };
+            if layer < 0.0 || info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64) == Some(me) {
+                continue;
+            }
+            if info_number(info, kCGWindowAlpha, CF_NUMBER_FLOAT64).unwrap_or(1.0) < 0.1 {
+                continue;
+            }
+            let bounds = CFDictionaryGetValue(info, kCGWindowBounds);
+            let mut r = CGRect::default();
+            if bounds.is_null() || !CGRectMakeWithDictionaryRepresentation(bounds, &mut r) {
+                continue;
+            }
+            let whole = shown.iter().any(|d| (r.size.width - d.size.width).abs() < 1.0 && (r.size.height - d.size.height).abs() < 1.0);
+            if layer > 0.0 && whole {
+                continue;
+            }
+            if x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height {
+                free = false;
+                break;
+            }
+        }
+        CFRelease(list);
+        free
+    }
+}
+
 /// Seconds since the last keyboard or mouse input (signals.rs uses it to
 /// tell whether you're at the computer)
 pub fn idle_seconds() -> f64 {

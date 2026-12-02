@@ -403,22 +403,28 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
 }
 
 fn cursor_loop(app: AppHandle) {
-    let mut last: Option<((f64, f64), bool)> = None;
+    let mut last: Option<((f64, f64), bool, bool)> = None;
     let mut last_label: Option<String> = None;
     loop {
         thread::sleep(Duration::from_millis(33));
         let Some(pos) = cursor_now(&app) else { continue };
         // read only when a corner needs it (one cheap call either way)
         let ctrl = app.state::<Host>().settings.lock().unwrap().hover.hold_ctrl && platform::ctrl_held();
-        // sent again when Ctrl is pressed or let go, even with the cursor still
-        if last == Some((pos, ctrl)) {
+        // The wallpaper hears the cursor only where the desktop itself is under
+        // it: over a window, a menu, the taskbar or the menu bar it's "gone",
+        // so a menu in a screen corner never fires the hover corner behind it
+        // (nor marks a lantern seen through a window).
+        let desktop = platform::desktop_at(pos.0, pos.1);
+        // sent again when Ctrl is pressed or let go, or a window opens or
+        // closes under a still cursor
+        if last == Some((pos, ctrl, desktop)) {
             continue;
         }
-        last = Some((pos, ctrl));
+        last = Some((pos, ctrl, desktop));
         crate::edge::cursor(&app, pos);
 
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
-        let found = walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at)));
+        let found = if desktop { walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at))) } else { None };
         let here = found.map(|(w, _)| w);
         // the window the cursor left hears that it's gone
         if let Some(prev) = &last_label {

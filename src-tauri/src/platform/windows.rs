@@ -347,6 +347,27 @@ pub fn ctrl_held() -> bool {
     unsafe { (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 }
 }
 
+/// Is the desktop itself under this point (physical px), not a window, the
+/// taskbar or a menu? Hover corners, lanterns and the wallpaper's hover only
+/// hear the cursor there: a browser's menu in a screen corner used to fire
+/// the corner behind it. The desktop's windows are Progman and WorkerW (our
+/// wallpaper windows and the icons are children of one of them).
+pub fn desktop_at(x: f64, y: f64) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    unsafe {
+        let hit = WindowFromPoint(POINT { x: x.round() as i32, y: y.round() as i32 });
+        if hit.is_invalid() {
+            return false;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        let mut name = [0u16; 32];
+        let n = GetClassNameW(if root.is_invalid() { hit } else { root }, &mut name) as usize;
+        let class = String::from_utf16_lossy(&name[..n]);
+        class == "Progman" || class == "WorkerW"
+    }
+}
+
 // ---- keep awake (awake.rs) ----
 
 /// Keep the computer (and the screen) from going to sleep, or let it. Windows
@@ -455,6 +476,55 @@ mod tests {
         let status = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut state as *mut u32 as *mut c_void), 4) };
         assert_eq!(status.0, 0);
         (state & 1 != 0, state & 2 != 0)
+    }
+
+    /// On this PC: `cargo test --lib live_desktop_at -- --ignored --nocapture`
+    /// The taskbar's corner is never the desktop; the cursor's spot is
+    /// printed (hover it over the desktop, then a window, and run again).
+    #[test]
+    #[ignore]
+    fn live_desktop_at() {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SM_CXSCREEN, SM_CYSCREEN};
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        let taskbar = desktop_at((w - 5) as f64, (h - 5) as f64);
+        let mut p = POINT::default();
+        unsafe { GetCursorPos(&mut p).unwrap() };
+        println!("taskbar corner desktop: {taskbar}; cursor ({}, {}) desktop: {}", p.x, p.y, desktop_at(p.x as f64, p.y as f64));
+        assert!(!taskbar);
+
+        // the icons' list (what the cursor hits over the bare desktop) and our
+        // wallpaper layer both have Progman or WorkerW as their top window
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
+        let mut found = HWND::default();
+        unsafe extern "system" fn icons(top: HWND, out: LPARAM) -> BOOL {
+            unsafe {
+                if let Ok(view) = FindWindowExW(Some(top), None, w!("SHELLDLL_DefView"), PCWSTR::null()) {
+                    if let Ok(list) = FindWindowExW(Some(view), None, w!("SysListView32"), PCWSTR::null()) {
+                        *(out.0 as *mut HWND) = list;
+                    }
+                }
+            }
+            true.into()
+        }
+        unsafe {
+            let _ = EnumWindows(Some(icons), LPARAM(&mut found as *mut HWND as isize));
+            let progman = FindWindowW(w!("Progman"), PCWSTR::null()).unwrap();
+            if found.is_invalid() {
+                if let Ok(view) = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), PCWSTR::null()) {
+                    found = FindWindowExW(Some(view), None, w!("SysListView32"), PCWSTR::null()).unwrap_or_default();
+                }
+            }
+            assert!(!found.is_invalid(), "no desktop icon list");
+            let mut name = [0u16; 32];
+            let n = GetClassNameW(GetAncestor(found, GA_ROOT), &mut name) as usize;
+            let class = String::from_utf16_lossy(&name[..n]);
+            println!("icon list's top window: {class}");
+            assert!(class == "Progman" || class == "WorkerW");
+            let layer = wallpaper_layer().unwrap();
+            let n = GetClassNameW(GetAncestor(layer, GA_ROOT), &mut name) as usize;
+            println!("wallpaper layer's top window: {}", String::from_utf16_lossy(&name[..n]));
+        }
     }
 
     /// On this PC: `cargo test --lib live_awake -- --ignored --nocapture`

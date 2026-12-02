@@ -15,6 +15,8 @@
 //   running_apps()               the apps running now, and which is in front
 //   covered(screens)             per monitor (x, y, w, h physical px, scale): are app
 //                                windows hiding its desktop?
+//   desktop_at(x, y)             is the desktop itself under the cursor (not a
+//                                window, taskbar, menu bar or Dock)?
 // and, in media_windows.rs / media_macos.rs (nowplaying.rs):
 //   media_sessions()             what the players are playing, and sources the
 //                                user may need to allow
@@ -70,6 +72,9 @@ mod other {
     }
     pub fn ctrl_held() -> bool {
         false
+    }
+    pub fn desktop_at(_: f64, _: f64) -> bool {
+        true
     }
     pub fn keep_awake(system: bool, _screen: bool) -> Result<(), String> {
         if system { Err("not supported on this OS yet".into()) } else { Ok(()) }
