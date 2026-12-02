@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, PHOSPHORS, AURORA } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, PHOSPHORS } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -53,11 +53,6 @@ const WALLS = {
     // the sky's light into the water's colour, as shimmer
     const p = SHIMMER[tint] ?? SHIMMER.natural;
     return [pale(bytes(p.glint), 0.4), readable(bytes(p.water))];
-  },
-  aurora: (tint) => {
-    // the curtains' low colour into their high one
-    const p = AURORA[tint] ?? AURORA.natural;
-    return [pale(bytes(p.low), 0.4), readable(bytes(p.high))];
   },
   sakura: (tint) => {
     const p = SAKURA[tint] ?? SAKURA.natural;
