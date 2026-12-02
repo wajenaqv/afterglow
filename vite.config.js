@@ -53,6 +53,7 @@ export default defineConfig({
         cloudsea: resolve(import.meta.dirname, "wallpapers/cloudsea.html"),
         shimmer: resolve(import.meta.dirname, "wallpapers/shimmer.html"),
         pond: resolve(import.meta.dirname, "wallpapers/pond.html"),
+        aurora: resolve(import.meta.dirname, "wallpapers/aurora.html"),
         sakura: resolve(import.meta.dirname, "wallpapers/sakura.html"),
         constellation: resolve(import.meta.dirname, "wallpapers/constellation.html"),
         currents: resolve(import.meta.dirname, "wallpapers/currents.html"),
