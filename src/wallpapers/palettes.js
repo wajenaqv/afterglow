@@ -165,6 +165,16 @@ export const SILK = {
   green: { a: C(51, 255, 153), b: C(125, 255, 192), rim: C(30, 140, 120) },
 };
 
+// Aurora: the curtains' colour low down and high up, the fold (the magenta
+// lower border of the strongest stretches), the night sky and its glow near the
+// horizon. natural = the many-coloured sky, ribbon = the one teal ribbon
+// (aurora.js picks its shape by the palette), green = the brand's
+export const AURORA = {
+  natural: { low: [0.22, 1.0, 0.55], high: [0.45, 0.3, 1.0], fold: [1.0, 0.22, 0.58], sky: [0.008, 0.014, 0.045], horizon: [0.015, 0.03, 0.06] },
+  ribbon: { low: [0.2, 1.0, 0.82], high: [0.3, 0.55, 1.0], fold: [0.2, 1.0, 0.82], sky: [0.004, 0.03, 0.05], horizon: [0.01, 0.06, 0.07] },
+  green: { low: [0.2, 1.0, 0.6], high: [0.3, 0.75, 0.55], fold: [0.6, 1.0, 0.82], sky: [0.003, 0.016, 0.012], horizon: [0.01, 0.045, 0.03] },
+};
+
 // The techy wallpapers' phosphors: green = the brand (P1/P31), amber (P3),
 // ice (P7's blue-white flash colour), white (P4)
 export const PHOSPHORS = {

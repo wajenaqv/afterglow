@@ -66,6 +66,13 @@ export const DETAILS = {
     flash: "The rings brighten.",
     hover: "None.",
   },
+  aurora: {
+    about: "Standing under the northern lights, looking up: wide curtains of light streaming up the sky towards a point above you, their folds travelling, their rays drifting and flickering. Many colours (green, violet high up, a magenta fold), or one teal ribbon curling up the sky.",
+    message: "A wave of the app's colour flows along the curtains, and the colour lingers behind it and fades.",
+    waiting: "A bright streak of rays in the app's colour stands in the sky, breathing. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The whole sky brightens.",
+    hover: "None.",
+  },
   sakura: {
     about: "A cherry branch at night, crossing the moon. The wind comes in gusts: the twigs sway, and petals tear loose and flutter down.",
     message: "A blossom opens in the app's colour, sheds a few petals, and fades back to pink.",
@@ -227,6 +234,17 @@ export const WALLPAPERS = [
       { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
       { key: "rain", label: "rain", choices: [["1", "light"], ["", "steady"], ["3.5", "heavy"]] },
       { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "aurora",
+    name: "aurora",
+    about: "The northern lights overhead.",
+    tag: "sky",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "many colours"], ["ribbon", "teal ribbon"], ["green", "AfterGlow green"]] },
+      { key: "flow", label: "flow", choices: [["calm", "calm"], ["", "normal"], ["lively", "lively"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },
