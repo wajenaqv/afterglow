@@ -59,6 +59,13 @@ export const DETAILS = {
     flash: "The light on the water flares.",
     hover: "None.",
   },
+  pond: {
+    about: "A still pond in the rain, seen from above under an overcast sky: pale water far off, dark water near you, and rings spreading from every drop.",
+    message: "One bigger drop lands, and its spark and the light on its rings are in the app's colour.",
+    waiting: "A light in the app's colour floats on the water. Rest your cursor on it and it goes out.",
+    flash: "The rings brighten.",
+    hover: "None.",
+  },
   sakura: {
     about: "A cherry branch at night, crossing the moon. The wind comes in gusts: the twigs sway, and petals tear loose and flutter down.",
     message: "A blossom opens in the app's colour, sheds a few petals, and fades back to pink.",
@@ -207,6 +214,18 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [
       { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "pond",
+    name: "pond",
+    about: "Rain on a still pond.",
+    tag: "nature",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "rain", label: "rain", choices: [["1.5", "light"], ["", "steady"], ["4", "heavy"]] },
       { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],

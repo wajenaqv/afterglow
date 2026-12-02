@@ -49,6 +49,11 @@ const WALLS = {
     const p = SHIMMER[tint] ?? SHIMMER.natural;
     return [pale(bytes(p.glint), 0.4), readable(bytes(p.water))];
   },
+  pond: (tint) => {
+    // the sky's light into the water's colour, as shimmer
+    const p = SHIMMER[tint] ?? SHIMMER.natural;
+    return [pale(bytes(p.glint), 0.4), readable(bytes(p.water))];
+  },
   sakura: (tint) => {
     const p = SAKURA[tint] ?? SAKURA.natural;
     return [bytes(p.pale), mix(bytes(p.petal), bytes(p.deep), 0.5)];
