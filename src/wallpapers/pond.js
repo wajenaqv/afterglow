@@ -21,14 +21,18 @@
 // formula of time (drop n lands at a hashed moment and place), so both renderers,
 // stills and reduced motion all show the same rings.
 //
-// Reactions (signals.rs): a message is one bigger drop, its spark and the light
-// on its rings in the app's colour. A waiting app is shimmer's floating light for
-// now: a glowing point in its colour riding the water with a short streak towards
-// you; rest the cursor on it for 0.8 s and it's seen. A message for an app whose
-// light is already there flares that light. A flash brightens the rings.
+// Reactions (signals.rs): a message is one bigger drop, its spark and its rings
+// in the app's colour. A waiting app is a steady drip: a drop in its colour keeps
+// landing on the same spot every few seconds, spark and ring like any raindrop's,
+// and a very faint tint of the colour stays in the water there so the spot can be
+// found. Rest the cursor on it for 0.8 s and it's seen. Nothing on the pond glows
+// on its own (a floating light did, first shimmer's with its streak, then a small
+// dim one: "it looks a bit off with two glowing dots", owner). A message for an
+// app that is waiting is a bigger drop on that app's spot. A flash brightens the
+// rings.
 //
 // Options: ?tint=natural|warm|cool|grey|green  ?water=black (no colour in the
-// water, light only)  ?rain=1.5|3|4 (drops a second)  ?debug (window.__pond())
+// water, light only)  ?rain=1|2|3.5 (drops a second)  ?debug (window.__pond())
 
 import { params, num, hash, cssRGB, STILL, STILL_AT, HOVER, pointer, seenLantern, fontReady, sendStill, paceFrames, wholePx } from "./common.js";
 import { SHIMMER } from "./palettes.js";
@@ -59,9 +63,9 @@ const EDGES = [0.07, 0.2, 0.38, 0.6, 0.95, 1.6, 2.3]; // light -> which of RAMP
 const POINT = 2.4; // how much a point of light adds to its cell's light
 const REACH_X = 3, REACH_Y = 2; // cells a point's bloom reaches, each way
 const MAX_LAMPS = 8;
-// where the floating lights sit, as shares of the screen: clear of the left fifth
+// where waiting apps' drops land, as shares of the screen: clear of the left fifth
 const SPOTS = [[0.36, 0.66], [0.8, 0.7], [0.56, 0.82], [0.26, 0.5], [0.9, 0.52], [0.68, 0.8], [0.44, 0.48], [0.72, 0.56]];
-const STREAK = 1.6; // how far a light's reflection runs towards you, in water units
+const LAMP_EVERY = 5; // seconds between a waiting app's drops
 
 // ---- the light ----
 const F0 = 0.03; // how much sky the water mirrors looking straight down into it
@@ -74,9 +78,9 @@ const GAIN = 2.4; // ...and this much character light per unit above that
 // ---- rain ----
 // (Tried and dropped, owner 2026-12-02: a harder hit with many small short rings, and a drizzle of
 // pinpricks between the rings. The slow wide rings as they are were preferred.)
-const RAIN = num("rain", 3, 0, 4); // drops a second
+const RAIN = num("rain", 2, 0, 4); // drops a second (3 was too many: owner, on the desktop)
 const LIFE = 6; // seconds a ring lasts
-const MAX_DROPS = 28; // LIFE * 4 a second, and a few messages
+const MAX_DROPS = 40; // LIFE * 4 a second, the floating lights' rings, and a few messages
 const RING_L = 0.62, RING_K = TAU / RING_L; // a ring's ripple length
 const HIT = 0.24; // seconds the landing's spark lasts
 
@@ -89,7 +93,7 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const cloud = (x, y, t) => 0.6 + 0.4 * Math.sin(x * 1.3 + 0.8 * Math.sin(y * 0.9 + t * 0.01)) * Math.sin(y * 1.1 + 1.0);
 
 // ---- reactions ----
-const leaving = []; // lights going out: { i, colour, t0 }
+const leaving = []; // spots whose tint is fading out: { i, colour, t0 }
 const apps = trackApps({ keep: 4, onSeen: (a) => leaving.push({ i: a.i, colour: a.base, t0: clock() }) });
 
 // A point on the screen (CSS px) -> the water under it, and back
@@ -117,8 +121,14 @@ function readDrops(t) {
   drops.length = 0;
   if (!dims) return;
   const { W, H } = dims;
+  // the waiting apps' drops first, so rain never crowds them out
+  for (let k = lampRings.length - 1; k >= 0; k--) {
+    const r = lampRings[k], age = clock() - r.t0;
+    if (age > LIFE) lampRings.splice(k, 1);
+    else addDrop(r.x, r.y, age, r.amp, r.col, 1);
+  }
   // a message: one bigger drop in its colour (a message for an app whose light
-  // is on the water flares that light instead: readLamps)
+  // is on the water comes from that light instead: readLamps)
   for (const m of apps.messages) {
     if (m.i < 8) continue;
     const n = Math.floor(m.t0 * 1000) % 100000;
@@ -132,41 +142,56 @@ function readDrops(t) {
   }
 }
 
-// the floating lights now: { source, col, lit, wx, wy (on the water), sx, sy (CSS px) }
+// the waiting apps' spots now: { source, col, lit (how strong its tint), wx, wy (on the water), sx, sy (CSS px) }
 const lamps = [];
-let over = null; // the light under the cursor: { source, at }
+const lampRings = []; // the drops that have landed on them: { x, y (CSS px), t0, col, amp }
+const nextRing = new Map(); // source -> when its next drop is due
+const sent = new WeakSet(); // messages that have had their drop
+let over = null; // the spot under the cursor: { source, at }
 function readLamps(t) {
   lamps.length = 0;
   if (!dims) return;
-  const { H, ch } = dims, tm = clock();
+  const { H } = dims, tm = clock();
   const place = (i) => {
     const k = ((i % MAX_LAMPS) + MAX_LAMPS) % MAX_LAMPS, sp = SPOTS[k];
     const [bx, by] = toWater(sp[0] * dims.W, sp[1] * H);
-    // it drifts a little, and bobs
-    const wx = bx + (reduced ? 0 : 0.16 * Math.sin(t * 0.11 + k * 2.1)), wy = by + (reduced ? 0 : 0.14 * Math.sin(t * 0.09 + k * 1.3));
-    const [sx, sy] = toScreen(wx, wy);
-    return { wx, wy, sx, sy: sy + (reduced ? 0 : 0.3 * ch * Math.sin(t * 0.7 + k * 1.9)) };
+    return { wx: bx, wy: by, sx: sp[0] * dims.W, sy: sp[1] * H };
   };
   for (const a of apps.waiting) {
     if (lamps.length >= MAX_LAMPS) break;
     let lit = apps.lit(a);
-    // a message for this app: its light flares, and fades over the afterglow
-    for (const m of apps.messages) if (m.source === a.source && m.i < 8) lit *= 1 + 0.6 * apps.glow(m);
-    // the cursor resting on it drains it
+    const at = place(a.i);
+    // a message for this app: a bigger drop on its spot, and its tint is stronger over the afterglow
+    for (const m of apps.messages) {
+      if (m.source !== a.source || m.i >= 8) continue;
+      lit *= 1 + 0.6 * apps.glow(m);
+      if (!sent.has(m)) {
+        sent.add(m);
+        lampRings.push({ x: at.sx, y: at.sy, t0: tm, col: m.colour, amp: 1.8 });
+        nextRing.set(a.source, tm + LAMP_EVERY);
+      }
+    }
+    // its drop, every few seconds while it waits
+    const due = nextRing.get(a.source) ?? a.born + 0.3;
+    if (tm >= due) {
+      if (tm - due < 2) lampRings.push({ x: at.sx, y: at.sy, t0: tm, col: a.base, amp: 0.9 });
+      nextRing.set(a.source, tm + LAMP_EVERY);
+    }
+    // the cursor resting on the spot drains its tint
     if (over?.source === a.source) lit *= 1 - 0.5 * Math.min(1, (performance.now() - over.at) / 800);
-    lamps.push({ source: a.source, col: a.colour, lit, ...place(a.i) });
+    lamps.push({ source: a.source, col: a.colour, lit, ...at });
   }
+  for (const src of [...nextRing.keys()]) if (!apps.waiting.some((a) => a.source === src)) nextRing.delete(src);
   for (let k = leaving.length - 1; k >= 0; k--) {
     const l = leaving[k], age = tm - l.t0;
     if (age > 1.2) leaving.splice(k, 1);
     else if (lamps.length < MAX_LAMPS) lamps.push({ source: null, col: l.colour, lit: 0.5 * (1 - age / 1.2) ** 2, ...place(l.i) });
   }
-  // seen: the cursor rested 0.8 s on a light or on its reflection
+  // seen: the cursor rested 0.8 s on the spot
   if (!HOVER || !pointer.on) return void (over = null);
   const hit = lamps.find((l) => {
     if (!l.source) return false;
-    const dx = pointer.x - l.sx, dy = pointer.y - l.sy;
-    return Math.hypot(dx, dy) < 0.045 * H || (Math.abs(dx) < 0.04 * H && dy > 0 && dy < 0.15 * H);
+    return Math.hypot(pointer.x - l.sx, pointer.y - l.sy) < 0.045 * H;
   });
   if (!hit) over = null;
   else if (over?.source !== hit.source) over = { source: hit.source, at: performance.now() };
@@ -199,9 +224,8 @@ function layoutCells() {
     far: new Float32Array(n), keep: new Float32Array(n * NW), keepR: new Float32Array(n),
     // still water: how much sky it mirrors, and where its mirrored ray points
     fr0: new Float32Array(n), s0x: new Float32Array(n), s0y: new Float32Array(n),
-    // the cell's dice: for its character, its spark, and (for a floating light's reflection) its facet
+    // the cell's dice: for its character and its spark
     dice: new Float32Array(n), spark: new Float32Array(n),
-    fa: new Float32Array(n), fr: new Float32Array(n), fm: new Float32Array(n), fb: new Float32Array(n),
     // what a frame works out: light for the glyph, the point, the wash, the light's colour
     g: new Float32Array(n), s: new Float32Array(n), wash: new Float32Array(n * 3), col: new Float32Array(n * 3),
   };
@@ -226,10 +250,6 @@ function layoutCells() {
       const hb = hash(c, r, 4), h5 = hash(c, r, 5);
       cells.dice[i] = 0.7 + 0.6 * hash(c, r, 9);
       cells.spark[i] = h5 > 0.55 ? 0.3 + 1.2 * hb * hb : 0;
-      cells.fa[i] = TAU * hash(c, r, 1);
-      cells.fr[i] = 0.1 + 0.25 * hash(c, r, 3);
-      cells.fm[i] = 0.06 * Math.sqrt(-2 * Math.log(Math.max(1e-4, hash(c, r, 2)))) * (h5 > 0.8 ? 2.6 : 1);
-      cells.fb[i] = 0.45 + 1.55 * hb * hb;
     }
 }
 
@@ -250,6 +270,7 @@ function compute() {
   for (let i = 0; i < n; i++) {
     const wx = C.wx[i], wy = C.wy[i];
     let cr = G[0], cg = G[1], cb = G[2];
+    let tr = WA[0], tg = WA[1], tb = WA[2]; // the water's colour here
     const wwx = wx + 0.7 * Math.sin(wy * 0.31 + t * 0.07) + 0.3 * Math.sin(wy * 0.83 + wx * 0.4 + 1.3);
     const wwy = wy + 0.7 * Math.sin(wx * 0.27 - t * 0.05) + 0.3 * Math.sin(wx * 0.71 - wy * 0.3 + t * 0.04);
     const wrx = wwx + 0.14 * Math.sin(wwy * 2.3 + wwx * 0.9 + t * 0.3);
@@ -290,11 +311,15 @@ function compute() {
         }
       }
       if (msum > 1e-4) {
-        // a message's ring: its light is in the app's colour
-        const k = clamp01(msum * 5);
+        // a coloured ring (a message's, a waiting app's): its light is in the app's colour, and so,
+        // more softly, is the water it lifts
+        const k = clamp01(msum * 5), k2 = 0.5 * clamp01(msum * 1.3);
         cr += (mr / msum - cr) * k;
         cg += (mg / msum - cg) * k;
         cb += (mb / msum - cb) * k;
+        tr += (mr / msum - tr) * k2;
+        tg += (mg / msum - tg) * k2;
+        tb += (mb / msum - tb) * k2;
       }
     }
     // The light: how much sky this bit of water mirrors (more the flatter you see it), and how bright
@@ -319,47 +344,24 @@ function compute() {
     }
     glint *= 1 + 1.2 * fl;
     s *= 1 + 0.8 * fl;
-    // the floating lights: the light itself, and its reflection where the water tilts right for it
-    let lg = 0, ls = 0, wsum = 0, lr = 0, lgn = 0, lb = 0, hr = 0, hg = 0, hb = 0;
+    // waiting apps: a very faint tint of the app's colour in the water where its drops keep landing
+    let hr = 0, hg = 0, hb = 0;
     if (nl) {
       const cx = ((i % cols) + 0.5) * cw, cy = (Math.floor(i / cols) + 0.5) * ch;
-      const ma = C.fa[i] + t * C.fr[i], s0 = 0.001 * (2 - C.far[i]), ts = s0 + vr * 0.5;
       for (let q = 0; q < nl; q++) {
-        const Lm = lamps[q], ex = wx - Lm.wx, ey = wy - Lm.wy;
-        if (ex < -1.5 || ex > 1.5 || ey > 1 || ey < -STREAK - 0.6) continue;
-        const env = Math.exp(-((ex / 0.4) ** 2)) * smooth(-STREAK, -STREAK * 0.55, ey) * (1 - smooth(-0.1, 0.12, ey)) * (1 + (0.5 * ey) / STREAK);
-        // a wavering path of light: lit where the water's sideways tilt matches how far off the line it is
-        const lx = gx - ex * 0.7, ly = (gy + 0.03) * 0.6;
-        const tl = 0.0012 + vr;
-        let gj = 1.1 * env * (0.0012 / tl) * Math.exp(-(lx * lx + ly * ly) / (2 * tl));
-        const fx = lx + 0.6 * C.fm[i] * Math.cos(ma), fy = ly + 0.6 * C.fm[i] * Math.sin(ma), t3 = ts * 3;
-        let sj = smooth(0.2, 0.9, ((s0 * 3) / t3) * Math.exp(-(fx * fx + fy * fy) / (2 * t3))) * C.fb[i] * env;
-        const rx = cx - Lm.sx, ry = cy - Lm.sy, d = (rx * rx + ry * ry) / (ch * ch);
-        if (Math.abs(rx) < cw * 0.5 && Math.abs(ry) < ch * 0.5) sj += 1.6;
-        gj = (gj + 3 * Math.exp(-d / 0.3)) * Lm.lit;
-        sj *= Lm.lit;
-        const halo = Math.exp(-d / 14) * Lm.lit, wj = gj + POINT * sj + 0.5 * halo, wa = 0.16 * Math.min(gj, 2.6) + 0.3 * halo;
-        lg += gj + POINT * sj;
-        ls += sj;
-        wsum += wj;
-        lr += Lm.col[0] * wj, lgn += Lm.col[1] * wj, lb += Lm.col[2] * wj;
-        hr += Lm.col[0] * wa, hg += Lm.col[1] * wa, hb += Lm.col[2] * wa;
+        const Lm = lamps[q], rx = cx - Lm.sx, ry = cy - Lm.sy, d = (rx * rx + ry * ry) / (ch * ch);
+        if (d > 200) continue;
+        const a = 0.1 * Math.exp(-d / 40) * Lm.lit;
+        hr += Lm.col[0] * a, hg += Lm.col[1] * a, hb += Lm.col[2] * a;
       }
     }
     const sky = glint + POINT * s;
-    C.g[i] = sky + lg;
-    C.s[i] = s + ls;
+    C.g[i] = sky;
+    C.s[i] = s;
     const j = i * 3, base = (0.04 + 0.34 * water) * WATER_ON, glow = 0.16 * Math.min(glint, 2.6);
-    C.wash[j] = WA[0] * base + cr * glow + hr;
-    C.wash[j + 1] = WA[1] * base + cg * glow + hg;
-    C.wash[j + 2] = WA[2] * base + cb * glow + hb;
-    if (wsum > 1e-4) {
-      // lit mostly by a floating light: its colour
-      const k = wsum / (wsum + sky + 0.02);
-      cr += (lr / wsum - cr) * k;
-      cg += (lgn / wsum - cg) * k;
-      cb += (lb / wsum - cb) * k;
-    }
+    C.wash[j] = tr * base + cr * glow + hr;
+    C.wash[j + 1] = tg * base + cg * glow + hg;
+    C.wash[j + 2] = tb * base + cb * glow + hb;
     C.col[j] = cr;
     C.col[j + 1] = cg;
     C.col[j + 2] = cb;
@@ -378,8 +380,8 @@ uniform vec3 uGlint, uWater;
 uniform vec4 uDrop[${MAX_DROPS}]; // a ring: its middle on the water (x, z), how far out it is, how wide
 uniform vec4 uDropC[${MAX_DROPS}]; // its colour, 1 = a message's
 uniform vec4 uDropS[${MAX_DROPS}]; // where it landed on the screen (CSS px), how strong the ring is now, the landing's spark
-uniform vec4 uLamp[${MAX_LAMPS}]; // a floating light: on the water (x, z), on the screen (CSS px)
-uniform vec4 uLampC[${MAX_LAMPS}]; // its colour, how lit (0: none)
+uniform vec4 uLamp[${MAX_LAMPS}]; // a waiting app's spot: on the water (x, z), on the screen (CSS px)
+uniform vec4 uLampC[${MAX_LAMPS}]; // its colour, how strong its tint (0: none)
 layout(location = 0) out vec4 o0; // light for the glyph, the point, far
 layout(location = 1) out vec4 o1; // the wash
 layout(location = 2) out vec4 o2; // the light's colour
@@ -410,7 +412,7 @@ void main() {
   vec2 w = dir.xz * tH;
   float fw = tH * uCell.y / uRes.y * ${f1(FOV)} / -dir.y;
 
-  vec3 gcol = uGlint;
+  vec3 gcol = uGlint, wcol = uWater; // the light's colour, the water's
   vec2 ww = w + 0.7 * vec2(sin(w.y * 0.31 + uT * 0.07), sin(w.x * 0.27 - uT * 0.05)) + 0.3 * vec2(sin(w.y * 0.83 + w.x * 0.4 + 1.3), sin(w.x * 0.71 - w.y * 0.3 + uT * 0.04));
   vec2 wr = ww + 0.14 * vec2(sin(ww.y * 2.3 + ww.x * 0.9 + uT * 0.3), sin(ww.x * 2.1 - ww.y * 1.1 - uT * 0.25));
   vec2 g = vec2(0.0);
@@ -454,8 +456,12 @@ void main() {
       csum += uDropC[j].rgb * env * uDropC[j].a;
       msum += env * uDropC[j].a;
     }
-    // a message's ring: its light is in the app's colour
-    if (msum > 1e-4) gcol = mix(gcol, csum / msum, clamp(msum * 5.0, 0.0, 1.0));
+    // a coloured ring (a message's, a waiting app's): its light is in the app's colour, and so,
+    // more softly, is the water it lifts
+    if (msum > 1e-4) {
+      gcol = mix(gcol, csum / msum, clamp(msum * 5.0, 0.0, 1.0));
+      wcol = mix(wcol, csum / msum, 0.5 * clamp(msum * 1.3, 0.0, 1.0));
+    }
   }
   // The light: how much sky this bit of water mirrors (more the flatter you see it), and how bright
   // the sky is where its mirrored ray points
@@ -476,42 +482,20 @@ void main() {
   }
   glint *= 1.0 + 1.2 * uFlash;
   s *= 1.0 + 0.8 * uFlash;
-  // the floating lights: the light itself, and its reflection where the water tilts right for it
+  // waiting apps: a very faint tint of the app's colour in the water where its drops keep landing
   float far = smoothstep(9.0, 13.5, tH);
-  float ma = 6.2831853 * hash3(c.x, c.y, 1) + uT * (0.1 + 0.25 * hash3(c.x, c.y, 3));
-  float mr = 0.06 * sqrt(-2.0 * log(max(1e-4, hash3(c.x, c.y, 2)))) * (h5 > 0.8 ? 2.6 : 1.0);
-  float s0 = 0.001 * (2.0 - far), ts = s0 + vr * 0.5;
-  float lg = 0.0, ls = 0.0, wsum = 0.0;
-  vec3 lc = vec3(0.0), lh = vec3(0.0);
+  vec3 lh = vec3(0.0);
   for (int j = 0; j < ${MAX_LAMPS}; j++) {
     float lit = uLampC[j].a;
     if (lit <= 0.0) continue;
-    vec2 e = w - uLamp[j].xy;
-    if (abs(e.x) > 1.5 || e.y > 1.0 || e.y < -${f1(STREAK + 0.6)}) continue;
-    float q = e.x / 0.4;
-    float env = exp(-q * q) * smoothstep(-${f1(STREAK)}, -${f1(STREAK * 0.55)}, e.y) * (1.0 - smoothstep(-0.1, 0.12, e.y)) * (1.0 + 0.5 * e.y / ${f1(STREAK)});
-    vec2 l = vec2(g.x - e.x * 0.7, (g.y + 0.03) * 0.6);
-    float tl = 0.0012 + vr;
-    float gj = 1.1 * env * (0.0012 / tl) * exp(-dot(l, l) / (2.0 * tl));
-    vec2 fd = l + 0.6 * mr * vec2(cos(ma), sin(ma));
-    float t3 = ts * 3.0;
-    float sj = smoothstep(0.2, 0.9, (s0 * 3.0 / t3) * exp(-dot(fd, fd) / (2.0 * t3))) * (0.45 + 1.55 * hb * hb) * env;
     vec2 r = px - uLamp[j].zw;
     float d = dot(r, r) / (uCell.y * uCell.y);
-    if (abs(r.x) < uCell.x * 0.5 && abs(r.y) < uCell.y * 0.5) sj += 1.6;
-    gj = (gj + 3.0 * exp(-d / 0.3)) * lit;
-    sj *= lit;
-    float halo = exp(-d / 14.0) * lit, wj = gj + ${f1(POINT)} * sj + 0.5 * halo;
-    lg += gj + ${f1(POINT)} * sj;
-    ls += sj;
-    wsum += wj;
-    lc += uLampC[j].rgb * wj;
-    lh += uLampC[j].rgb * (0.16 * min(gj, 2.6) + 0.3 * halo);
+    if (d > 200.0) continue;
+    lh += uLampC[j].rgb * (0.1 * exp(-d / 40.0) * lit);
   }
   float sky = glint + ${f1(POINT)} * s;
-  o0 = vec4(sky + lg, s + ls, far, 1.0);
-  o1 = vec4(uWater * (0.04 + 0.34 * water) * uWaterOn + gcol * 0.16 * min(glint, 2.6) + lh, 1.0);
-  if (wsum > 1e-4) gcol = mix(gcol, lc / wsum, wsum / (wsum + sky + 0.02));
+  o0 = vec4(sky, s, far, 1.0);
+  o1 = vec4(wcol * (0.04 + 0.34 * water) * uWaterOn + gcol * 0.16 * min(glint, 2.6) + lh, 1.0);
   o2 = vec4(gcol, 1.0);
 }`;
 

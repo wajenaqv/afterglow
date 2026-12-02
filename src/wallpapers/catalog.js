@@ -61,8 +61,8 @@ export const DETAILS = {
   },
   pond: {
     about: "A still pond in the rain, seen from above under an overcast sky: pale water far off, dark water near you, and rings spreading from every drop.",
-    message: "One bigger drop lands, and its spark and the light on its rings are in the app's colour.",
-    waiting: "A light in the app's colour floats on the water. Rest your cursor on it and it goes out.",
+    message: "One bigger drop lands, and its spark and its rings are in the app's colour. If that app is waiting, it lands on the app's spot.",
+    waiting: "A steady drip: a drop in the app's colour keeps landing on the same spot every few seconds, and the water there holds a faint tint of the colour. Rest your cursor on the spot and it stops.",
     flash: "The rings brighten.",
     hover: "None.",
   },
@@ -225,7 +225,7 @@ export const WALLPAPERS = [
     tag: "nature",
     options: [
       { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
-      { key: "rain", label: "rain", choices: [["1.5", "light"], ["", "steady"], ["4", "heavy"]] },
+      { key: "rain", label: "rain", choices: [["1", "light"], ["", "steady"], ["3.5", "heavy"]] },
       { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
