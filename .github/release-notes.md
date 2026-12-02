@@ -1,8 +1,8 @@
 ### What's new
 
-- **Fixed: a second wallpaper over part of the screen.** When monitors switched off and came back, a leftover wallpaper window could sit over a corner of the main screen and keep running on its own. It no longer appears.
-- **Fixed: a finished job's light now goes out when you rest your cursor on it,** on every wallpaper. Before, lights for long jobs (such as a Claude Code session) stayed lit on the wallpaper.
-- **Shimmer is nearer the top** of the wallpaper list.
+- **New wallpaper, pond:** rain on a still pond, seen from above under an overcast sky. The far water is pale, the near water dark, and rings spread from every drop. It is built on shimmer's water, with shimmer's five palettes, and you can set the rain to light, steady or heavy.
+- **Messages land as a drop:** one bigger drop falls, and its spark and rings are in the app's colour.
+- **Waiting apps are a steady drip:** a drop in the app's colour keeps landing on the same spot every few seconds, and the water there holds a faint tint of the colour. Rest your cursor on the spot and it stops.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 
