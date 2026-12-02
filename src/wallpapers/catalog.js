@@ -67,9 +67,9 @@ export const DETAILS = {
     hover: "None.",
   },
   aurora: {
-    about: "Standing under the northern lights, looking up: wide curtains of light streaming up the sky towards a point above you, their folds travelling, their rays drifting and flickering. Many colours (green, violet high up, a magenta fold), or one teal ribbon curling up the sky.",
-    message: "A wave of the app's colour flows along the curtains, and the colour lingers behind it and fades.",
-    waiting: "A bright streak of rays in the app's colour stands in the sky, breathing. Rest your cursor on it for a moment to mark it seen.",
+    about: "Standing under the northern lights, looking up: a sky full of curtains made of upright rays, folding across the sky, the near ones tall, the far ones short and thin. Green low, magenta higher, violet at the top; the folds travel and the rays drift and flicker.",
+    message: "A surge of the app's colour flows along every curtain, leaving a faint trace of the colour that fades.",
+    waiting: "A few rays of one curtain burn in the app's colour, breathing, folding and drifting with it. Rest your cursor on them for a moment to mark them seen.",
     flash: "The whole sky brightens.",
     hover: "None.",
   },
@@ -243,7 +243,7 @@ export const WALLPAPERS = [
     about: "The northern lights overhead.",
     tag: "sky",
     options: [
-      { key: "tint", label: "palette", choices: [["", "many colours"], ["ribbon", "teal ribbon"], ["green", "AfterGlow green"]] },
+      { key: "tint", label: "palette", choices: [["", "many colours"], ["ribbon", "teal"], ["green", "AfterGlow green"]] },
       { key: "flow", label: "flow", choices: [["calm", "calm"], ["", "normal"], ["lively", "lively"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
