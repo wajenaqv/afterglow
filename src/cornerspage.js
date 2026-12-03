@@ -15,7 +15,7 @@
 
 import { hoverClock } from "./wallpapers/hoverclock.js";
 import { nowPlaying } from "./wallpapers/nowplaying.js";
-import { hoverCorners, labelFor, listHTML, calendarHTML } from "./wallpapers/hovercorners.js";
+import { hoverCorners, labelFor, listHTML, calendarHTML, cornerColours, dress, fadeLines } from "./wallpapers/hovercorners.js";
 import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
@@ -38,7 +38,7 @@ export const THINGS = {
   next: { name: "next wallpaper", kind: "does", about: "Switches to the next wallpaper in the rotation's list." },
   awake: { name: "keep awake", kind: "does", about: "Keeps the computer awake until you rest here again." },
 };
-const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two", cal_warn: "mark", cal_titles: "show" };
+const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two", cal_warn: "mark", cal_titles: "show", colour: "wallpaper", fade: false, haze: "soft", unlit: "faint" };
 // a song for the picture when nothing plays
 const SAMPLE = { player: "sample", player_name: "Sample", title: "Low Tide", artist: "Harbour Lights", album: "", playing: true, position_ms: 72000, length_ms: 214000, at: Date.now(), cover: "", song: "sample" };
 // a day of meetings for the picture when the calendar has none yet
@@ -135,7 +135,10 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       told[part] = key;
       tell(value);
     };
-    once("wall", wall(), (w) => clock.setWall(w));
+    once("wall", wall(), (w) => {
+      clock.setWall(w);
+      tryCorners.setWall(w);
+    });
     once("clock", { ...c, on: !!clockAt, corner: clockAt ?? c.corner, always: arranging || c.always }, (v) => clock.configure(v));
     // the card only hears about a new song (it decodes the cover again)
     const song = track?.title ? track : SAMPLE;
@@ -148,6 +151,7 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     const actions = Object.fromEntries(Object.entries(layout).filter(([, t]) => t !== "clock" && t !== "playing"));
     once("corners", { ...hover, corners: arranging ? {} : actions }, (v) => tryCorners.configure(v));
     still.hidden = !arranging;
+    const colours = cornerColours(hover, wall().wall, wall().tint);
     still.innerHTML = Object.entries(actions)
       .map(([corner, thing]) => {
         const right = corner.endsWith("right");
@@ -159,9 +163,10 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
             : thing === "calendar"
               ? calendarHTML(st.meetings?.length ? st.meetings : sampleMeetings(), { range: hover.cal_range })
               : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
-        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" || thing === "calendar" ? text : esc(text)}</pre>`;
+        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" || thing === "calendar" ? fadeLines(text, hover, colours) : esc(text)}</pre>`;
       })
       .join("");
+    for (const el of still.children) dress(el, hover, colours);
   }
 
   // The preview wallpaper is the page's real cost: it's loaded a moment after
@@ -282,6 +287,8 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       $("#cn-action-about").textContent = THINGS[here].about;
     }
     for (const b of $$("[data-hover]", page)) b.setAttribute("aria-pressed", String(String(hover[b.dataset.hover]) === b.dataset.v));
+    // one colour or a fade: only for the wallpaper's colours
+    for (const el of $$(".cn-fade-row", page)) el.hidden = hover.colour !== "wallpaper";
     // the calendar's panel: which accounts it reads, and what each choice does
     if (here === "calendar") {
       // one line per account, each with the one thing that gets it reading

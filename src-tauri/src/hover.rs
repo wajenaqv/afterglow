@@ -43,6 +43,11 @@ pub const CAL_TITLES: &[&str] = &["show", "busy"];
 pub const LIST_LINES: &[u32] = &[5, 8, 12];
 /// How long quiet lasts, in minutes (0 = until you end it)
 pub const QUIET_MINUTES: &[u32] = &[30, 60, 120, 0];
+/// The corners' look: their colour, the dark haze behind them, and how
+/// bright the unlit part of a label is
+pub const COLOURS: &[&str] = &["wallpaper", "white", "green"];
+pub const HAZES: &[&str] = &["none", "soft", "strong", "dark"];
+pub const UNLITS: &[&str] = &["faint", "bright"];
 
 /// Saved in settings.json (`hover`)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -67,6 +72,16 @@ pub struct Hover {
     pub cal_range: String,
     pub cal_warn: String,
     pub cal_titles: String,
+    /// What the corners are drawn in: wallpaper (its palette, made readable)
+    /// | white | green (the brand's). `fade`: the wallpaper's colours top to
+    /// bottom like the clock, instead of one. `haze`: a soft dark patch
+    /// behind the text (the now-playing card's), none | soft | strong | dark.
+    /// `unlit`: the not-yet-lit part of a label and the list's counts, faint |
+    /// bright.
+    pub colour: String,
+    pub fade: bool,
+    pub haze: String,
+    pub unlit: String,
 }
 
 impl Default for Hover {
@@ -81,6 +96,10 @@ impl Default for Hover {
             cal_range: "two".into(),
             cal_warn: "mark".into(),
             cal_titles: "show".into(),
+            colour: "wallpaper".into(),
+            fade: false,
+            haze: "soft".into(),
+            unlit: "faint".into(),
         }
     }
 }
@@ -104,6 +123,15 @@ impl Hover {
         }
         if !CAL_TITLES.contains(&self.cal_titles.as_str()) {
             self.cal_titles = d.cal_titles;
+        }
+        if !COLOURS.contains(&self.colour.as_str()) {
+            self.colour = d.colour;
+        }
+        if !HAZES.contains(&self.haze.as_str()) {
+            self.haze = d.haze;
+        }
+        if !UNLITS.contains(&self.unlit.as_str()) {
+            self.unlit = d.unlit;
         }
         self
     }
@@ -393,8 +421,9 @@ mod tests {
         corners.insert("middle".to_string(), "quiet".to_string());
         corners.insert("top-right".to_string(), "explode".to_string());
         corners.insert("bottom-left".to_string(), "".to_string());
-        let h = Hover { corners, quiet_minutes: 7, list_lines: 3, cal_range: "week".into(), ..Hover::default() }.tidy();
+        let h = Hover { corners, quiet_minutes: 7, list_lines: 3, cal_range: "week".into(), colour: "pink".into(), haze: "fog".into(), unlit: "x".into(), ..Hover::default() }.tidy();
         assert_eq!(h.cal_range, "two");
+        assert_eq!((h.colour.as_str(), h.haze.as_str(), h.unlit.as_str()), ("wallpaper", "soft", "faint"));
         assert_eq!(h.list_lines, 8);
         assert_eq!(h.corners.len(), 1);
         assert_eq!(h.corners["top-left"], "quiet");

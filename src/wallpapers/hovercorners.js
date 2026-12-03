@@ -27,6 +27,12 @@
 // it can unpause), and never in the clock's or the now-playing card's corner
 // (taken()). Nothing runs while no corner is set.
 //
+// Their look (hover.rs Hover: colour, fade, haze, unlit): the showing
+// wallpaper's colours made readable (default), white, or the brand's green;
+// a soft dark haze behind the text like the now-playing card's, so a
+// wallpaper's colours read on that wallpaper. App dots and the calendar's
+// amber keep their own colours whatever the choice.
+//
 // prefs: { corners: { "top-left": "quiet", ... } } (hover.rs Hover)
 // state(): what hover_state says; act(action): runs it, resolves to the line
 // to show.
@@ -122,6 +128,51 @@ export function cannot(action, st) {
   return null;
 }
 
+import { wallColours, legible, rowColour } from "./clockcolours.js";
+
+// ---- the look: colour, haze, unlit text ----
+const HAZE = { soft: [0.55, 18], strong: [0.74, 16], dark: [0.88, 12] }; // black's alpha, blur px
+const WHITE_GLOW = "220,228,224"; // white's glow and unlit text: a touch softer than white
+
+/** The corners' colours for these prefs and the showing wallpaper:
+ * null = the brand's green (the page's own --fg and --glow), "white", or
+ * [top, low] RGB, readable on black */
+export function cornerColours(prefs = {}, wall = "", tint = "", hue = null) {
+  const colour = prefs.colour ?? "wallpaper";
+  if (colour === "green") return null;
+  if (colour === "white") return "white";
+  const [top, low] = wallColours(wall, tint, hue);
+  return [legible(top), legible(low)];
+}
+
+/** Dress one corner element (label, list, mark, bracket or light) */
+export function dress(el, prefs = {}, colours, { haze = true } = {}) {
+  const set = (k, v) => (v == null ? el.style.removeProperty(k) : el.style.setProperty(k, v));
+  const one = colours === "white" ? [255, 255, 255] : colours?.[1];
+  set("--fg", one && `rgb(${one})`);
+  set("--glow", colours === "white" ? WHITE_GLOW : one && one.join(","));
+  set("--glow-a", colours === "white" ? "0.3" : null);
+  set("--hc-unlit", prefs.unlit === "bright" ? "0.5" : null);
+  const h = haze && HAZE[prefs.haze ?? "soft"];
+  el.classList.toggle("hc-haze", !!h);
+  set("--haze", h ? String(h[0]) : null);
+  set("--haze-blur", h ? `${h[1]}px` : null);
+}
+
+/** A list's lines faded top to bottom in the wallpaper's colours (prefs.fade),
+ * like the clock's digits; otherwise as it was */
+export function fadeLines(html, prefs = {}, colours) {
+  if (!prefs.fade || !Array.isArray(colours)) return html;
+  const lines = html.split("\n");
+  const unlit = prefs.unlit === "bright" ? 0.5 : 0.28;
+  return lines
+    .map((ln, y) => {
+      const c = rowColour(colours, y, lines.length, false, false);
+      return `<span style="--fg:rgb(${c});--glow:${c};color:rgba(${c},${unlit})">${ln}</span>`;
+    })
+    .join("\n");
+}
+
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const KEY = /Mac/.test(navigator.userAgent) ? "control" : "Ctrl";
 
@@ -150,9 +201,13 @@ function css() {
       position: absolute; pointer-events: none; z-index: 3; margin: 0;
       font: 400 13px/1.2 "JetBrains Mono", ui-monospace, Consolas, monospace;
       font-variant-ligatures: none; white-space: pre;
-      color: rgba(var(--glow), .28);
+      color: rgba(var(--glow), var(--hc-unlit, .28));
       opacity: 0; transition: opacity .35s ease;
     }
+    /* the haze: a soft dark patch behind the text, as behind the now-playing card */
+    .hc-haze::after { content: ""; position: absolute; z-index: -1; inset: -22px -28px; border-radius: 36px; pointer-events: none;
+      background: rgba(0, 0, 0, var(--haze, .55)); filter: blur(var(--haze-blur, 18px)); }
+    .hc-mark.hc-haze::after { inset: -12px -18px; }
     .hover-corner.on { opacity: 1; }
     .hover-corner.list { line-height: 1.5; }
     .hover-corner .cal-day { color: var(--bright); }
@@ -222,11 +277,14 @@ const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">":
 
 /**
  * frames: [{ x, y, w, h, paused }] in CSS px (host.js).
- * Returns { cursor(p | null), configure(prefs) }.
+ * wall: { wall, tint }, the wallpaper showing (for its colours).
+ * Returns { cursor(p | null), configure(prefs), setWall({ wall, tint }),
+ * setHue(i, hue) }.
  */
-export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [], root = document.body }) {
+export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [], root = document.body, wall = {} }) {
   css();
   let cfg = { corners: {}, ...prefs };
+  let showing = { wall: "", tint: "", ...wall };
 
   const make = (tag, cls) => {
     const el = document.createElement(tag);
@@ -254,7 +312,18 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     ask: 0,
     hideTimer: 0,
     fadeTimer: 0,
+    hue: null, // the big jellyfish's own hue on this monitor
   }));
+  // each monitor's corners in the look the prefs ask for
+  const coloursOf = (s) => cornerColours(cfg, showing.wall, showing.tint, s.hue);
+  function paint(s) {
+    const c = coloursOf(s);
+    dress(s.el, cfg, c);
+    dress(s.arc, cfg, c, { haze: false });
+    dress(s.glow, cfg, c, { haze: false });
+    for (const m of Object.values(s.marks)) dress(m, cfg, c);
+  }
+  spots.forEach(paint);
   const short = (corner) => corner.split("-").map((w) => w[0]).join(""); // "top-left" -> "tl"
   const boxW = () => (root === document.body ? innerWidth : root.clientWidth);
   const boxH = () => (root === document.body ? innerHeight : root.clientHeight);
@@ -334,7 +403,10 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
       for (const [corner, action] of Object.entries(cfg.corners ?? {})) {
         const text = cfg.on !== false && MARKS[action] && st && !taken().includes(corner) ? MARKS[action](st) : "";
         let m = s.marks[corner];
-        if (!m && text) m = s.marks[corner] = make("pre", "hc-mark");
+        if (!m && text) {
+          m = s.marks[corner] = make("pre", "hc-mark");
+          dress(m, cfg, coloursOf(s));
+        }
         if (!m) continue;
         if (text) {
           m.textContent = text;
@@ -458,7 +530,8 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
   // the "list" corner: shown while you stay, looked at again every so often
   function showList(s, st) {
     s.el.classList.add("list");
-    s.el.innerHTML = s.action === "calendar" ? calendarHTML(st.meetings, { range: cfg.cal_range, status: st.calendar_status }) : listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
+    const html = s.action === "calendar" ? calendarHTML(st.meetings, { range: cfg.cal_range, status: st.calendar_status }) : listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
+    s.el.innerHTML = fadeLines(html, cfg, coloursOf(s));
     clearTimeout(s.hideTimer);
     s.el.classList.add("on");
     clearTimeout(s.listTimer);
@@ -500,8 +573,24 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     configure(next) {
       cfg = { corners: {}, ...cfg, ...next };
       spots.forEach((s) => s.corner && leave(s));
+      spots.forEach(paint);
       marks();
       lookAgain();
+    },
+    // another wallpaper (or palette) is showing: its colours
+    setWall(next) {
+      showing = { wall: "", tint: "", ...next };
+      for (const s of spots) {
+        s.hue = null; // the new wallpaper says its own
+        paint(s);
+      }
+    },
+    // the big jellyfish's own hue on monitor i
+    setHue(i, hue) {
+      const s = spots[i];
+      if (!s || s.hue === hue) return;
+      s.hue = hue;
+      paint(s);
     },
   };
 }

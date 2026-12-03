@@ -93,6 +93,7 @@ const corners = hoverCorners(frames, tryHover ? { corners: { "top-left": "quiet"
   state: () => hoverState(),
   act: (action) => hoverAct(action),
   taken: takenCorners,
+  wall: { wall: config.wall, tint: tintOf(config.query) },
 });
 if (tryHover) window.__afterglowHover = { corners, fake }; // dev aid
 
@@ -105,6 +106,7 @@ const oled = oledCare(frames, { on: tryOled }, { darkAfter: tryOled ? 2000 : und
 // Settings or the tray picked another wallpaper: swap every frame's page
 function show({ wall, query }) {
   clock.setWall({ wall, tint: tintOf(query) });
+  corners.setWall({ wall, tint: tintOf(query) });
   wallNow = wall;
   hideClock();
   const src = pageFor(wall, query);
@@ -227,8 +229,10 @@ function watchRenderer(fr, i) {
   if (!root) return;
   const tell = () => {
     reportRenderer(i, root.dataset.renderer ?? "");
-    // the big jellyfish's hue, for the clock
-    clock.setHue(i, root.dataset.hue === undefined ? null : Number(root.dataset.hue));
+    // the big jellyfish's hue, for the clock and the corners
+    const hue = root.dataset.hue === undefined ? null : Number(root.dataset.hue);
+    clock.setHue(i, hue);
+    corners.setHue(i, hue);
   };
   fr.watch?.disconnect();
   fr.watch = new MutationObserver(tell);

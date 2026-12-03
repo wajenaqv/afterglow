@@ -105,6 +105,17 @@ const WALLS = {
 };
 export const wallColours = (wall, tint, hue = null) => (WALLS[wall] ?? jelly)(tint || "natural", hue);
 
+/** Small text in this colour reads on black: the hue kept, brightened to a
+ * floor of lightness (the hover corners; a palette's dark end, like marble's
+ * wine or the black hole's embers, would be lost otherwise) */
+export function legible(c) {
+  const k = 215 / Math.max(...c, 1);
+  let out = k > 1 ? c.map((v) => v * k) : c.slice();
+  const lum = (0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]) / 255;
+  if (lum < 0.45) out = out.map((v) => v + (255 - v) * ((0.45 - lum) / (1 - lum)));
+  return out.map(Math.round);
+}
+
 /** A colour of the page's (a CSS variable), as 0-255 RGB */
 function cssColour(name) {
   const probe = document.createElement("span");
