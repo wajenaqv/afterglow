@@ -142,6 +142,7 @@ pub fn open_stills_folder(app: AppHandle) -> Result<(), String> {
 /// a page can't open arbitrary links or programs.
 const LINKS: &[&str] = &[
     "https://github.com/wajenaqv/afterglow",
+    "https://heywajih.com/", // Settings' "made by" (index.html .made-by)
     "https://console.cloud.google.com/",
     "https://entra.microsoft.com/",
     "https://developer.spotify.com/dashboard",

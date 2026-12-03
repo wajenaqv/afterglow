@@ -126,6 +126,25 @@ body {
   margin: 10px 0 0 8px;
   font-size: 12px;
 }
+/* general → about: "made by" and the maker's MW ribbon, a link to heywajih.com */
+a.made-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dim);
+  text-decoration: none;
+  text-shadow: none;
+  transition: color 0.2s;
+}
+a.made-by svg {
+  width: 34px;
+  height: auto;
+}
+a.made-by:hover,
+a.made-by:focus-visible {
+  color: var(--on);
+}
 
 main {
   overflow-y: auto;

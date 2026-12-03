@@ -19,7 +19,7 @@ use std::sync::Mutex;
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::ManagerExt;
@@ -40,6 +40,8 @@ pub struct TrayItems {
     /// Pause ▸, by menu id
     pause: Mutex<Vec<(&'static str, CheckMenuItem<Wry>)>>,
     awake_line: Mutex<Option<AwakeLine>>,
+    /// The greyed line on top: what AfterGlow is doing (status_text)
+    status: Mutex<Option<MenuItem<Wry>>>,
 }
 
 /// The line on top of Keep awake ▸, only there while there's something to say
@@ -73,6 +75,58 @@ fn try_signal(_app: &AppHandle, what: &str) -> Option<Signal> {
     };
     let json = if n == 0 { r#"{"source":"simulator","kind":"clear"}"#.to_string() } else { format!(r#"{{"source":"simulator","kind":"unread","count":{n}}}"#) };
     serde_json::from_str(&json).ok()
+}
+
+/// The tray menu's top line (owner, 2026-12-03): the wallpaper, then whether
+/// it is paused and why, or how many apps are waiting. Kept fresh by a 2 s
+/// thread (status_loop), since a menu can't ask just before it opens.
+fn status_text(app: &AppHandle) -> String {
+    let host = app.state::<Host>();
+    let wallpaper = host.settings.lock().unwrap().wallpaper.clone();
+    let name = WALLPAPERS.iter().find(|(id, _)| *id == wallpaper).map(|(_, name)| *name).unwrap_or("AfterGlow");
+    // every screen's reason ("" = drawing), from the pause loop
+    let reasons: Vec<&'static str> = host.reasons.lock().unwrap().values().flatten().copied().collect();
+    let drawing = reasons.iter().any(|r| r.is_empty());
+    let paused = if host.user_paused.load(Ordering::Relaxed) {
+        Some("paused")
+    } else if drawing || reasons.is_empty() {
+        None
+    } else if reasons.contains(&"fullscreen") {
+        Some("paused: an app is fullscreen")
+    } else if reasons.contains(&"battery") {
+        Some("paused: on battery")
+    } else if reasons.contains(&"resting") {
+        Some("resting: you're away")
+    } else {
+        Some("paused: hidden by windows")
+    };
+    let waiting = crate::signals::all_lanterns(app).len();
+    let tail = match (paused, waiting) {
+        (Some(p), _) => p.to_string(),
+        _ if crate::hover::quiet(app) => "quiet".to_string(),
+        (None, 0) => "nothing waiting".to_string(),
+        (None, 1) => "1 app waiting".to_string(),
+        (None, n) => format!("{n} apps waiting"),
+    };
+    // in a menu, & underlines the next letter; && is a plain one
+    format!("{name} · {tail}").replace('&', "&&")
+}
+
+fn status_loop(app: AppHandle) {
+    let mut shown = String::new();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let text = status_text(&app);
+        if text != shown {
+            shown = text.clone();
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(item) = a.try_state::<TrayItems>().and_then(|i| i.status.lock().unwrap().clone()) {
+                    let _ = item.set_text(text);
+                }
+            });
+        }
+    }
 }
 
 fn tooltip(s: &Settings) -> String {
@@ -123,9 +177,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     }
     let open_settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit AfterGlow", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&wallpaper_menu, &pause_menu, &awake_menu, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
+    let status = MenuItem::with_id(app, "status", status_text(app), false, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
     if cfg!(debug_assertions) {
-        menu.insert(&try_menu, 1)?;
+        menu.insert(&try_menu, 3)?;
     }
 
     crate::updates::set_menu(app, menu.clone());
@@ -135,10 +190,21 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         rotate: Mutex::new(Some(rotate.clone())),
         pause: Mutex::new(vec![("pause", pause.clone()), ("pause-covered", covered.clone()), ("pause-fullscreen", fullscreen.clone()), ("pause-battery", battery.clone())]),
         awake_line: Mutex::new(Some(awake_line)),
+        status: Mutex::new(Some(status)),
     });
+    let a = app.clone();
+    std::thread::spawn(move || status_loop(a));
     sync(app); // Keep awake's "Off" depends on the saved apps
 
-    let mut tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(tooltip(&saved)).menu(&menu).show_menu_on_left_click(true);
+    // Windows: the usual tray manners, right click for the menu and a double
+    // click opens Settings (owner, 2026-12-03); a left click on its own does
+    // nothing. macOS: a menu bar icon opens its menu on a click.
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(tooltip(&saved)).menu(&menu).show_menu_on_left_click(cfg!(target_os = "macos"));
+    tray = tray.on_tray_icon_event(|icon, event| {
+        if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+            show_settings(icon.app_handle());
+        }
+    });
     // The AG logo made for small sizes (scripts/icon.js): green on a black
     // plate on Windows; a black template image on macOS, recoloured by the
     // menu bar for light and dark mode

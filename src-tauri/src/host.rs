@@ -115,7 +115,7 @@ pub struct Host {
     /// What each window was last told (to log changes)
     pub(crate) last_paused: Mutex<std::collections::HashMap<String, Vec<bool>>>,
     /// Why each window's monitors are paused ("" = running), for Settings → performance
-    reasons: Mutex<std::collections::HashMap<String, Vec<&'static str>>>,
+    pub(crate) reasons: Mutex<std::collections::HashMap<String, Vec<&'static str>>>,
     /// What draws each monitor ("gpu" or "cpu"), as its wallpaper reported
     renderers: Mutex<std::collections::HashMap<(String, usize), String>>,
     /// Bumped on every rebuild, so new windows get fresh labels (a label
