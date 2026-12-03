@@ -115,6 +115,20 @@ export const DETAILS = {
     flash: "The whole sheet lights up.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  marble: {
+    about: "Bands of light combed through dark liquid, like marbled paper, each with a satin sheen along it: they bunch where the flow squeezes them and fade into dark pools. It drifts slowly.",
+    message: "A drop of the app's colour runs along one band, spreading as it fades.",
+    waiting: "Each app keeps a stretch of one band lit in its colour, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
+    flash: "Every band brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  satin: {
+    about: "Big soft folds of satin, wine where the light catches them and dark green in the hollows, with fine streaks running along every fold. The folds sway slowly.",
+    message: "A sheen of the app's colour slides across the folds and fades.",
+    waiting: "Each app keeps a patch of a fold lit in its colour, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The whole cloth brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   startrails: {
     about: "A long exposure of the night sky: the stars turn slowly round the pole star, each leaving a thin arc of light, above dark mountains.",
     message: "One star's trail lights up in the app's colour, then fades.",
@@ -268,6 +282,22 @@ export const WALLPAPERS = [
     tag: "abstract",
     // blues by default, unlike silk (palettes.js drapeTint)
     options: [{ key: "tint", label: "palette", choices: [["", "blues"], ["pink", "purple pink"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "marble",
+    name: "marble",
+    about: "Lines of light combed through dark liquid.",
+    tag: "abstract",
+    options: [{ key: "tint", label: "palette", choices: [["", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "satin",
+    name: "satin",
+    about: "Soft folds of satin catching the light.",
+    tag: "abstract",
+    options: [{ key: "tint", label: "palette", choices: [["", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

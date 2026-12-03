@@ -1,8 +1,8 @@
 ### What's new
 
-- **Tray icon:** on Windows, double-click the AG icon to open Settings; right-click it for the menu.
-- **Status line in the tray menu:** the top line says what AfterGlow is doing: the wallpaper, then how many apps are waiting, or that it is paused and why.
-- **Made by:** Settings → general → about has a small "made by" link to heywajih.com.
+- **Two new wallpapers, marble and satin:** after the author's own hand-made wallpapers. Marble is bands of wine-coloured light combed through dark liquid; satin is big soft folds of cloth. Both are drawn in small, dense characters with a soft sheen along every band and fold.
+- **They react like the others:** a message runs along a band (marble) or slides across the folds (satin) in the app's colour; a waiting app keeps a band or a patch lit until you rest the cursor on it.
+- **Palettes:** wine, cool, warm, grey and AfterGlow green.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 

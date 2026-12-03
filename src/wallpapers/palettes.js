@@ -102,6 +102,18 @@ export const SHIMMER = {
   green: { water: [0.04, 0.28, 0.17], glint: [0.49, 1.0, 0.75] },
 };
 
+// Marble and satin (after the owner's hand-made wallpapers): the light's colour,
+// its brightest, and the dark tint in the pools and hollows. natural = the
+// owner's wine on black with a teal shadow
+export const MARBLE = {
+  natural: { line: [0.62, 0.07, 0.3], hi: [1.0, 0.42, 0.64], shade: [0.02, 0.13, 0.14] },
+  cool: { line: [0.2, 0.4, 0.95], hi: [0.72, 0.88, 1.0], shade: [0.12, 0.03, 0.16] },
+  warm: { line: [0.85, 0.3, 0.08], hi: [1.0, 0.76, 0.42], shade: [0.02, 0.05, 0.12] },
+  grey: { line: [0.55, 0.57, 0.62], hi: [0.95, 0.96, 1.0], shade: [0.05, 0.06, 0.08] },
+  green: { line: [0.2, 1.0, 0.6], hi: [0.6, 1.0, 0.8], shade: [0.02, 0.06, 0.12] },
+};
+export const SATIN = MARBLE;
+
 // Sakura
 export const SAKURA = {
   natural: { pale: [1.0, 0.86, 0.92], petal: [1.0, 0.62, 0.78], deep: [0.95, 0.36, 0.56], heart: [1.0, 0.4, 0.55], bark: [0.5, 0.34, 0.36], leaf: [0.42, 0.48, 0.22], moon: [0.85, 0.88, 0.95], anther: [1.0, 0.84, 0.5] },
