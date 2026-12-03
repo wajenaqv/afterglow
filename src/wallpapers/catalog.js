@@ -308,6 +308,18 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
+    id: "planet",
+    name: "planet",
+    about: "A glowing ringed planet made of specks of light.",
+    tag: "sky",
+    options: [
+      { key: "look", label: "light", choices: [["", "rim"], ["lantern", "lantern"], ["crescent", "crescent"]] },
+      { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
+      { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
     id: "currents",
     name: "currents",
     about: "Strands of light combed by a slow current.",
@@ -354,18 +366,6 @@ export const WALLPAPERS = [
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] },
       { key: "pose", label: "cat", choices: [["", "all of them"], ["sitting", "sitting"], ["sleeping", "sleeping"], ["loaf", "loaf"], ["peeking", "peeking"], ["reaching", "reaching for a star"], ["walking", "trotting"], ["stretching", "stretching"], ["yarn", "with yarn"], ["pair", "two in love"]] },
       fx("shooting star"),
-    ],
-    reacts: ["pulse", "lanterns", "flash"],
-  },
-  {
-    id: "planet",
-    name: "planet",
-    about: "A glowing ringed planet made of specks of light.",
-    tag: "sky",
-    options: [
-      { key: "look", label: "light", choices: [["", "rim"], ["lantern", "lantern"], ["crescent", "crescent"]] },
-      { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
-      { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },
