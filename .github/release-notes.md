@@ -4,8 +4,6 @@
 - **They react like the others:** a message runs along a band (marble) or slides across the folds (satin) in the app's colour; a waiting app keeps a band or a patch lit until you rest the cursor on it.
 - **Palettes:** wine, cool, warm, grey and AfterGlow green.
 
-On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
-
 **[afterglow.heywajih.com](https://afterglow.heywajih.com)** has the install lines with a Copy button.
 
 ### Windows
