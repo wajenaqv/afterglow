@@ -66,6 +66,7 @@ export default defineConfig({
         drape: resolve(import.meta.dirname, "wallpapers/drape.html"),
         startrails: resolve(import.meta.dirname, "wallpapers/startrails.html"),
         blackhole: resolve(import.meta.dirname, "wallpapers/blackhole.html"),
+        planet: resolve(import.meta.dirname, "wallpapers/planet.html"),
         radar: resolve(import.meta.dirname, "wallpapers/radar.html"),
         circuit: resolve(import.meta.dirname, "wallpapers/circuit.html"),
         silicon: resolve(import.meta.dirname, "wallpapers/silicon.html"),

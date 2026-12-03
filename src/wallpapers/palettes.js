@@ -121,6 +121,16 @@ export const MARBLE = {
 export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
 delete SATIN.emerald; // it's satin's natural
 
+// Planet: two colours, the first at the top of the globe and the rings' rim,
+// the second at the bottom and the inner rings. natural = the jellies' pink to violet
+export const PLANET = {
+  natural: { a: [1.0, 0.56, 0.78], b: [0.5, 0.4, 1.0] },
+  cool: { a: [0.85, 0.97, 1.0], b: [0.25, 0.55, 1.0] },
+  warm: { a: [1.0, 0.85, 0.5], b: [1.0, 0.3, 0.15] },
+  grey: { a: [0.97, 0.97, 1.0], b: [0.5, 0.53, 0.6] },
+  green: { a: [0.92, 1.0, 0.96], b: [0.2, 1.0, 0.6] },
+};
+
 // Sakura
 export const SAKURA = {
   natural: { pale: [1.0, 0.86, 0.92], petal: [1.0, 0.62, 0.78], deep: [0.95, 0.36, 0.56], heart: [1.0, 0.4, 0.55], bark: [0.5, 0.34, 0.36], leaf: [0.42, 0.48, 0.22], moon: [0.85, 0.88, 0.95], anther: [1.0, 0.84, 0.5] },

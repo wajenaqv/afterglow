@@ -143,6 +143,13 @@ export const DETAILS = {
     flash: "The ring and the disk flare.",
     hover: "None.",
   },
+  planet: {
+    about: "A ringed planet made of specks of light, in two colours. The globe turns slowly, the dust of the rings goes round, and the planet's shadow falls across them. Rim is a dark globe with a glowing edge; lantern glows from inside; crescent is lit from behind, a thin bright sliver with a wide shadow across the rings.",
+    message: "The app's colour runs outward through the rings and the glow round the globe takes it, then fades.",
+    waiting: "Each app lights one lane of the rings in its colour (a small moon when there are no rings). Rest your cursor on it for a moment to mark it seen.",
+    flash: "The whole planet brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   radar: {
     about: "A phosphor radar screen: the beam sweeps round, and everything it passes flares and slowly fades. Range rings, bearings, a stretch of coast.",
     message: "A new contact comes in from the rim in the app's colour.",
@@ -347,6 +354,18 @@ export const WALLPAPERS = [
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] },
       { key: "pose", label: "cat", choices: [["", "all of them"], ["sitting", "sitting"], ["sleeping", "sleeping"], ["loaf", "loaf"], ["peeking", "peeking"], ["reaching", "reaching for a star"], ["walking", "trotting"], ["stretching", "stretching"], ["yarn", "with yarn"], ["pair", "two in love"]] },
       fx("shooting star"),
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "planet",
+    name: "planet",
+    about: "A glowing ringed planet made of specks of light.",
+    tag: "sky",
+    options: [
+      { key: "look", label: "light", choices: [["", "rim"], ["lantern", "lantern"], ["crescent", "crescent"]] },
+      { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
+      { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },

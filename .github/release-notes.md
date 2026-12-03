@@ -1,8 +1,7 @@
 ### What's new
 
-- **Corners in the wallpaper's colours:** the hover corners (the waiting list, the actions, the calendar) now take the colours of the wallpaper that's showing, with a soft dark haze behind the text so they stay readable, like the now playing card. Prefer the old look? Settings → corners → for every corner: white or green, one colour or a fade, how strong the haze is, and how bright the unlit text is.
-- **Satin in emerald:** satin now has its own colour, deep green with a jade sheen, so it no longer looks like marble. Wine is still in its palettes, and marble gets emerald as a choice.
-- **Updates line:** Settings → general no longer shows an empty updates line before the first check; it says it hasn't checked yet, or that looking for updates is off.
+- **New wallpaper, planet:** one glowing ringed planet in two colours, drawn in characters by how bright each spot is. The globe turns slowly, the rings' dust goes round, and the planet's shadow falls across the rings. Three ways of lighting it (rim, lantern, crescent), with or without rings, in five palettes.
+- **How it reacts:** a message's colour runs outward through the rings while the glow round the globe takes it; every waiting app lights one lane of the rings in its colour. Rest your cursor on a lane for a moment to mark it seen.
 
 **[afterglow.heywajih.com](https://afterglow.heywajih.com)** has the install lines with a Copy button.
 

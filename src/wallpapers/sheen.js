@@ -25,7 +25,9 @@
 //     frame(t, dims)             each frame before drawing: reactions, the hover test
 //     bind(gl, u, dims)          the GPU: set the scene's uniforms
 //     layout(dims)               optional, after every resize
-//     look                       { wash, wexp, wpow, lift, t0, gain, base }
+//     look                       { wash, wexp, wpow, lift, t0, gain, base }; with ramp: "...",
+//                                characters by brightness from that ramp instead of strokes
+//                                (planet.js): faint cells break up into specks
 //   })
 //
 // The scene maths runs once per character cell, never per pixel.
@@ -124,6 +126,14 @@ export function startSheen(scene) {
   const JSCALE = (LOOK.jitter ?? JITTER) / JITTER; // degrees over which two characters mix at a turn
   const WHITE = LOOK.white ?? 0.6; // how fast the brightest characters turn white
   const DICE = LOOK.dice ?? 0.4; // how much a cell's brightness varies by chance (grain)
+  // a scene may ask for characters by brightness (a ramp, faintest first) instead of strokes along its lines
+  const CHARS = LOOK.ramp ?? RAMP, NR = CHARS.length, BY_TONE = !!LOOK.ramp;
+  const toneOf = (g) => 1 - Math.exp(-1.7 * g);
+  // which of the ramp for character light g (h: the cell's dice, 0..1), or -1: faint light breaks up into specks
+  const toneSlot = (g, h) => {
+    const v = toneOf(g);
+    return g < 0.02 || (v < 0.16 && h > (v / 0.16) ** 1.3) ? -1 : Math.min(NR - 1, Math.floor(v ** 0.85 * NR));
+  };
   // a cell's character light: its own light, plus how far it stands above the light round it
   const glyphLight = (Y, avg, dice) => (Math.max(Y - LOOK.lift * avg - LOOK.t0, 0) * LOOK.gain + LOOK.base * Y) * dice;
 
@@ -145,8 +155,8 @@ export function startSheen(scene) {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         scene.light(((c + 0.5) * cw) / H, ((r + 0.5) * ch) / H, pix, o, d, c, r);
-        const Y = 0.3 * o[0] + 0.59 * o[1] + 0.11 * o[2];
         const m = Math.max(o[0], o[1], o[2], 1e-3);
+        const Y = BY_TONE ? Math.max(o[0], o[1], o[2]) : 0.3 * o[0] + 0.59 * o[1] + 0.11 * o[2]; // a ramp goes by the light's strength, whatever its colour
         C.y[i] = Y;
         const dl = Math.hypot(d[0], d[1]);
         C.dir[i * 2] = dl > 1e-9 ? d[0] / dl : 0;
@@ -212,9 +222,9 @@ void main() {
   vec2 P = (vec2(c) + 0.5) * uCell / uRes.y;
   vec2 dir;
   vec3 o = cellLight(P, uCell / uRes.y, dir);
-  float Y = dot(o, vec3(0.3, 0.59, 0.11));
+  float Y = ${BY_TONE ? "max(o.r, max(o.g, o.b))" : "dot(o, vec3(0.3, 0.59, 0.11))"};
   float dl = length(dir);
-  o0 = vec4(Y, dl > 1e-9 ? dir / dl : vec2(0.0), float((c.x * 3 + c.y * 5) & 7) / 8.0 - 0.4375);
+  o0 = vec4(Y, dl > 1e-9 ? dir / dl : vec2(0.0), ${BY_TONE ? "hash3(c.x, c.y, 11)" : "float((c.x * 3 + c.y * 5) & 7) / 8.0 - 0.4375"});
   o1 = vec4(${f1(LOOK.wash)} * pow(1.0 - exp(-${f1(LOOK.wexp)} * o), vec3(${f1(LOOK.wpow)})), Y);
   o2 = vec4(o / max(max(o.r, max(o.g, o.b)), 1e-3), ${f1(1 - DICE / 2)} + ${f1(DICE)} * hash3(c.x, c.y, 8));
 }`;
@@ -234,10 +244,16 @@ void main() {
   vec3 col = texture(uL1, css / (uCell * vec2(size))).rgb;
   vec4 here = texelFetch(uL0, c, 0), rgbDice = texelFetch(uL2, c, 0);
   float g = (max(here.x - ${f1(LOOK.lift)} * texelFetch(uL1, c, 0).a - ${f1(LOOK.t0)}, 0.0) * ${f1(LOOK.gain)} + ${f1(LOOK.base)} * here.x) * rgbDice.a;
+${BY_TONE ? `
+  float v = 1.0 - exp(-1.7 * g);
+  float slot = g < 0.02 || (v < 0.16 && here.w > pow(v / 0.16, 1.3)) ? -1.0 : min(${f1(NR - 1)}, floor(pow(v, 0.85) * ${f1(NR)}));
+  if (slot >= 0.0) {
+    vec3 ink = rgbDice.rgb * min(1.0, 0.1 + 1.05 * pow(v, 1.5));
+    ink = mix(ink, vec3(1.0), 0.35 * smoothstep(0.75, 1.0, v));` : `
   float slot = slotFor(${EQ === "always" ? `(g < ${f1(E_DOT)} ? g : 1.0)` : EQ ? "g" : "min(g, 0.9)"}, here.yz, here.w * ${f1(JSCALE)});
   if (slot >= 0.0) {
     vec3 ink = rgbDice.rgb * (0.1 + 0.9 * clamp(g * 0.9, 0.0, 1.0));
-    ink = mix(ink, vec3(1.0), clamp((g - 1.2) * ${f1(WHITE)}, 0.0, 0.85));
+    ink = mix(ink, vec3(1.0), clamp((g - 1.2) * ${f1(WHITE)}, 0.0, 0.85));`}
     vec3 q = clamp(floor(ink * 255.0 + 0.5), 0.0, 255.0); // whole bytes, like the CPU's (steps of 6 made dim colours jump in hue)
     col += q / 255.0 * glyphInk(slot, q, (css - vec2(c) * uCell) * uDpr);
   }
@@ -276,7 +292,7 @@ void main() {
         gl.bindFramebuffer(gl.FRAMEBUFFER, sfbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, soft, 0);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        g = { tex, fbo, soft, sfbo, ...buildAtlas(gl, atlas, RAMP, { cw, ch, dpr, fontPx, font }) };
+        g = { tex, fbo, soft, sfbo, ...buildAtlas(gl, atlas, CHARS, { cw, ch, dpr, fontPx, font }) };
       },
       draw(t) {
         if (!g) return;
@@ -348,7 +364,7 @@ void main() {
       mh = Math.round(ch * dpr);
       const sw = Math.ceil(cw * dpr) + 1, sh = Math.ceil(ch * dpr) + 1;
       const m = document.createElement("canvas");
-      m.width = sw * RAMP.length;
+      m.width = sw * NR;
       m.height = sh * LEVELS;
       const mx = m.getContext("2d", { alpha: false, willReadFrequently: true });
       mx.fillStyle = "rgb(0,0,0)";
@@ -359,12 +375,12 @@ void main() {
       for (let level = 0; level < LEVELS; level++) {
         const v = Math.round(((level + 0.5) / LEVELS) * 255);
         mx.fillStyle = `rgb(${v},${v},${v})`;
-        [...RAMP].forEach((chr, i) => mx.fillText(chr, i * sw, level * sh));
+        [...CHARS].forEach((chr, i) => mx.fillText(chr, i * sw, level * sh));
       }
       const d = mx.getImageData(0, 0, m.width, m.height).data;
       for (let level = 0; level < LEVELS; level++) {
         const v = Math.round(((level + 0.5) / LEVELS) * 255);
-        for (let i = 0; i < RAMP.length; i++) {
+        for (let i = 0; i < NR; i++) {
           const mask = new Uint8Array(mw * mh);
           for (let y = 0; y < mh; y++)
             for (let x = 0; x < mw; x++) mask[y * mw + x] = Math.min(255, (d[((level * sh + y) * m.width + i * sw + x) * 4] / v) * 255);
@@ -409,13 +425,14 @@ void main() {
         for (let r = 0; r < rows; r++)
           for (let c = 0; c < cols; c++) {
             const i = r * cols + c, g = glyphLight(C.y[i], C.soft[i * 4 + 3], C.dice[i]);
-            const slot = slotFor(EQ === "always" ? (g < E_DOT ? g : 1) : EQ ? g : Math.min(g, 0.9), C.dir[i * 2], C.dir[i * 2 + 1], angleDice(c, r) * JSCALE);
+            const slot = BY_TONE ? toneSlot(g, hash(c, r, 11)) : slotFor(EQ === "always" ? (g < E_DOT ? g : 1) : EQ ? g : Math.min(g, 0.9), C.dir[i * 2], C.dir[i * 2 + 1], angleDice(c, r) * JSCALE);
             if (slot < 0) continue;
-            const j = i * 3, k = 0.1 + 0.9 * clamp01(g * 0.9), wh = Math.min(0.85, Math.max(0, (g - 1.2) * WHITE));
+            const v = toneOf(g), j = i * 3;
+            const k = BY_TONE ? Math.min(1, 0.1 + 1.05 * v ** 1.5) : 0.1 + 0.9 * clamp01(g * 0.9), wh = BY_TONE ? 0.35 * smooth(0.75, 1, v) : Math.min(0.85, Math.max(0, (g - 1.2) * WHITE));
             const q = (v) => Math.max(0, Math.min(255, Math.round((v * k + (1 - v * k) * wh) * 255)));
             const R = q(C.col[j]), G = q(C.col[j + 1]), B = q(C.col[j + 2]);
             const lvl = Math.min(LEVELS - 1, Math.floor(((0.2126 * R + 0.7152 * G + 0.0722 * B) / 255) * LEVELS));
-            const M = masks[lvl * RAMP.length + slot], x0 = c * mw, y0 = r * mh;
+            const M = masks[lvl * NR + slot], x0 = c * mw, y0 = r * mh;
             const xn = Math.min(mw, lw - x0), yn = Math.min(mh, lh - y0);
             for (let py = 0; py < yn; py++)
               for (let px = 0, p = ((y0 + py) * lw + x0) * 4, m = py * mw; px < xn; px++, p += 4, m++) {
