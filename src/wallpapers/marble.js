@@ -19,7 +19,7 @@
 // bright shoulder, fine streaks along it. ?look=lines is the first look: every
 // crest a hairline with dark between.
 //
-// Options: ?tint=natural|cool|warm|grey|green ?look=lines ?debug
+// Options: ?tint=natural (wine)|emerald|cool|warm|grey|green ?look=lines ?debug
 
 import { params, hash } from "./common.js";
 import { startSheen, vnq as vn, f1, smooth } from "./sheen.js";

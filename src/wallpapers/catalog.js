@@ -123,7 +123,7 @@ export const DETAILS = {
     hover: "None: the cursor only marks waiting apps as seen.",
   },
   satin: {
-    about: "Big soft folds of satin, wine where the light catches them and dark green in the hollows, with fine streaks running along every fold. The folds sway slowly.",
+    about: "Big soft folds of satin, emerald where the light catches them and near-black in the hollows, with fine streaks running along every fold. The folds sway slowly.",
     message: "A sheen of the app's colour slides across the folds and fades.",
     waiting: "Each app keeps a patch of a fold lit in its colour, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
     flash: "The whole cloth brightens.",
@@ -289,7 +289,7 @@ export const WALLPAPERS = [
     name: "marble",
     about: "Lines of light combed through dark liquid.",
     tag: "abstract",
-    options: [{ key: "tint", label: "palette", choices: [["", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    options: [{ key: "tint", label: "palette", choices: [["", "wine"], ["emerald", "emerald"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -297,7 +297,7 @@ export const WALLPAPERS = [
     name: "satin",
     about: "Soft folds of satin catching the light.",
     tag: "abstract",
-    options: [{ key: "tint", label: "palette", choices: [["", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    options: [{ key: "tint", label: "palette", choices: [["", "emerald"], ["wine", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

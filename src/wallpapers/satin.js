@@ -1,6 +1,6 @@
 // Satin: big soft folds of cloth, after the owner's own hand-made wallpapers:
-// wine where the light catches a fold, near-black green in the hollows, fine
-// streaks running along every fold. The folds sway slowly.
+// emerald where the light catches a fold (wine, the originals' colour, is a choice),
+// near-black in the hollows, fine streaks running along every fold. The folds sway slowly.
 //
 // The folds are bands across one direction, bent by noise; a fold's light is
 // a soft side (diffuse) and a narrow bright shoulder (the satin's sheen). A
@@ -13,7 +13,7 @@
 // breathing (rest the cursor on it 0.8 s to mark it seen); a flash brightens
 // the cloth.
 //
-// Options: ?tint=natural|cool|warm|grey|green ?debug
+// Options: ?tint=natural (emerald)|wine|cool|warm|grey|green ?debug
 
 import { params, hash } from "./common.js";
 import { startSheen, vn, smooth } from "./sheen.js";
@@ -153,7 +153,7 @@ vec3 cellLight(vec2 P, vec2 pix, out vec2 dir) {
 }`;
 
 startSheen({
-  label: "Soft folds of satin, wine where the light catches them and dark green in the hollows, drawn in glowing characters over a soft wash of light.",
+  label: "Soft folds of satin, emerald where the light catches them and near-black in the hollows, drawn in glowing characters over a soft wash of light.",
   debug: "satin",
   glsl: LIGHT_GLSL,
   light,

@@ -104,15 +104,22 @@ export const SHIMMER = {
 
 // Marble and satin (after the owner's hand-made wallpapers): the light's colour,
 // its brightest, and the dark tint in the pools and hollows. natural = the
-// owner's wine on black with a teal shadow
+// owner's wine on black with a teal shadow; emerald = deep green with a jade
+// sheen (satin's own colour, picked 2026-12-03; marble keeps wine)
+const WINE = { line: [0.62, 0.07, 0.3], hi: [1.0, 0.42, 0.64], shade: [0.02, 0.13, 0.14] };
+const EMERALD = { line: [0.02, 0.46, 0.28], hi: [0.52, 0.98, 0.74], shade: [0.02, 0.05, 0.1] };
 export const MARBLE = {
-  natural: { line: [0.62, 0.07, 0.3], hi: [1.0, 0.42, 0.64], shade: [0.02, 0.13, 0.14] },
+  natural: WINE,
+  emerald: EMERALD,
   cool: { line: [0.2, 0.4, 0.95], hi: [0.72, 0.88, 1.0], shade: [0.12, 0.03, 0.16] },
   warm: { line: [0.85, 0.3, 0.08], hi: [1.0, 0.76, 0.42], shade: [0.02, 0.05, 0.12] },
   grey: { line: [0.55, 0.57, 0.62], hi: [0.95, 0.96, 1.0], shade: [0.05, 0.06, 0.08] },
   green: { line: [0.2, 1.0, 0.6], hi: [0.6, 1.0, 0.8], shade: [0.02, 0.06, 0.12] },
 };
-export const SATIN = MARBLE;
+// Satin: emerald by default, so it doesn't look like marble
+// (docs/ideas/satin-colours-mockup.html); wine is a choice
+export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
+delete SATIN.emerald; // it's satin's natural
 
 // Sakura
 export const SAKURA = {
