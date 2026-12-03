@@ -78,10 +78,12 @@ const BEAM = 6; // seconds for the beam to go round
  * 0..1, or null for the natural palette. Returns { react(reaction),
  * onLayout(fn({ bottom }) in CSS px) }.
  */
-export function startGlowClock({ kind, tint = "natural", colours = null, hours = "auto", size = 1, fps = 20 }) {
+export function startGlowClock({ kind, tint = "natural", colours = null, solid = false, hours = "auto", size = 1, fps = 20 }) {
   const tube = kind === "tube", eclipse = kind === "eclipse";
   const own = tint === "custom" && colours ? { hot: mix(colours[1], WHITE, 0.8), glow: colours[1], cool: colours[1].map((v) => v * 0.45) } : null;
-  const P = own ?? PHOSPHORS[tint] ?? PHOSPHORS.natural, GRAD = colours ?? JELLY;
+  const P = own ?? PHOSPHORS[tint] ?? PHOSPHORS.natural, GRAD0 = colours ?? JELLY;
+  // solid fill: one colour, also for the natural palette's own gradient
+  const GRAD = solid ? [mix(GRAD0[0], GRAD0[1], 0.85), mix(GRAD0[0], GRAD0[1], 0.85)] : GRAD0;
   let dims = null, K = 1, shown = "", cur = null, old = null, turnedAt = -1e9, placed = null, bottom = 0.6;
   let gain = 1;
   let message = null, flashAt = -1e9; // message: { colour, at, tau }, real seconds

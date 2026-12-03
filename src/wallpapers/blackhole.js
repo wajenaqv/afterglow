@@ -17,8 +17,8 @@
 // stars; the tracing runs once per screen size, a slice each frame so the
 // first frames don't stall.
 //
-// Views (?view=, the page defaults to trails, see blackholetrails.js): gargantua, nearly edge-on; whirlpool, seen from
-// higher up with spiral arms of gas falling in.
+// Views (?view=, the page defaults to trails, see blackholetrails.js): gargantua, nearly edge-on (whirlpool, seen from
+// higher up, was removed: owner, 2026-12-03).
 //
 // No hover effect: the cursor only marks a waiting app seen.
 //
@@ -33,7 +33,7 @@
 // (cells.js), which the CPU draws as text and the GPU from a texture, so the
 // two renderers can't drift apart.
 //
-// Options: ?view=gargantua|whirlpool ?tint=fire|natural|cool|green
+// Options: ?view=gargantua ?tint=fire|natural|cool|green
 
 import { hash, params, HOVER, pointer, seenLantern, STILL } from "./common.js";
 import { BLACKHOLE } from "./palettes.js";
@@ -44,10 +44,9 @@ import { trackApps, now } from "./waiting.js";
 const PAL = BLACKHOLE[params.get("tint")] ?? BLACKHOLE.fire;
 const VIEWS = {
   // elevation above the disk, shadow radius as a share of the screen height, disk outer edge (M), spiral arms
-  gargantua: { elev: 5, size: 0.17, rout: 20, arms: 2.5, whirl: false },
-  whirlpool: { elev: 24, size: 0.115, rout: 17, arms: 3.2, whirl: true },
+  gargantua: { elev: 5, size: 0.17, rout: 20, arms: 2.5 },
 };
-const VIEW = VIEWS[params.get("view")] ?? VIEWS.gargantua;
+const VIEW = VIEWS.gargantua;
 
 const RAMP = ".:-;=+*ox%#@"; // by ink, light to heavy
 const cells = cellBuffer(RAMP);
@@ -248,9 +247,7 @@ function frame(t) {
     const k3 = i * 3;
     if (kind[i] === DISK) {
       const r = rad[i], sw = swirl0[i] - spin * kep[i];
-      const tex = VIEW.whirl
-        ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(sw * 3)) ** 2 * (0.75 + 0.25 * Math.sin(sw * 11 + r))
-        : 0.7 + 0.3 * Math.sin(sw * 8) * Math.sin(sw * 3 + 1.7);
+      const tex = 0.7 + 0.3 * Math.sin(sw * 8) * Math.sin(sw * 3 + 1.7);
       const b = light[i] * tex * (1 + 0.6 * flash);
       let c = heat(temp[i] + flash * 0.15);
       c = [c[0] * b, c[1] * b, c[2] * b];

@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, PHOSPHORS } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, PHOSPHORS, drapeTint } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -89,9 +89,12 @@ const WALLS = {
     const p = SILK[tint] ?? SILK.natural;
     return [pale(bytes(p.b), 0.5), readable(bytes(p.a))];
   },
+  drape: (tint) => WALLS.silk(drapeTint(tint)),
   radar: phosphor,
   circuit: phosphor,
   silicon: phosphor,
+  "silicon-processor": phosphor,
+  "silicon-dark": phosphor,
   impossible: phosphor,
 };
 export const wallColours = (wall, tint, hue = null) => (WALLS[wall] ?? jelly)(tint || "natural", hue);

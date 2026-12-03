@@ -32,8 +32,12 @@ import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startSidebar } from "./sidebar.js";
+import { startWallPage } from "./wallpage.js";
+import "./wallpage.css";
 import markSvg from "../assets/icon/mark.svg?raw";
 import { startTerminal, paintStatus } from "./terminal.js";
+import { loadFrame, frameUrl } from "./frames.js";
+import { startStills } from "./stills.js";
 
 const IN_APP = "__TAURI_INTERNALS__" in window;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -283,19 +287,23 @@ let welcomePage = null; // made further down
 // the pages that went into corners: their links open corners at that thing
 const FOLDED = { clock: "clock", playing: "playing", hover: "list" };
 function show() {
-  const old = FOLDED[location.hash.slice(1)];
+  const [first, sub] = location.hash.slice(1).split("/");
+  const old = FOLDED[first];
   if (old) {
     cornersPage?.pick(old);
     return location.replace("#corners");
   }
-  const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "wallpaper";
+  const page = PAGES.includes(first) ? first : "wallpaper";
   if (page === "welcome") welcomePage?.show();
   else welcomePage?.leave();
   for (const s of $$("main > section")) s.hidden = s.dataset.page !== page;
   for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
   $("#cmd").textContent = page;
-  document.body.dataset.page = page; // the wallpaper panel shows on its page only
+  document.body.dataset.page = page;
   $("main").scrollTop = 0;
+  // #wallpaper/<id>: that wallpaper's own page (wallpage.js); anything else closes it
+  wallPage.route(page === "wallpaper" ? decodeURIComponent(sub ?? "") || null : null);
+  syncPreviews(); // the cards' previews, if they're showing now
   document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage
 }
 addEventListener("hashchange", show);
@@ -333,12 +341,43 @@ function previewSrc(id, options) {
   const q = queryFor(options);
   return `/wallpapers/${id}.html?preview&hover=0${q ? `&${q}` : ""}`;
 }
+// A card shows a still (stills.js); only the card under the cursor (or with
+// the keyboard's focus) runs its wallpaper live, one at a time (owner,
+// 2026-12-03: a grid of live wallpapers made scrolling crawl).
+const cardStills = startStills({ render: (id, options, size) => renderStill(id, options, size), visible: () => !!$("#cards").offsetWidth });
+let liveCard = null, liveTimer = 0;
+function setPreview(card, url) {
+  card.want = url;
+  card.stillKey = `${url}|${settings.renderer ?? "auto"}`;
+  cardStills.want(card);
+  if (liveCard === card) loadFrame(card.preview, url);
+}
+function syncPreviews() {
+  if (!$("#cards").offsetWidth) stopLive();
+  else cardStills.resume();
+}
+function goLive(card) {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (liveCard === card || !card.want) return;
+    stopLive();
+    liveCard = card;
+    loadFrame(card.preview, card.want);
+  }, 200); // passing over a card on the way somewhere doesn't start it
+}
+function stopLive(card = liveCard) {
+  clearTimeout(liveTimer);
+  if (!card || card !== liveCard) return;
+  liveCard = null;
+  card.el.classList.remove("live");
+  loadFrame(card.preview, "about:blank");
+}
 
 function markShowing() {
   for (const [id, card] of cards) {
     const on = settings.wallpaper === id;
     card.el.classList.toggle("on", on);
-    card.button.textContent = on ? "● showing" : "use this";
+    card.button.textContent = on ? "showing now" : "use it";
     card.button.disabled = on;
     card.button.setAttribute("aria-pressed", String(on));
   }
@@ -350,20 +389,28 @@ async function choose(id) {
   settings.wallpaper = id;
   settings.options = { ...settings.options, [id]: options };
   markShowing();
+  wallPage.refresh(id);
   paintStatus();
 }
 
-// A card is small: a live preview, the name, one line. A click opens the side
-// panel with the rest: what it is, its options, use this / save a still, then
-// how it reacts (catalog.js DETAILS). Each wallpaper's panel contents are built
-// once, inside the panel, and only the open one shows (terminal.js turns every
-// select already in the page into a cycler when it starts).
-const panel = $("#wall-panel"), panelPreview = $("#panel-preview");
-let openId = null;
-const bigSrc = (id, options) => {
-  const q = queryFor(options);
-  return `/wallpapers/${id}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
-};
+// A card is small: a live preview, the name, one line. A click opens that
+// wallpaper's own page (wallpage.js, #wallpaper/<id>) with the rest: a big live
+// preview, what it is, use it / save a still, its options and how it reacts
+// (catalog.js DETAILS). Each wallpaper's details are built once, inside that
+// page, and only the open one shows (terminal.js turns every select already in
+// the page into a cycler when it starts).
+let savedFps = 30;
+const wallPage = startWallPage({
+  cards,
+  choose: (id) => choose(id),
+  name: (id) => WALLPAPERS.find((w) => w.id === id)?.name ?? id,
+  // the big preview at 20 fps at most; the full window at the saved frame rate
+  src: (id, full) => {
+    const q = queryFor(optionsOf(cards.get(id)));
+    const render = settings.renderer && settings.renderer !== "auto" ? `&render=${settings.renderer}` : "";
+    return `/wallpapers/${id}.html?fps=${full ? savedFps : Math.min(20, savedFps)}${render}${q ? `&${q}` : ""}`;
+  },
+});
 // "2/5" beside each selector: which choice of how many
 function positions(card) {
   for (const sel of card.selects.values()) {
@@ -376,30 +423,9 @@ function positions(card) {
     sel.closest("label").dataset.pos = `${shown.indexOf(sel.selectedOptions[0]) + 1}/${shown.length}`;
   }
 }
-function openPanel(id) {
-  const card = cards.get(id);
-  if (!card) return;
-  openId = id;
-  positions(card);
-  for (const [cid, c] of cards) {
-    c.el.classList.toggle("open", cid === id);
-    c.detail.hidden = cid !== id;
-  }
-  panelPreview.src = bigSrc(id, optionsOf(card));
-  panel.hidden = false;
-  document.body.classList.add("panel-open");
-  panel.scrollTop = 0;
-}
-function closePanel() {
-  openId = null;
-  panel.hidden = true;
-  panelPreview.src = "about:blank";
-  document.body.classList.remove("panel-open");
-  for (const c of cards.values()) c.el.classList.remove("open");
-}
-$("#panel-close").addEventListener("click", closePanel);
-const WIDE = matchMedia("(min-width: 1000px)"); // keep in step with style.css
 const reactsRow = (label, text) => (text ? `<dt>${label}</dt><dd>${text}</dd>` : "");
+// try it on the preview: the reactions a wallpaper lists (catalog.js reacts) get a button
+const TRY = { pulse: ["message", "message"], lanterns: ["waiting", "waiting"], count: ["count", "+3 unread"], flash: ["flash", "flash"] };
 
 for (const w of WALLPAPERS) {
   const d = DETAILS[w.id] ?? {};
@@ -407,7 +433,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><iframe title="${w.name} preview" tabindex="-1" loading="lazy"></iframe></div>
+    <div class="preview"><img alt="" /><iframe title="${w.name} preview" tabindex="-1" src="about:blank"></iframe></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -415,14 +441,18 @@ for (const w of WALLPAPERS) {
   const detail = document.createElement("div");
   detail.className = "wall-detail";
   detail.hidden = true;
+  const tries = (w.reacts ?? []).filter((r) => TRY[r]).map((r) => `<button type="button" class="wd-try" data-try="${TRY[r][0]}">${TRY[r][1]}</button>`);
   detail.innerHTML = `
-    <h3>${w.name}</h3>
+    <div class="wd-title"><h3>${w.name}</h3><span class="dim wd-tag">${w.tag ?? ""}</span></div>
     <p class="long">${d.about ?? w.about}</p>
-    <h4>settings</h4>
-    <div class="opts"></div>
-    <div class="actions"><button type="button" class="use"></button> <button type="button" class="still">save a still</button></div>
-    <h4>how it reacts</h4>
-    <dl>${reactsRow("new message", d.message)}${reactsRow("waiting apps", d.waiting)}${reactsRow("many unread", d.many)}${reactsRow("flash", d.flash)}${reactsRow("hover", d.hover)}</dl>`;
+    <div class="actions"><button type="button" class="use"></button> <button type="button" class="still">save a still</button> <span class="dim wd-note" role="status"></span></div>
+    <div class="wd-cols">
+      <div class="wd-setup"><h4>set it up</h4><div class="opts"></div>${w.options.length ? "" : '<p class="dim wd-none">nothing to set</p>'}</div>
+      <div class="wd-reacts">
+        <h4>how it reacts</h4>
+        <dl>${reactsRow("new message", d.message)}${reactsRow("waiting apps", d.waiting)}${reactsRow("many unread", d.many)}${reactsRow("flash", d.flash)}${reactsRow("hover", d.hover)}${tries.length ? `<dt>try it</dt><dd class="wd-tries">${tries.join(" ")} <span class="dim wd-try-note" role="status"></span></dd>` : ""}</dl>
+      </div>
+    </div>`;
   const opts = $(".opts", detail);
   const selects = new Map();
   for (const o of w.options) {
@@ -436,44 +466,30 @@ for (const w of WALLPAPERS) {
     selects.set(o.key, sel);
   }
   el.dataset.tag = w.tag ?? "";
-  const card = { el, preview: $("iframe", el), selects, button: $(".use", detail), detail };
+  el.dataset.id = w.id;
+  const card = { id: w.id, el, preview: $("iframe", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  // live only while the cursor rests on it (or it has the keyboard's focus)
+  el.addEventListener("pointerenter", () => goLive(card));
+  el.addEventListener("pointerleave", () => stopLive(card));
+  el.addEventListener("focus", () => goLive(card));
+  el.addEventListener("blur", () => stopLive(card));
+  card.preview.addEventListener("load", () => card.el.classList.toggle("live", liveCard === card && frameUrl(card.preview) === card.want));
   cards.set(w.id, card);
   for (const sel of selects.values())
     sel.addEventListener("change", () => {
       nameHues(card);
       positions(card);
-      card.preview.src = previewSrc(w.id, optionsOf(card));
-      if (openId === w.id) panelPreview.src = bigSrc(w.id, optionsOf(card));
+      setPreview(card, previewSrc(w.id, optionsOf(card)));
+      wallPage.refresh(w.id); // its own page, if that's open
       if (settings.wallpaper === w.id) choose(w.id); // the one showing changes straight away
     });
   card.button.addEventListener("click", () => choose(w.id));
-  $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget));
-  el.addEventListener("click", () => openPanel(w.id));
-  el.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openPanel(w.id)));
+  $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget, $(".wd-note", detail)));
+  const open = () => (location.hash = `#wallpaper/${w.id}`);
+  el.addEventListener("click", open);
+  el.addEventListener("keydown", (e) => e.target === el && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()));
   $("#cards").append(el);
-  $("#wall-details").append(detail);
-}
-
-// Coming soon: wallpapers on their way, as dim tiles
-// with a sketch, so the picker shows there's more to come
-const SOON = [
-  { name: "cats", tag: "creatures", about: "Glowing text-art cats, asleep, in families, dancing.", art: "  /\\_/\\\n ( -.- )\n  > ^ <\n (__)_)~" },
-];
-for (const w of SOON) {
-  const el = document.createElement("article");
-  el.className = "card soon";
-  el.innerHTML = `
-    <div class="preview"><pre></pre></div>
-    <div class="body">
-      <h3></h3>
-      <p class="dim about"></p>
-      <p class="soon-tag">coming soon</p>
-    </div>`;
-  el.querySelector("pre").textContent = w.art;
-  el.querySelector("h3").textContent = w.name;
-  el.querySelector(".about").textContent = w.about;
-  el.dataset.tag = w.tag;
-  $("#cards").append(el);
+  wallPage.details.append(detail);
 }
 
 // Tabs over the cards (the list had grown long): all, or one kind of
@@ -502,10 +518,31 @@ showTab(["", ...TAGS].includes(savedTab) ? savedTab : "");
 // front. (Each is a whole wallpaper; a dozen kept drawing behind other windows.)
 const onScreen = new WeakMap(); // iframe -> bool
 const previewFrames = () => $$(".preview iframe");
+// While the page scrolls every preview holds still, and they carry on 0.25 s
+// after it stops: the previews run on this window's own thread, so a dozen
+// drawing made scrolling the wallpaper grid crawl (owner, 2026-12-03).
+let scrolling = false, scrollTimer = 0;
 function tellPreview(f) {
-  const value = document.hidden || !document.hasFocus() || onScreen.get(f) === false;
+  const value = scrolling || document.hidden || !document.hasFocus() || onScreen.get(f) === false;
+  if (f.dataset.paused === String(value)) return;
+  f.dataset.paused = String(value);
   f.contentWindow?.postMessage({ type: "paused", value }, location.origin);
 }
+$("main").addEventListener(
+  "scroll",
+  () => {
+    if (!scrolling) {
+      scrolling = true;
+      previewFrames().forEach(tellPreview);
+    }
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrolling = false;
+      previewFrames().forEach(tellPreview);
+    }, 250);
+  },
+  { passive: true },
+);
 const seenPreviews = new IntersectionObserver((entries) => {
   for (const e of entries) {
     onScreen.set(e.target, e.isIntersecting);
@@ -514,7 +551,10 @@ const seenPreviews = new IntersectionObserver((entries) => {
 });
 for (const f of previewFrames()) {
   seenPreviews.observe(f);
-  f.addEventListener("load", () => tellPreview(f)); // a new page starts running
+  f.addEventListener("load", () => {
+    delete f.dataset.paused; // a new page starts running: tell it again
+    tellPreview(f);
+  });
 }
 for (const type of ["focus", "blur"]) addEventListener(type, () => previewFrames().forEach(tellPreview));
 document.addEventListener("visibilitychange", () => previewFrames().forEach(tellPreview));
@@ -564,11 +604,12 @@ function showRotation(r = {}) {
 // ---- stills: the wallpaper rendered once at the screen's real size ----
 // (a hidden iframe with ?still sends one frame back as a PNG)
 let stillN = 0;
-function renderStill(id, options) {
-  const w = Math.round(screen.width * devicePixelRatio);
-  const h = Math.round(screen.height * devicePixelRatio);
+// size: { w, h, at } for a card's still (stills.js), else the screen's size at a random moment
+function renderStill(id, options, size = null) {
+  const w = size?.w ?? Math.round(screen.width * devicePixelRatio);
+  const h = size?.h ?? Math.round(screen.height * devicePixelRatio);
   const n = String(++stillN);
-  const at = Math.round(40 + Math.random() * 4000);
+  const at = size?.at ?? Math.round(40 + Math.random() * 4000);
   const q = queryFor(options);
   const frame = document.createElement("iframe");
   frame.className = "still-frame";
@@ -600,7 +641,7 @@ async function toBase64(blob) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-async function saveStill(id, button) {
+async function saveStill(id, button, note = stillNote) {
   const options = optionsOf(cards.get(id));
   button.disabled = true;
   button.textContent = "rendering…";
@@ -608,17 +649,17 @@ async function saveStill(id, button) {
     const { blob, w, h } = await renderStill(id, options);
     const name = ["afterglow", id, options.tint, `${w}x${h}`, Date.now().toString(36)].filter(Boolean).join("-");
     if (IN_APP) {
-      stillNote.textContent = `saved ${await invoke("save_png", { name, data: await toBase64(blob) })}`;
+      note.textContent = `saved ${await invoke("save_png", { name, data: await toBase64(blob) })}`;
     } else {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `${name}.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      stillNote.textContent = `downloaded ${name}.png`;
+      note.textContent = `downloaded ${name}.png`;
     }
   } catch (e) {
-    stillNote.textContent = `couldn't save a still: ${e.message ?? e}`;
+    note.textContent = `couldn't save a still: ${e.message ?? e}`;
   }
   button.disabled = false;
   button.textContent = "save a still";
@@ -820,6 +861,7 @@ async function load() {
   const saved = await invoke("get_settings");
   settings = { wallpaper: saved.wallpaper ?? "jellyfish", options: saved.options ?? {}, renderer: saved.renderer ?? "auto" };
   const fps = String(saved.fps ?? 30);
+  savedFps = Number(fps) || 30;
   fpsInputs.forEach((input) => (input.checked = input.value === fps));
   renderInputs.forEach((input) => (input.checked = input.value === settings.renderer));
   paintPerfHints();
@@ -847,14 +889,12 @@ async function load() {
       }
       nameHues(card);
       positions(card);
-      card.preview.src = previewSrc(id, optionsOf(card));
+      setPreview(card, previewSrc(id, optionsOf(card)));
     }
-    // start with the one showing open, when there's room for the panel beside
-    // the cards (on a narrow window it would hide them)
-    if (WIDE.matches) openPanel(settings.wallpaper);
     first = false;
   }
   markShowing();
+  wallPage.refresh(); // a page opened from the URL before the options were read; the "use it" line
   paintStatus();
 }
 addEventListener("focus", () => load().catch(() => {}));

@@ -57,7 +57,7 @@
   --mark-bottom: #00915a;
 }
 /* pictures of wallpapers and clocks are always on black */
-:root[data-theme="light"] :is(.preview, #clock-screen, .clock-style .art) {
+:root[data-theme="light"] :is(.preview, .wp-big, .wp-screen, #clock-screen, .clock-style .art) {
   --bg: #000000;
   --dim: #868b88;
   --accent: #33ff99;

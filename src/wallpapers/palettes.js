@@ -157,6 +157,9 @@ export const ATTRACTOR = {
   grey: { a: C(130, 138, 155), b: C(240, 242, 248) },
   green: { a: C(40, 190, 115), b: C(125, 255, 192) },
 };
+/** Drape's palette names into SILK's: its default ("" / natural) is SILK.cool,
+ * its "pink" SILK.natural */
+export const drapeTint = (tint) => (!tint || tint === "natural" ? "cool" : tint === "pink" ? "natural" : tint);
 export const SILK = {
   natural: { a: C(125, 85, 255), b: C(255, 85, 155), rim: C(40, 120, 220) },
   cool: { a: C(70, 110, 255), b: C(85, 220, 225), rim: C(90, 80, 230) },

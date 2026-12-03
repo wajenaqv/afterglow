@@ -11,20 +11,39 @@
 //
 // Two renderers with the same maths: attractor-gl.js (points on the GPU) and
 // light() here (fewer points on the CPU). Options: ?tint=natural|cool|warm|grey|green
+// ?light=a|b|c (LOOKS below)
 
-import { params, HOVER, STILL, STILL_AT } from "./common.js";
-import { startScene, reduced } from "./nightscene.js";
+import { params, hash, HOVER, STILL, STILL_AT } from "./common.js";
+import { startScene, reduced, smooth } from "./nightscene.js";
 import { watchSeen } from "./techy.js";
 import { ATTRACTOR } from "./palettes.js";
 import { onCPU } from "./strands.js";
-import { blur, inkCell, pointFont, pointFps } from "./points-cpu.js";
+import { blur, inkCell, pointFont, pointFps, GLYPHS, INK } from "./points-cpu.js";
 import { trackApps, now } from "./waiting.js";
 import { attractorGL } from "./attractor-gl.js";
+
+// ---- how the added-up light turns into characters: ?light= ----
+// a: the first look (points-cpu.js inkCell): a 3x3 blur and light that is full
+//    by the veils' median, so half of every veil is the densest character in
+//    full colour: solid slabs with soft edges, the fuzz.
+// Both others keep the range: the tone curve is (1 - e^(-E light))^G, so a
+// veil's body sits mid-ramp and only folds and overlaps reach the dense
+// characters; light under `speck` is not a dim character but a '.' in some
+// cells, fewer the fainter it is (dither specks, then dark).
+// b: crisp: a lighter blur (w: the side weight of each 1D pass, 0.25 = 1 2 1).
+// c: folds: b plus an unsharp mask (k) against a 5x5 surround, so the folds'
+//    bright edges stand out and the sheets between them thin into specks.
+const LOOKS = {
+  a: null,
+  b: { w: 0.125, k: 0, E: 0.6, G: 1.2, speck: 0.07 },
+  c: { w: 0.125, k: 1.4, E: 0.8, G: 1.25, speck: 0.07 },
+};
+const LOOK = params.get("light") in LOOKS ? LOOKS[params.get("light")] : LOOKS.b;
 
 const PAL = ATTRACTOR[params.get("tint")] ?? ATTRACTOR.natural;
 const apps = trackApps({ onSeen: (a) => apps.messages.push({ colour: a.colour, t0: now() - 0.5, tau: 2, i: a.i }) });
 
-let dims = null, A = 1.78, cols = 0, rows = 0, ACC = null, TMP = null;
+let dims = null, A = 1.78, cols = 0, rows = 0, ACC = null, TMP = null, RAW = null, WIDE = null;
 function layout(d) {
   dims = d;
   ({ A, cols, rows } = d);
@@ -76,7 +95,8 @@ function beadOf(w) {
 }
 
 // ---- the CPU renderer ----
-const CPU_POINTS = params.has("fine") ? 70000 : 48000;
+// the crisper looks blur less, so they need more points against the grain
+const CPU_POINTS = (params.has("fine") ? 70000 : 48000) * (LOOK ? 1.6 : 1);
 const VEIL = 0.23, THREAD = 0.11;
 const rand = (n, k) => {
   let h = Math.imul(n, 374761393) + Math.imul(k, 668265263);
@@ -87,6 +107,10 @@ function light() {
   if (!ACC) {
     ACC = new Float32Array(cols * rows * 3);
     TMP = new Float32Array(cols * rows * 3);
+    if (LOOK) {
+      RAW = new Float32Array(cols * rows * 3);
+      WIDE = new Float32Array(cols * rows * 3);
+    }
   }
   ACC.fill(0);
   const cw = dims.cw / dims.H, ch = dims.ch / dims.H, p = [0, 0];
@@ -121,11 +145,62 @@ function light() {
       put(p[0], p[1], t.colour[0] * g, t.colour[1] * g, t.colour[2] * g);
     }
   }
-  blur(ACC, TMP, cols);
-  blur(ACC, TMP, cols); // twice: there are fewer points than on the GPU
+  if (!LOOK) {
+    blur(ACC, TMP, cols);
+    blur(ACC, TMP, cols); // twice: there are fewer points than on the GPU
+    return;
+  }
+  sharpen(LOOK);
+}
+// one 1D pass of w, 1 - 2w, w along `step` (3: across; a row's length: down); past the edge is dark
+function passW(from, to, step, w) {
+  const n = from.length, row = cols * 3, m = 1 - 2 * w;
+  if (step === 3)
+    for (let r = 0; r < n; r += row)
+      for (let i = r; i < r + row; i++) to[i] = w * ((i < r + 3 ? 0 : from[i - 3]) + (i >= r + row - 3 ? 0 : from[i + 3])) + m * from[i];
+  else for (let i = 0; i < n; i++) to[i] = w * ((i < step ? 0 : from[i - step]) + (i + step >= n ? 0 : from[i + step])) + m * from[i];
+}
+// ACC = (1 + k) x (ACC blurred by w) - k x (ACC blurred 1 4 6 4 1), as attractor-gl.js
+function sharpen({ w, k }) {
+  const row = cols * 3;
+  RAW.set(ACC);
+  passW(RAW, TMP, 3, w);
+  passW(TMP, ACC, row, w);
+  if (!k) return;
+  passW(RAW, TMP, 3, 0.25);
+  passW(TMP, WIDE, 3, 0.25);
+  passW(WIDE, TMP, row, 0.25);
+  passW(TMP, WIDE, row, 0.25);
+  for (let i = 0; i < ACC.length; i++) ACC[i] = Math.max(0, (1 + k) * ACC[i] - k * WIDE[i]);
+}
+// One cell's light -> [col, char, css] for looks b and c (a: inkCell); the
+// same maths as attractor-gl.js
+const COL = [0, 0, 0], BLANK = [COL, " ", "-"], CSS = new Map(), SPECK_LIFT = 0.8;
+function inkLook(acc, i, cell, { E, G, speck }) {
+  const top = Math.max(acc[i], acc[i + 1], acc[i + 2]);
+  if (top <= 0) return BLANK;
+  const full = 1 - Math.exp(-top * E), tone = 0.44 * full ** G;
+  let n = 0, lift = SPECK_LIFT;
+  if (tone < speck) {
+    if (hash(cell[0], cell[1], 5) >= (tone / speck) ** 1.5) return BLANK;
+  } else {
+    while (n < 10 && INK[n] < tone * 1.2) n++;
+    lift = Math.min(1, tone / INK[n]);
+  }
+  const hot = 0.3 * smooth(0.75, 1, full), d = (hash(cell[0], cell[1], 7) - 0.5) / 63;
+  const Q = (v) => {
+    const c = v / top;
+    return Math.round(Math.min(1, Math.max(0, (c + (1 - c) * hot) * lift + d)) * 63) * 4;
+  };
+  const key = (Q(acc[i]) << 16) | (Q(acc[i + 1]) << 8) | Q(acc[i + 2]);
+  let style = CSS.get(key);
+  if (!style) CSS.set(key, (style = `rgb(${key >> 16},${(key >> 8) & 255},${key & 255})`));
+  return [COL, GLYPHS[n], style];
 }
 let faint = 0;
-const sample = (X, Y, t, cell) => inkCell(ACC, (cell[1] * cols + cell[0]) * 3, cell, faint);
+const sample = LOOK
+  ? (X, Y, t, cell) => inkLook(ACC, (cell[1] * cols + cell[0]) * 3, cell, LOOK)
+  : (X, Y, t, cell) => inkCell(ACC, (cell[1] * cols + cell[0]) * 3, cell, faint);
 
 function frame(t) {
   if (!dims) return;
@@ -136,6 +211,20 @@ function frame(t) {
   if (HOVER) watchSeen(apps.waiting, beadOf, dims.H, 0.06);
 }
 
+if (params.has("debug")) {
+  // waiting apps' beads, in CSS px
+  window.__attractorBeads = () => apps.waiting.map((w) => ({ source: w.source, at: beadOf(w).map((v) => Math.round(v * dims.H)) }));
+  // the spread of the cells' light (CPU maths), for tuning LOOKS
+  window.__attractor = () => {
+    light();
+    const v = [];
+    for (let i = 0; i < ACC.length; i += 3) v.push(Math.max(ACC[i], ACC[i + 1], ACC[i + 2]));
+    const lit = v.filter((x) => x > 0.005).sort((a, b) => a - b);
+    const pc = (p) => +lit[Math.floor(p * (lit.length - 1))].toFixed(3);
+    return { cols, rows, cells: v.length, lit: lit.length, p10: pc(0.1), p25: pc(0.25), p50: pc(0.5), p75: pc(0.75), p90: pc(0.9), p98: pc(0.98), max: pc(1) };
+  };
+}
+
 startScene({
   label: "Thin folded veils of light, the shape of a strange attractor, slowly breathing.",
   fps: pointFps,
@@ -143,5 +232,5 @@ startScene({
   frame,
   fontPx: pointFont,
   sample,
-  gpu: attractorGL(() => ({ F, PAL, cw: dims.cw / dims.H, ch: dims.ch / dims.H, VEIL, THREAD })),
+  gpu: attractorGL(() => ({ F, PAL, cw: dims.cw / dims.H, ch: dims.ch / dims.H, VEIL, THREAD }), LOOK),
 });

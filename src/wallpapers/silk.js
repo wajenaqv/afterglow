@@ -16,14 +16,17 @@
 import { params, hash, HOVER, STILL, STILL_AT } from "./common.js";
 import { startScene, reduced, smooth as sstep } from "./nightscene.js";
 import { watchSeen } from "./techy.js";
-import { SILK } from "./palettes.js";
+import { SILK, drapeTint } from "./palettes.js";
 import { onCPU } from "./strands.js";
 import { blur, inkCell, pointFont, pointFps } from "./points-cpu.js";
 import { trackApps, now } from "./waiting.js";
 import { silkGL } from "./silk-gl.js";
 
-const PAL = SILK[params.get("tint")] ?? SILK.natural;
-const DRAPE = params.get("shape") === "drape";
+// veil (silk.html) or drape (drape.html, its own listing): the page says which
+const DRAPE = (params.get("shape") ?? document.documentElement.dataset.shape) === "drape";
+// silk is purple to pink, drape blues by default (owner, 2026-12-03); drape's
+// "pink" is silk's natural (palettes.js drapeTint)
+const PAL = SILK[DRAPE ? drapeTint(params.get("tint")) : params.get("tint")] ?? SILK.natural;
 const THREADS = DRAPE ? 240 : 260, GAIN = DRAPE ? 0.52 : 0.55;
 const apps = trackApps();
 

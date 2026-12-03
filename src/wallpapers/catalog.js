@@ -102,7 +102,14 @@ export const DETAILS = {
     hover: "None: the cursor only marks waiting apps as seen.",
   },
   silk: {
-    about: "A sheet of sheer silk. You see through it, and it glows where it folds over itself. A veil falling down the screen, or a drape gathered at one point.",
+    about: "A sheet of sheer silk falling down the screen like a veil. You see through it, and it glows where it folds over itself.",
+    message: "The app's colour slides down the cloth, folding with it, and fades.",
+    waiting: "Each app keeps a patch of the cloth lit in its colour, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The whole sheet lights up.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  drape: {
+    about: "A sheet of sheer silk gathered at one point and hanging in folds. You see through it, and it glows where it folds over itself.",
     message: "The app's colour slides down the cloth, folding with it, and fades.",
     waiting: "Each app keeps a patch of the cloth lit in its colour, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
     flash: "The whole sheet lights up.",
@@ -116,7 +123,7 @@ export const DETAILS = {
     hover: "None.",
   },
   blackhole: {
-    about: "A black hole with glowing gas swirling into it. Its gravity bends the light: you see the far side of the disk over the top and under the bottom, a thin ring of light round the shadow, and the stars stretched round it. Gargantua is seen nearly edge-on; whirlpool from above, with spiral arms. Trails and sweep draw the gas as a long exposure: thousands of thin orbit trails, white-hot inside, blue, a red edge; sweep is cropped in, the disk running off the screen.",
+    about: "A black hole with glowing gas swirling into it. Its gravity bends the light: you see the far side of the disk over the top and under the bottom, a thin ring of light round the shadow, and the stars stretched round it. Gargantua is seen nearly edge-on. Trails and sweep draw the gas as a long exposure: thousands of thin orbit trails, white-hot inside, blue, a red edge; sweep is cropped in, the disk running off the screen.",
     message: "A clump of gas in the app's colour spirals in, and the ring round the shadow flares in its colour as it falls (trails and sweep: a long trail in its colour).",
     waiting: "Each app is a hot spot in its colour, orbiting in the disk. Rest your cursor on it for a moment to mark it seen: it fades away.",
     flash: "The ring and the disk flare.",
@@ -137,9 +144,23 @@ export const DETAILS = {
     hover: "None.",
   },
   silicon: {
-    about: "Electronics in solid glowing copper: chips stacked on a board, a processor, a memory bus, or a board you only see where signals have just passed.",
+    about: "Electronics in solid glowing copper: chips standing up as blocks on a board, seen at an angle, with signals running along the traces and the copper glowing on behind them.",
     message: "A signal in the app's colour runs in along one trace and out along others.",
-    waiting: "Each app lights a core of the chip, or a trace, in its colour. Rest your cursor on it for a moment to mark it seen.",
+    waiting: "Each app lights a core of a chip in its colour. Rest your cursor on it for a moment to mark it seen.",
+    flash: "All the copper lights up.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  "silicon-processor": {
+    about: "One big chip seen from above in solid glowing copper, its traces fanning out on every side, with signals running along them and the copper glowing on behind them.",
+    message: "A signal in the app's colour runs in along one trace and out along others.",
+    waiting: "Each app lights a core of the chip in its colour. Rest your cursor on it for a moment to mark it seen.",
+    flash: "All the copper lights up.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  "silicon-dark": {
+    about: "A whole circuit board in the dark: you only see its copper where a signal has just passed, glowing on for a moment behind it.",
+    message: "A signal in the app's colour runs in along one trace and out along others.",
+    waiting: "Each app lights a trace in its colour. Rest your cursor on it for a moment to mark it seen.",
     flash: "All the copper lights up.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
@@ -196,11 +217,13 @@ export const WALLPAPERS = [
       {
         key: "style",
         label: "style",
-        choices: WALL_STYLES.map((s) => [s === "slant" ? "" : s, { tube: "phosphor tube", text: "plain text" }[s] ?? s]),
+        choices: WALL_STYLES.map((s) => [s === "heywajih" ? "" : s, { tube: "phosphor tube", text: "plain text" }[s] ?? s]),
       },
-      { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["grey", "grey"], ["warm", "warm"], ["green", "AfterGlow green"], ["custom", "pick a colour"]] },
-      // a colour of your own, used while the palette is "pick a colour"
-      { key: "colour", label: "colour", type: "color", when: ["tint", "custom"], value: "#ff5fa2" },
+      { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["grey", "grey"], ["warm", "warm"], ["green", "AfterGlow green"], ["custom", "my own colours"]] },
+      // colours of your own, used while the palette is "my own colours": the
+      // gradient runs from the top one to the bottom one (solid: the top one)
+      { key: "colour", label: "top colour", type: "color", when: ["tint", "custom"], value: "#ff5fa2" },
+      { key: "colour2", label: "bottom colour", type: "color", when: ["tint", "custom"], value: "#7a5cff" },
       { key: "fill", label: "fill", choices: [["", "gradient"], ["solid", "solid"]] },
       { key: "hours", label: "hours", choices: [["", "like my system"], ["12", "12-hour"], ["24", "24-hour"]] },
       fx("glitch (heywajih)"),
@@ -233,9 +256,18 @@ export const WALLPAPERS = [
   {
     id: "silk",
     name: "silk",
-    about: "Sheer silk, glowing where it folds.",
+    about: "A veil of sheer silk, glowing where it folds.",
     tag: "abstract",
-    options: [{ key: "shape", label: "shape", choices: [["", "veil"], ["drape", "drape"]] }, { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "drape",
+    name: "drape",
+    about: "Sheer silk gathered at one point, hanging in folds.",
+    tag: "abstract",
+    // blues by default, unlike silk (palettes.js drapeTint)
+    options: [{ key: "tint", label: "palette", choices: [["", "blues"], ["pink", "purple pink"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -290,10 +322,26 @@ export const WALLPAPERS = [
   },
   {
     id: "silicon",
-    name: "silicon",
-    about: "Chips and traces in solid glowing copper, signals running through.",
+    name: "stacked chips",
+    about: "Chips stacked on a board in glowing copper, signals running through.",
     tag: "tech",
-    options: [{ key: "board", label: "board", choices: [["", "stacked chips"], ["processor", "processor"], ["bus", "memory bus"], ["dark", "in the dark"]] }, PHOSPHOR, CRT],
+    options: [PHOSPHOR, CRT],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "silicon-processor",
+    name: "processor",
+    about: "One big chip in glowing copper, signals fanning out.",
+    tag: "tech",
+    options: [PHOSPHOR, CRT],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "silicon-dark",
+    name: "in the dark",
+    about: "A board you only see where a signal has just passed.",
+    tag: "tech",
+    options: [PHOSPHOR, CRT],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -301,7 +349,7 @@ export const WALLPAPERS = [
     name: "circuit board",
     about: "A circuit board at work, bits running between its chips.",
     tag: "tech",
-    options: [{ key: "board", label: "chips", choices: [["", "mixed"], ["processor", "one big processor"]] }, { key: "traffic", label: "traffic", choices: [["", "calm"], ["busy", "busy"]] }, { key: "fill", label: "layout", choices: [["", "clear of the icons"], ["screen", "fill the screen"]] }, PHOSPHOR, CRT],
+    options: [{ key: "board", label: "chips", choices: [["", "mixed"], ["processor", "one big processor"]] }, { key: "traffic", label: "traffic", choices: [["", "calm"], ["busy", "busy"]] }, { key: "fill", label: "layout", choices: [["", "fill the screen"], ["clear", "clear of the icons"]] }, PHOSPHOR, CRT],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -350,7 +398,7 @@ export const WALLPAPERS = [
     about: "Glowing gas swirling into a black hole, traced ray by ray.",
     tag: "sky",
     options: [
-      { key: "view", label: "view", choices: [["", "trails"], ["sweep", "sweep"], ["gargantua", "gargantua"], ["whirlpool", "whirlpool"]] },
+      { key: "view", label: "view", choices: [["", "trails"], ["sweep", "sweep"], ["gargantua", "gargantua"]] },
       { key: "tint", label: "palette", choices: [["", "default"], ["fire", "fire"], ["spectrum", "white, blue, red"], ["natural", "natural"], ["cool", "ice"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],

@@ -20,6 +20,7 @@ import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
 import { NP_DEFAULTS } from "./nowplayingpage.js";
+import { loadFrame, frameUrl } from "./frames.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -176,7 +177,7 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     if (page.hidden) {
       tell();
       unloadTimer = setTimeout(() => {
-        frame.src = "about:blank";
+        loadFrame(frame, "about:blank");
         settled = false;
       }, 60000);
       return;
@@ -184,10 +185,10 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
     const w = wall();
     const q = queryFor(w.options);
     const want = w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
-    if (frame.getAttribute("src") === want) return tell();
+    if (frameUrl(frame) === want) return tell();
     loadTimer = setTimeout(() => {
       settled = false;
-      frame.src = want;
+      loadFrame(frame, want);
     }, 120);
   }
   const holdStill = () => document.hidden || !document.hasFocus() || page.hidden || (mode === "edit" && settled);

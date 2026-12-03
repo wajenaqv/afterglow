@@ -58,7 +58,7 @@
 
         <section id="page-wallpaper" data-page="wallpaper">
           <h2>wallpaper</h2>
-          <p class="dim hint">Every monitor shows the one you pick. Click one to see what it does and set it up.</p>
+          <p class="dim hint">Every monitor shows the one you pick. Click one to see it big and set it up.</p>
           <div id="wall-tabs" class="tabs" role="tablist" aria-label="wallpaper kinds"></div>
           <div id="cards" class="cards"></div>
 
@@ -69,7 +69,7 @@
           </div>
 
           <h3 class="sub">stills</h3>
-          <p class="dim hint stills"><span id="still-note">"save a still" in a wallpaper's panel saves a PNG at your screen's size to Pictures/AfterGlow.</span> <button type="button" id="open-stills">open folder</button></p>
+          <p class="dim hint stills"><span id="still-note">"save a still" on a wallpaper's page saves a PNG at your screen's size to Pictures/AfterGlow.</span> <button type="button" id="open-stills">open folder</button></p>
         </section>
 
         <!-- corners (src/cornerspage.js; the clock's options src/clockpage.js, now playing's src/nowplayingpage.js) -->
@@ -81,6 +81,7 @@
             <button type="button" class="sl-switch" id="corners-act" role="switch" aria-checked="true"><span class="sw-word">on</span><span class="track" aria-hidden="true"></span></button>
           </div>
           <div id="corners-body">
+          <div class="cn-main">
           <div class="cn-head">
             <p class="dim hint">Each corner of your desktop holds one thing. Rest the cursor there to see it or set it off.</p>
             <div class="cn-switch" role="group" aria-label="preview"><button type="button" data-mode="edit" aria-pressed="true">arrange</button><button type="button" data-mode="try" aria-pressed="false">try it</button></div>
@@ -95,6 +96,8 @@
             <div class="cn-intro" aria-hidden="true"><b>↖</b> click a corner to choose what goes there <b>↗</b></div>
           </div>
           <p class="cn-foot" id="cn-foot">click a corner to change it · arrow keys move between them</p>
+          </div>
+          <div class="cn-side">
 
           <div class="cn-inspector">
             <div>
@@ -222,6 +225,7 @@
             <div><div class="seg" role="group" aria-label="when actions fire"><button type="button" data-hover="hold_ctrl" data-v="false">after a 1 s rest</button><button type="button" data-hover="hold_ctrl" data-v="true"><span class="key-name">only while holding Ctrl</span></button></div><p class="dim row-hint" id="cn-ctrl-hint"></p></div>
           </div>
           </div>
+          </div>
           <p class="cn-note dim">Corners never fire behind app windows. The full-screen clock is a wallpaper: it's on the wallpaper page.</p>
           <p class="hint" id="cn-note" role="status"></p>
         </section>
@@ -253,7 +257,8 @@
             <button type="button" class="use" id="listen-fix"></button>
           </div>
 
-          <div id="apps-main">
+          <div id="apps-main" class="cols">
+            <div class="col">
             <h3 class="sub">your apps <small>tick an app to let it light up</small></h3>
             <div class="app-tools">
               <input type="text" id="app-find" placeholder="find or add an app" maxlength="32" autocomplete="off" spellcheck="false" aria-label="find or add an app" />
@@ -264,6 +269,8 @@
             <p id="app-add" hidden><span class="dim">not seen yet:</span> <button type="button">add <span id="app-add-name"></span></button></p>
             <p class="dim hint" id="apps-none">No apps yet.</p>
             <p class="dim hint">Other apps appear here the first time they notify you. <span id="apps-note" role="status"></span></p>
+            </div>
+            <div class="col">
 
             <h3 class="sub">more connections <small>for apps that don't notify, or exact counts</small></h3>
             <div id="connectors" class="app-list"></div>
@@ -300,6 +307,7 @@
             <tr><td><code>afterglow</code></td><td class="dim">optional seconds the pulse takes to fade (default 4)</td></tr>
           </table>
             </details>
+            </div>
           </div>
         </section>
 
@@ -312,9 +320,12 @@
             <button type="button" class="sl-switch" id="edge-act" role="switch" aria-checked="false"><span class="sw-word">off</span><span class="track" aria-hidden="true"></span></button>
           </div>
           <p class="dim hint">When windows hide your desktop, a light at the edge of the screen shows what's waiting. Clicks go straight through it, and it stays away from fullscreen apps and Do Not Disturb.</p>
-          <div id="edge-choices">
+          <div id="edge-choices" class="cols">
+            <div class="col">
             <h3 class="sub">look</h3>
             <div class="edge-looks" role="group" aria-label="look"><button type="button" class="edge-look" data-set="look" data-v="thread"><canvas></canvas><b>thread</b><span>a hair of light</span></button><button type="button" class="edge-look" data-set="look" data-v="glyphs"><canvas></canvas><b>glyphs</b><span>two rows of characters</span></button><button type="button" class="edge-look" data-set="look" data-v="embers"><canvas></canvas><b>embers</b><span>a small ember each</span></button><button type="button" class="edge-look" data-set="look" data-v="tide"><canvas></canvas><b>tide</b><span>light pooling in</span></button></div>
+            </div>
+            <div class="col">
             <h3 class="sub">how</h3>
             <div class="clock-rows edge-rows">
               <span>shows</span><div><div class="seg" role="group" aria-label="what it shows"><button type="button" data-set="show" data-v="all">everything waiting</button><button type="button" data-set="show" data-v="jobs">jobs only</button></div><p class="dim row-hint" id="edge-show-hint"></p></div>
@@ -323,6 +334,7 @@
               <span>seen</span><span class="dim">rest the cursor on a light for a moment, like a lantern</span>
             </div>
             <p class="hint"><button type="button" id="edge-try">try it</button> <span class="dim">three apps waiting, for ten seconds</span></p>
+            </div>
           </div>
           <h3 class="sub">tray icon</h3>
           <div class="list">
@@ -340,7 +352,8 @@
             <button type="button" class="sl-switch" id="jobs-act" role="switch" aria-checked="false"><span class="sw-word">off</span><span class="track" aria-hidden="true"></span></button>
           </div>
           <p class="dim hint">Long work, like a build, a render or a coding agent, lights up when it's done (green), failed (red) or needs you (amber).</p>
-          <div id="jobs-more">
+          <div id="jobs-more" class="cols">
+            <div class="col">
             <h3 class="sub">now</h3>
             <p class="dim hint" id="jobs-none">Nothing running.</p>
             <div id="jobs-list"></div>
@@ -350,6 +363,8 @@
               <span>light up after</span><div><select id="jobs-after"><option value="0">any time at all</option><option value="10">10 seconds or more</option><option value="30">30 seconds or more</option><option value="120">2 minutes or more</option></select></div>
               <span>while running</span><label><input type="checkbox" id="jobs-awake" /> keep the computer awake</label>
             </div>
+            </div>
+            <div class="col">
 
             <h3 class="sub">connect your tools</h3>
             <div class="app-list">
@@ -370,6 +385,7 @@
               <p class="dim hint">POST to <code>http://127.0.0.1:47811/job</code> with <code>{"id":"render-1","name":"render","state":"start"}</code>, then the same id with done, failed, needs or end.</p>
             </details>
             <p class="hint try-line"><span class="dim">try a light:</span> <button type="button" class="small" data-try="done">done</button> <button type="button" class="small" data-try="needs">needs you</button> <button type="button" class="small" data-try="failed">failed</button></p>
+            </div>
           </div>
           <p class="hint" id="jobs-note" role="status"></p>
         </section>
@@ -383,6 +399,8 @@
           </div>
           <p class="dim hint">A paused wallpaper stops drawing and costs almost nothing.</p>
 
+          <div class="cols">
+          <div class="col">
           <h3 class="sub">pause by itself</h3>
           <div class="list">
             <label><input type="checkbox" data-pause="covered" /> when windows hide it <span class="dim">each monitor on its own</span></label>
@@ -407,17 +425,19 @@
             <div>goes black when paused for a minute</div>
             <label>goes black when you're away for <select id="oled-minutes"><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></label>
           </div>
+          </div>
 
-          <details class="advanced">
-            <summary>advanced: rendering</summary>
-            <div class="seg seg-radios" role="radiogroup" aria-label="rendering">
-              <label><input type="radio" name="render" value="auto" />automatic</label>
-              <label><input type="radio" name="render" value="gpu" />GPU</label>
-              <label><input type="radio" name="render" value="cpu" />CPU</label>
-            </div>
-            <p class="dim row-hint" id="render-hint"></p>
-            <p class="dim hint running">drawing on: <span id="running">…</span></p>
-          </details>
+          <div class="col">
+          <h3 class="sub">rendering</h3>
+          <div class="seg seg-radios" role="radiogroup" aria-label="rendering">
+            <label><input type="radio" name="render" value="auto" />automatic</label>
+            <label><input type="radio" name="render" value="gpu" />GPU</label>
+            <label><input type="radio" name="render" value="cpu" />CPU</label>
+          </div>
+          <p class="dim row-hint" id="render-hint"></p>
+          <p class="dim hint running">drawing on: <span id="running">…</span></p>
+          </div>
+          </div>
           <p class="hint" id="power-note" role="status"></p>
         </section>
 
@@ -430,9 +450,13 @@
           </div>
           <p class="dim hint">Keeps the computer from going to sleep by itself. Closing the lid or choosing Sleep still works.</p>
 
+          <div class="cols awake-cols">
+          <div class="col awake-hand">
           <h3 class="sub">by hand</h3>
           <div class="seg awake-now" id="awake-now" role="group" aria-label="keep awake by hand"><button type="button" data-set="by-hand" data-v="off" aria-pressed="true">off</button><button type="button" data-set="by-hand" data-v="30" aria-pressed="false">30 min</button><button type="button" data-set="by-hand" data-v="60" aria-pressed="false">1 hour</button><button type="button" data-set="by-hand" data-v="120" aria-pressed="false">2 hours</button><button type="button" data-set="by-hand" data-v="on" aria-pressed="false" title="until you turn it off">until I turn it off</button></div>
+          </div>
 
+          <div class="col awake-apps-col">
           <h3 class="sub">while an app runs <small>stay awake while one of these is open, or in front</small></h3>
           <div id="awake-apps"></div>
           <input type="text" id="awake-find" placeholder="find a running app" maxlength="40" autocomplete="off" spellcheck="false" aria-label="find a running app" />
@@ -440,11 +464,15 @@
           <div class="list" id="awake-linger-row">
             <label>after the app closes, sleep is allowed <select id="awake-linger"><option value="0">at once</option><option value="1">after 1 minute</option><option value="5">after 5 minutes</option></select></label>
           </div>
+          </div>
 
+          <div class="col awake-opts">
           <h3 class="sub">options</h3>
           <div class="list">
             <label><input type="checkbox" id="awake-screen" /> keep the screen on too <span class="dim">windows left open can burn in on an OLED</span></label>
             <label id="awake-battery-row"><input type="checkbox" id="awake-battery" /> also on battery</label>
+          </div>
+          </div>
           </div>
           <p class="hint" id="awake-note" role="status"></p>
         </section>
@@ -472,6 +500,8 @@
         <!-- general: startup, updates, and about AfterGlow -->
         <section id="page-general" data-page="general" hidden>
           <h2>general</h2>
+          <div class="cols">
+          <div class="col">
           <h3 class="sub">theme</h3>
           <p class="dim hint" id="theme-hint">This window's colours. Wallpapers, the clock and reactions keep their own.</p>
           <div class="seg themes" id="themes" role="group" aria-label="theme" aria-describedby="theme-hint"><button type="button" data-set="theme" data-v="light">light</button><button type="button" data-set="theme" data-v="dark">dark</button><button type="button" data-set="theme" data-v="afterglow">afterglow</button></div>
@@ -490,22 +520,18 @@
             <label><input type="checkbox" id="check-updates" /> look for updates <span class="dim">asks GitHub once a day; installed only when you restart</span></label>
           </div>
           <p class="hint" id="general-note" role="status"></p>
+          </div>
 
+          <div class="col">
           <h3 class="sub">about</h3>
           <p class="hint"><span id="about-version">AfterGlow</span>. ASCII live wallpapers that react to your apps. MIT licensed.</p>
           <p class="dim hint"><a href="https://github.com/wajenaqv/afterglow" target="_blank" rel="noreferrer">github.com/wajenaqv/afterglow</a></p>
           <p class="hint">Something wrong? Copy the details, then paste them into a report on GitHub. They hold versions and settings, never messages.</p>
           <p class="about-acts"><button type="button" id="copy-details">copy details</button> <button type="button" id="report">report a problem</button> <button type="button" id="open-log">open the log</button> <span class="dim" id="log-note" role="status"></span></p>
+          </div>
+          </div>
         </section>
       </main>
-
-      <!-- the wallpaper you clicked, in detail (main.js openPanel): a column of
-           the window beside the page, or in place of it on a narrow window -->
-      <aside id="wall-panel" class="wall-panel" hidden>
-        <button type="button" class="close" id="panel-close"><span class="wide-only">close</span><span class="narrow-only">&lt; all wallpapers</span></button>
-        <div class="preview big"><iframe id="panel-preview" title="preview" tabindex="-1"></iframe></div>
-        <div id="wall-details"></div>
-      </aside>
       <footer class="statusbar" id="status" aria-live="off"><span class="st-mode"></span><span class="st-apps"></span><span class="st-wall"></span></footer>
     </div>
   </body>

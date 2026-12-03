@@ -31,7 +31,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a page wallpapers/<id>.html.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("silk", "Silk"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Silicon"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("blackhole", "Black hole")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("silk", "Silk"), ("drape", "Drape"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("blackhole", "Black hole")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -203,6 +203,7 @@ pub fn load(app: &AppHandle) -> Settings {
     };
     crate::apps::migrate(&mut s);
     move_scramble(&mut s);
+    split_listings(&mut s);
     s.edge = s.edge.tidy();
     s.jobs = s.jobs.tidy();
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
@@ -222,6 +223,28 @@ pub fn load(app: &AppHandle) -> Settings {
         s.theme = "dark".into();
     }
     s
+}
+
+/// Silk's shape and silicon's board used to be options of one wallpaper; each
+/// is its own listing now (owner, 2026-12-03), and silicon's memory bus is
+/// gone. A saved choice moves to its listing, taking the other options along.
+fn split_listings(s: &mut Settings) {
+    split_option(s, "silk", "shape", &[("drape", "drape")]);
+    split_option(s, "silicon", "board", &[("processor", "silicon-processor"), ("dark", "silicon-dark")]);
+}
+
+/// Takes `key` out of wallpaper `from`'s saved options. Where its value names a
+/// listing in `to` (value, listing id), the other options are copied to that
+/// listing, and if `from` is showing, that listing shows instead.
+fn split_option(s: &mut Settings, from: &str, key: &str, to: &[(&str, &str)]) {
+    let Some(opts) = s.options.get_mut(from) else { return };
+    let Some(value) = opts.remove(key) else { return };
+    let Some((_, id)) = to.iter().find(|(v, _)| *v == value) else { return };
+    let rest = opts.clone();
+    s.options.entry(id.to_string()).or_default().extend(rest);
+    if s.wallpaper == from {
+        s.wallpaper = id.to_string();
+    }
 }
 
 /// The hover scramble was one switch for everything; only the jellies have it,
@@ -368,6 +391,27 @@ pub fn set_renderer(app: AppHandle, renderer: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn split_listings_moves_saved_choices() {
+        let mut s = super::Settings::default();
+        s.wallpaper = "silicon".into();
+        s.options.entry("silicon".into()).or_default().insert("board".into(), "dark".into());
+        s.options.entry("silicon".into()).or_default().insert("tint".into(), "amber".into());
+        s.options.entry("silk".into()).or_default().insert("shape".into(), "drape".into());
+        super::split_listings(&mut s);
+        assert_eq!(s.wallpaper, "silicon-dark");
+        assert_eq!(s.options["silicon-dark"]["tint"], "amber");
+        assert!(!s.options["silicon"].contains_key("board"));
+        assert!(!s.options["silk"].contains_key("shape"));
+        assert!(s.options.contains_key("drape"));
+        // the memory bus is gone: stacked chips
+        let mut b = super::Settings::default();
+        b.wallpaper = "silicon".into();
+        b.options.entry("silicon".into()).or_default().insert("board".into(), "bus".into());
+        super::split_listings(&mut b);
+        assert_eq!(b.wallpaper, "silicon");
+    }
+
     use super::*;
 
     #[test]

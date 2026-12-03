@@ -268,6 +268,22 @@ input[type="color"] {
   transform-origin: 0 0;
   transform: scale(var(--k, 0.3)); /* set from the card's width in main.js */
   pointer-events: none;
+  opacity: 0; /* the still shows until the live one has loaded (.card.live) */
+  transition: opacity 0.3s;
+}
+.card.live .preview iframe {
+  opacity: 1;
+}
+/* a card's still (stills.js), made at the previews' 960x540 */
+.preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.preview img:not([src]) {
+  visibility: hidden; /* no broken-image mark while it's being made */
 }
 .body {
   padding: 12px 14px 14px;
@@ -584,7 +600,7 @@ table.apps {
 }
 .edge-looks {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
   max-width: 760px;
   margin-top: 12px;
@@ -992,35 +1008,6 @@ html:not([data-os="windows"]) .only-win {
   background: var(--bg);
 }
 
-/* coming soon: dim tiles with a sketch */
-.card.soon {
-  border-style: dashed;
-  opacity: 0.75;
-}
-.card.soon .preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.card.soon .preview pre {
-  margin: 0;
-  color: var(--dim);
-  font: 400 13px/1.2 "JetBrains Mono", ui-monospace, monospace;
-  text-shadow: 0 0 6px rgba(var(--glow), 0.3);
-}
-.card.soon h3 {
-  color: var(--fg);
-}
-.soon-tag {
-  margin: auto 0 0;
-  color: var(--note);
-  font-size: 12px;
-}
-.soon-tag::before {
-  content: "> ";
-  color: var(--dim);
-}
-
 
 /* =====================================================================
    The terminal look (with src/terminal.js): a CRT feel without
@@ -1322,39 +1309,7 @@ label:has(> input[type="radio"]):hover {
   display: none !important;
 }
 
-/* ---- wallpaper: compact cards and the side panel (main.js openPanel) ----
-   The cards only help you pick: preview, name, one line. The panel holds the
-   rest for the one you clicked: what it is, its options, use / save a still,
-   then how it reacts. It is a column of the window like the sidebar (from the
-   top down to the status bar, its own scrolling); on a narrow window it takes
-   the page's place instead, with "< all wallpapers" to go back. The width
-   where that switches (1000px) is WIDE in main.js. */
-.wall-panel {
-  --panel-w: clamp(290px, 26vw, 460px);
-  grid-row: 1;
-  grid-column: 3;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 22px 22px 28px;
-  border-left: 1px solid color-mix(in srgb, var(--dim) 35%, var(--bg));
-}
-body.panel-open[data-page="wallpaper"] .shell {
-  grid-template-columns: 224px minmax(0, 1fr) var(--panel-w, clamp(290px, 26vw, 460px));
-}
-body:not([data-page="wallpaper"]) .wall-panel {
-  display: none;
-}
-.wall-panel .close {
-  float: right;
-}
-.wall-panel .narrow-only {
-  display: none;
-}
-.wall-panel .preview.big {
-  clear: both;
-  margin: 30px 0 12px;
-  border: 1px solid color-mix(in srgb, var(--dim) 45%, transparent);
-}
+/* ---- wallpaper: compact cards (their sizes and a wallpaper's own page: wallpage.css) ---- */
 .cards {
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 12px;
@@ -1376,7 +1331,7 @@ body:not([data-page="wallpaper"]) .wall-panel {
   border: 1px solid var(--fg);
   background: var(--ctl-faint);
 }
-/* cards open the panel: say so (the coming-soon cards don't) */
+/* cards open their own page: say so */
 .card[tabindex] .body::after {
   content: "configure >";
   margin-top: auto;
@@ -1384,136 +1339,14 @@ body:not([data-page="wallpaper"]) .wall-panel {
   color: var(--configure);
   font-size: 12px;
 }
-.card.open[tabindex] .body::after {
-  content: "open >";
-  color: var(--bright);
-}
-.card.open {
-  border-style: solid;
-  border-color: var(--accent);
-  box-shadow: 0 0 12px rgba(var(--lit), 0.3);
-}
 .card:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
-.wall-detail h3 {
-  margin: 4px 0 8px;
-  font-size: 16px;
-  color: var(--bright);
-}
-.wall-detail .long {
-  margin: 0 0 4px;
-}
-/* text you can't click steps back */
-.wall-detail .long,
-.wall-detail dd,
+/* text you can't click steps back (the wallpaper page's: wallpage.css) */
 .guide li {
   color: var(--quiet);
   text-shadow: none;
-}
-.wall-detail h4 {
-  margin: 16px 0 6px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--note);
-}
-.wall-detail h4::before {
-  content: "── ";
-  color: var(--dim);
-}
-.wall-detail dl {
-  display: grid;
-  grid-template-columns: 104px 1fr;
-  gap: 5px 10px;
-  margin: 0;
-  font-size: 12.5px;
-}
-.wall-detail dt {
-  color: var(--dim);
-  text-shadow: none;
-}
-.wall-detail dd {
-  margin: 0;
-}
-.wall-detail .opts {
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-}
-/* the selectors line up: name, block, which choice of how many (main.js) */
-/* the name above, the choice and its position (2/5) under it: the panel is
-   slim so the cards fit two across */
-.wall-detail .opts label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 5ch;
-  gap: 2px 10px;
-  margin-bottom: 6px;
-}
-.wall-detail .opts label > :first-child:not(.cyc) {
-  grid-column: 1 / -1;
-  color: var(--dim);
-  font-size: 12px;
-}
-.wall-detail .opts .cyc select {
-  flex: 1;
-  min-width: 0;
-}
-.wall-detail .opts label::after {
-  content: attr(data-pos);
-  color: var(--dim);
-  font-size: 12px;
-  text-shadow: none;
-}
-.wall-detail .actions {
-  margin-top: 14px;
-}
-.wall-detail .actions button {
-  padding: 4px 13px;
-  font-size: inherit;
-}
-.wall-detail .actions button.use:disabled {
-  padding-left: 0;
-}
-.wall-detail .actions + h4 {
-  margin-top: 20px;
-}
-/* a narrow window: the panel in the page's place, not beside it */
-@media (max-width: 999px) {
-  body.panel-open[data-page="wallpaper"] .shell {
-    grid-template-columns: 224px minmax(0, 1fr);
-  }
-  body.panel-open[data-page="wallpaper"] main {
-    display: none;
-  }
-  .wall-panel {
-    grid-column: 2;
-    border-left: 0;
-    padding: 22px clamp(18px, 3vw, 40px) 28px;
-  }
-  .wall-panel .close {
-    float: none;
-    display: block;
-  }
-  .wall-panel .wide-only {
-    display: none;
-  }
-  .wall-panel .narrow-only {
-    display: inline;
-  }
-  .wall-panel .preview.big {
-    margin-top: 16px;
-    max-width: 640px;
-  }
-  .wall-detail {
-    max-width: 640px;
-  }
-}
-@media (max-width: 760px) {
-  body.panel-open[data-page="wallpaper"] .shell {
-    grid-template-columns: 150px minmax(0, 1fr);
-  }
 }
 
 /* ---- now playing (src/nowplayingpage.js) ---- */
@@ -1562,8 +1395,14 @@ body:not([data-page="wallpaper"]) .wall-panel {
 }
 
 /* ---- corners (cornerspage.js): one big picture, the selected corner under it ---- */
+/* the picture grows with the window, as long as it still fits the height
+   (status line, head and foot take ~330 px); a wide window puts the
+   inspector beside it (the end of this file) */
 #page-corners {
-  max-width: 1080px;
+  max-width: max(1080px, calc((100vh - 330px) * 16 / 9));
+}
+#cn-opts > .cn-panel {
+  max-width: 960px;
 }
 .cn-head {
   display: flex;
@@ -2554,4 +2393,117 @@ button.wl-main {
 }
 .cal-sum {
   font-size: 0.92em;
+}
+
+/* ==== wide windows (Settings maximised on a big monitor) ====
+   Pages are one column up to 1500 px; past that a page's sections sit in two
+   columns (.cols > .col in index.html) and lists, previews and status lines
+   take the room, while sentences keep a readable measure. */
+p.hint,
+p.row-hint {
+  max-width: 100ch;
+}
+@media (min-width: 1500px) {
+  .cols:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 clamp(40px, 3.5vw, 80px);
+    align-items: start;
+  }
+  /* awake: by hand and options on the left, the apps on the right; the
+     left column's spare height goes under the options */
+  .awake-cols:not([hidden]) {
+    grid-template-rows: auto 1fr;
+  }
+  .awake-hand {
+    grid-area: 1 / 1;
+  }
+  .awake-opts {
+    grid-area: 2 / 1;
+  }
+  .awake-apps-col {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .awake-found {
+    max-width: 720px;
+  }
+  #awake-find {
+    width: min(420px, 100%);
+  }
+  /* status lines head the page across both columns */
+  .status-line,
+  #page-apps .box {
+    max-width: none;
+  }
+  #page-apps .box p,
+  .wizard .step,
+  .wizard .wiz-nav {
+    max-width: 88ch;
+  }
+  .cols .app-list {
+    max-width: none;
+  }
+  .act-tools,
+  #act-log,
+  table.apps {
+    max-width: 1400px;
+  }
+  /* edge: the looks fill their column, a little taller */
+  .edge-looks {
+    max-width: none;
+    gap: 12px;
+  }
+  .edge-look canvas {
+    height: clamp(84px, 5.5vw, 140px);
+  }
+  .edge-rows {
+    max-width: 720px;
+  }
+  .jobs-rows {
+    max-width: 720px;
+  }
+  /* the first-run setup: wider, its previews bigger */
+  #page-welcome:not([hidden]) {
+    max-width: clamp(860px, 62vw, 1400px);
+  }
+  .wl-tiles {
+    gap: 14px;
+  }
+  .wl-corners {
+    grid-template-columns: minmax(320px, 460px) minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+/* very wide: the corners' picture on the left, what's in the picked corner
+   beside it (no scrolling down to its options) */
+@media (min-width: 2200px) {
+  #page-corners {
+    max-width: none;
+  }
+  #corners-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(620px, 28vw, 780px);
+    gap: 0 48px;
+    align-items: start;
+  }
+  .cn-side .cn-inspector {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    margin-top: 0;
+  }
+  .cn-side #cn-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+  .cn-side #cn-choices .cn-group {
+    grid-column: 1 / -1;
+  }
+  .cn-side #cn-opts {
+    padding-top: 18px;
+    border-top: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  }
+  .cn-side > h3.sub {
+    margin-top: 30px;
+  }
 }

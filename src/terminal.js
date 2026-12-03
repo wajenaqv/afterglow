@@ -72,7 +72,7 @@ export function say(text) {
   step();
 }
 
-const page = () => location.hash.slice(1) || "wallpaper";
+const page = () => location.hash.slice(1).split("/")[0] || "wallpaper"; // #wallpaper/jellyfish is the wallpaper page
 // a control's flag: its data-pause, name or id (without the page's own
 // prefix), else its label's first words
 function flagOf(el) {

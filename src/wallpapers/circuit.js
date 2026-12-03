@@ -21,7 +21,7 @@ import { PH, CRT, mixc, scale, watchSeen } from "./techy.js";
 import { trackApps } from "./waiting.js";
 import { makeBoard } from "./circuitboard.js";
 
-const BUSY = params.get("traffic") === "busy", BIG = params.get("board") === "processor", FILL = params.get("fill") === "screen";
+const BUSY = params.get("traffic") === "busy", BIG = params.get("board") === "processor", FILL = params.get("fill") !== "clear"; // fills the screen unless asked (owner, 2026-12-03)
 // seconds between packets, how many at once, how often a chip sends something on
 const EVERY = BUSY ? 0.09 : 0.32, MAX = BUSY ? 60 : 16, PASS_ON = BUSY ? 0.7 : 0.4;
 const SPEED = BUSY ? 30 : 24; // cells a second

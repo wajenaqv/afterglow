@@ -1,22 +1,22 @@
 // Silicon: a piece of electronics in solid glowing copper, the one the user
-// picks, with signals running along its traces and the copper they pass
+// picks (each is its own listing in Settings: silicon.html stacked chips,
+// silicon-processor.html, silicon-dark.html), with signals running along its traces and the copper they pass
 // glowing on behind them (the afterglow).
 //   stacked    chips standing up as blocks on a board, seen at an angle
 //   processor  one big chip from above, copper fanning out on every side
-//   bus        traces falling from a chip off the top, with the folds real
-//              boards have
 //   dark       a whole board you only see where a signal has just passed
 //
 // Reactions: a message is a signal in the app's colour running in along one
 // trace, then out along others. An app with something waiting lights a core of
-// the chip (bus and dark: a trace) in its colour until you rest the cursor on
+// the chip (dark: a trace) in its colour until you rest the cursor on
 // it. A flash lights all the copper.
 //
 // Everything is measured in rows (u) and kept on whole rows, so level traces
 // are evenly thick. Each cell's trace, and how far along it lies, is worked out
 // once per size; a frame only moves the signals. One character a material: the
 // colour carries the light. Drawn through cells.js.
-// Options: ?board=processor|bus|dark ?tint=green|amber|ice|white ?crt=0
+// Options: ?board=processor|dark (the page's <html data-board> otherwise; the
+// memory bus was removed, owner 2026-12-03) ?tint=green|amber|ice|white ?crt=0
 
 import { params, HOVER, pointer, STILL, STILL_AT, seeded } from "./common.js";
 import { startScene, reduced } from "./nightscene.js";
@@ -25,7 +25,7 @@ import { PH, CRT, watchSeen } from "./techy.js";
 import { trackApps, now } from "./waiting.js";
 import { onCPU } from "./strands.js";
 
-const BOARD = ["processor", "bus", "dark"].find((b) => b === params.get("board")) ?? "stacked";
+const BOARD = ["processor", "dark"].find((b) => b === (params.get("board") ?? document.documentElement.dataset.board)) ?? "stacked";
 // without scanlines the copper is solid: its rows leave no dark gaps between them
 const LINES = params.get("crt") !== "0";
 const DARK = BOARD === "dark";
@@ -37,7 +37,6 @@ const { speed: SPEED, every: EVERY, tau: TAU, max: MAX, base: BASE } = {
   processor: { speed: 46, every: 0.5, tau: 1.4, max: 9, base: 0.17 },
   stacked: { speed: 46, every: 0.55, tau: 1.4, max: 9, base: 0.14 },
   dark: { speed: 34, every: 0.16, tau: 1.9, max: 26, base: 0.035 },
-  bus: { speed: 40, every: 0.35, tau: 1.5, max: 10, base: 0.15 },
 }[BOARD];
 const rand = seeded(20261126);
 const pick = (a) => a[Math.floor(rand() * a.length)];
@@ -127,29 +126,6 @@ const BOARDS = {
       if (pts.length > 5) traces.push({ pts: pts.map(([a, b]) => [a * S, b * S]), via: true, via0: true });
     }
     return { traces, solids, w: 1.6 };
-  },
-  bus(w, h) {
-    const r = seeded(9), n = 22, x0 = w * (w > h ? 0.6 : 0.5) - (n * 3) / 2, traces = [];
-    for (let i = 0; i < n; i++) {
-      const a = i - (n - 1) / 2, k = Math.abs(a), X = Math.round(x0 + i * 3), y1 = 14 + Math.round((n / 2 - k) * 2.2), dg = Math.round(k * (w > h ? 4.2 : 1.8)), x2 = X + Math.sign(a) * dg;
-      const pts = [[X, 8], [X, y1], [x2, y1 + dg]];
-      let y = y1 + dg + 4;
-      if (i % 3 === 1 && w > h) {
-        // folded, to come out as long as its neighbours
-        const folds = 3 + Math.floor(r() * 4);
-        y += 4 + Math.round(r() * 14);
-        pts.push([x2, y]);
-        for (let f = 0; f < folds; f++) {
-          const out = f % 2 ? -4 : 4;
-          pts.push([x2 + out, y + 4], [x2 + out, y + 6], [x2, y + 10]);
-          y += 10;
-        }
-      }
-      const via = r() < 0.35;
-      pts.push([x2, via ? Math.round(Math.max(y + 6, h * (0.72 + 0.2 * r()))) : Math.ceil(h) + 4]);
-      traces.push({ pts, via });
-    }
-    return { traces, solids: [{ pts: rect(Math.round(x0 - 6), -20, n * 3 + 10, 30), tone: 0.24 }], w: 2.4 };
   },
 };
 
@@ -277,12 +253,12 @@ function traffic(T) {
   if (next < 0) {
     // already under way when the wallpaper starts
     next = T;
-    for (let n = 0; n < MAX; n++) send(pick(USABLE), T - rand() * 3, { back: BOARD !== "bus" && rand() < 0.4 });
+    for (let n = 0; n < MAX; n++) send(pick(USABLE), T - rand() * 3, { back: rand() < 0.4 });
   }
   signals = signals.filter((s) => T - s.t0 < s.reach / SPEED + TAU * 5);
   if (T > next && !reduced) {
     next = T + EVERY * (0.5 + rand());
-    if (signals.length < MAX * 2) send(pick(USABLE), T, { back: BOARD !== "bus" && rand() < 0.4 });
+    if (signals.length < MAX * 2) send(pick(USABLE), T, { back: rand() < 0.4 });
   }
   for (const m of apps.messages) {
     if (sent.has(m.t0)) continue;

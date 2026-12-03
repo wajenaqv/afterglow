@@ -4,7 +4,7 @@
 // that change scramble into place, left to right, like heywajih's clock.
 //
 // Options (Settings card; also plain URL options):
-//   ?style=   slant (default) and the other styles of clockstyles.js (page
+//   ?style=   heywajih (default), slant and the other styles of clockstyles.js (page
 //             text), or tube | jelly | eclipse | heywajih | radar (and, switched
 //             off, phosphor | light | scope) (drawn on a
 //             canvas)
@@ -17,7 +17,7 @@
 //             (only those in clockstyles.js WALL_STYLES are offered; anything
 //             else falls back to slant)
 //   ?tint=    natural (default) | cool | grey | warm | green (the logo's fade) |
-//             custom, with ?colour=rrggbb (one flat colour)
+//             custom, with ?colour=rrggbb (top) and ?colour2=rrggbb (bottom)
 //   ?fill=    gradient (default) | solid
 //   ?hours=   auto (the system's setting) | 12 | 24
 //   ?size=    scale (0.5-1.6)
@@ -49,7 +49,7 @@ const RENAMED = { phosphor: "tube", light: "jelly" };
 // ?all (tools/clocks.html) shows the switched-off ones too
 const OFFERED = params.has("all") ? [...STYLES, ...CRT] : WALL_STYLES;
 const asked = params.get("style");
-const STYLE = OFFERED.includes(asked) ? asked : (RENAMED[asked] ?? "slant");
+const STYLE = OFFERED.includes(asked) ? asked : (RENAMED[asked] ?? "heywajih");
 const IS_CRT = CRT.includes(STYLE);
 const TINT = ["natural", "cool", "grey", "warm", "green", "custom"].includes(params.get("tint")) ? params.get("tint") : "natural";
 const FILL = params.get("fill") === "solid" ? "solid" : "gradient";
@@ -66,7 +66,10 @@ const PALETTES = {
   warm: [[255, 227, 207], [255, 122, 77]],
 };
 const OWN = parseHex(params.get("colour")) ?? [255, 255, 255];
-const COLOURS = TINT === "green" ? brandColours() : TINT === "custom" ? [OWN, OWN] : PALETTES[TINT];
+// my own colours: a gradient from the top colour to the bottom one (?colour2=;
+// none, or solid fill: the top colour throughout)
+const OWN2 = FILL === "solid" ? OWN : (parseHex(params.get("colour2")) ?? OWN);
+const COLOURS = TINT === "green" ? brandColours() : TINT === "custom" ? [OWN, OWN2] : PALETTES[TINT];
 const rgb = (c) => `rgb(${c.join(", ")})`;
 const LOW = rgb(COLOURS[1]);
 
@@ -330,7 +333,7 @@ if (IS_CRT) {
   wall.classList.add("crt");
   if (GLOW.includes(STYLE)) {
     import("./glowclock.js").then(({ startGlowClock }) => {
-      crt = startGlowClock({ kind: STYLE, tint: TINT, colours: TINT === "natural" ? null : COLOURS.map(unit).map((c, i, all) => (FILL === "solid" ? all[1] : c)), hours: HOURS, size: SIZE });
+      crt = startGlowClock({ kind: STYLE, tint: TINT, solid: FILL === "solid", colours: TINT === "natural" ? null : COLOURS.map(unit).map((c, i, all) => (FILL === "solid" ? all[1] : c)), hours: HOURS, size: SIZE });
       crt.onLayout(({ bottom }) => {
         wall.style.top = `${bottom + innerHeight * 0.075}px`;
         wall.style.fontSize = `${Math.max(13, Math.min(26, Math.min(innerWidth, innerHeight) * 0.022))}px`;
@@ -349,11 +352,13 @@ if (IS_CRT) {
     // site), or a palette when one is picked; the date is in its own grid
     dateEl.style.display = "none";
     const logo = !params.has("tint") || TINT === "green";
-    const [top, low] = logo ? brandColours() : COLOURS;
+    const [top0, low] = logo ? brandColours() : COLOURS;
+    // solid: one colour, picked like the text clocks' (rowColour)
+    const top = FILL === "solid" ? top0.map((v, i) => v + (low[i] - v) * 0.85) : top0;
     const colours = {
       bg: cssRGB("--bg"),
       top,
-      low,
+      low: FILL === "solid" ? top : low,
       bright: logo ? cssRGB("--bright") : [255, 255, 255],
       dim: logo ? cssRGB("--dim") : low.map((v) => v * 0.55),
       glow: low,

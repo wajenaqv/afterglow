@@ -32,6 +32,8 @@ function readmeArtSaver() {
 // Tauri loads the dev server in dev and the built `dist/` in release.
 export default defineConfig({
   clearScreen: false,
+  // a new id each build: the wallpaper cards' kept stills are made again (src/stills.js)
+  define: { __BUILD_ID__: JSON.stringify(String(Date.now())) },
   plugins: [readmeArtSaver()],
   server: {
     port: 5173,
@@ -59,11 +61,14 @@ export default defineConfig({
         magnet: resolve(import.meta.dirname, "wallpapers/magnet.html"),
         attractor: resolve(import.meta.dirname, "wallpapers/attractor.html"),
         silk: resolve(import.meta.dirname, "wallpapers/silk.html"),
+        drape: resolve(import.meta.dirname, "wallpapers/drape.html"),
         startrails: resolve(import.meta.dirname, "wallpapers/startrails.html"),
         blackhole: resolve(import.meta.dirname, "wallpapers/blackhole.html"),
         radar: resolve(import.meta.dirname, "wallpapers/radar.html"),
         circuit: resolve(import.meta.dirname, "wallpapers/circuit.html"),
         silicon: resolve(import.meta.dirname, "wallpapers/silicon.html"),
+        "silicon-processor": resolve(import.meta.dirname, "wallpapers/silicon-processor.html"),
+        "silicon-dark": resolve(import.meta.dirname, "wallpapers/silicon-dark.html"),
         impossible: resolve(import.meta.dirname, "wallpapers/impossible.html"),
       },
     },

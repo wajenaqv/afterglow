@@ -3,6 +3,7 @@
 // as light() and sample() in attractor.js: keep them in step.
 
 import { pointsGL } from "./points-gl.js";
+import { INK } from "./points-cpu.js";
 
 const POINTS = 900000;
 
@@ -36,8 +37,52 @@ void main() {
   gl_Position = cellPos(s);
   gl_PointSize = 1.0;
 }`;
-export function attractorGL(next) {
-  return pointsGL({
+// Looks b and c of attractor.js ?light= (a keeps points-gl.js's own): the same
+// maths as sharpen() and inkLook() there
+const f = (v) => v.toFixed(4);
+function lookGLSL({ w, k, E, G, speck }) {
+  return `
+uniform highp sampler2D uAcc;
+const float INK[${INK.length}] = float[${INK.length}](${INK.map((v) => v.toFixed(3)).join(", ")});
+const float K3[3] = float[3](${f(w)}, ${f(1 - 2 * w)}, ${f(w)});
+const float K5[5] = float[5](0.0625, 0.25, 0.375, 0.25, 0.0625);
+float hash3(int x, int y, int z) { // common.js hash()
+  uint h = uint(x) * 374761393u + uint(y) * 668265263u + uint(z) * 2147483647u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return float(h ^ (h >> 16u)) / 4294967296.0;
+}
+vec4 sampleCell4(vec2 P) {
+  ivec2 at = ivec2(floor(gl_FragCoord.xy)), size = textureSize(uAcc, 0);
+  vec3 near = vec3(0.0), wide = vec3(0.0);
+  for (int y = -2; y <= 2; y++)
+    for (int x = -2; x <= 2; x++) {
+      ivec2 j = at + ivec2(x, y);
+      if (j.x < 0 || j.y < 0 || j.x >= size.x || j.y >= size.y) continue;
+      vec3 v = texelFetch(uAcc, j, 0).rgb;
+      wide += v * K5[x + 2] * K5[y + 2];
+      if (abs(x) <= 1 && abs(y) <= 1) near += v * K3[x + 1] * K3[y + 1];
+    }
+  vec3 s = max(${f(1 + k)} * near - ${f(k)} * wide, 0.0);
+  float top = max(s.r, max(s.g, s.b));
+  if (top <= 0.0) return vec4(0.0);
+  float full = 1.0 - exp(-top * ${f(E)}), tone = 0.44 * pow(full, ${f(G)});
+  int n = 0;
+  float lift = 0.8;
+  if (tone < ${f(speck)}) {
+    if (hash3(at.x, at.y, 5) >= pow(tone / ${f(speck)}, 1.5)) return vec4(0.0);
+  } else {
+    while (n < ${INK.length - 1} && INK[n] < tone * 1.2) n++;
+    lift = min(1.0, tone / INK[n]);
+  }
+  vec3 c = s / top;
+  c += (1.0 - c) * 0.3 * smoothstep(0.75, 1.0, full);
+  c = clamp(c * lift + (hash3(at.x, at.y, 7) - 0.5) / 63.0, 0.0, 1.0);
+  return vec4(floor(c * 63.0 + 0.5) * 4.0 / 255.0, float(n) + 1.0);
+}`;
+}
+
+export function attractorGL(next, look) {
+  const spec = pointsGL({
     vs: VS,
     draw(gl, u, { cols, rows }) {
       const { F, PAL, cw, ch, VEIL, THREAD } = next();
@@ -61,4 +106,6 @@ export function attractorGL(next) {
       }
     },
   });
+  if (look) spec.glsl = lookGLSL(look);
+  return spec;
 }
