@@ -651,8 +651,15 @@ function gpuRenderer(canvas, overlay) {
   const glowBufs = [0, 1].map(() => ({ tex: gl.createTexture(), fb: gl.createFramebuffer() }));
   let gw = 1, gh = 1;
   function layout() {
-    canvas.width = overlay.width = Math.round(W * dpr);
-    canvas.height = overlay.height = Math.round(H * dpr);
+    // The streaks are GL lines, always one pixel of the canvas wide. So the
+    // canvas is one pixel per CSS pixel on every screen and the browser scales
+    // it up: on a 2x screen (a Mac) device-pixel lines were half as wide, and
+    // dimmed on top of that, so only the brightest stretch of each streak
+    // showed (dashes). The reactions on top keep the screen's own pixels.
+    canvas.width = Math.round(W);
+    canvas.height = Math.round(H);
+    overlay.width = Math.round(W * dpr);
+    overlay.height = Math.round(H * dpr);
     const s = new Float32Array(STARS.length * 6);
     STARS.forEach((st, i) => s.set([st.x, st.y, st.size, st.col[0] * st.a, st.col[1] * st.a, st.col[2] * st.a], i * 6));
     nStars = STARS.length;
@@ -740,10 +747,10 @@ function gpuRenderer(canvas, overlay) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(starsP.p);
     gl.uniform2f(starsP.u.uView, W, H);
-    gl.uniform1f(starsP.u.uDpr, dpr);
+    gl.uniform1f(starsP.u.uDpr, 1);
     gl.bindVertexArray(starVao);
     gl.drawArrays(gl.POINTS, 0, nStars);
-    streaks(f, f.gain / dpr, 0); // lines are one device pixel wide
+    streaks(f, f.gain, 0); // lines are one canvas pixel wide = one CSS pixel
     // the shadow covers what's behind it
     gl.disable(gl.BLEND);
     gl.useProgram(shadow.p);
@@ -751,7 +758,7 @@ function gpuRenderer(canvas, overlay) {
     gl.bindVertexArray(shapeVao);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, nShape);
     gl.enable(gl.BLEND);
-    streaks(f, f.gain / dpr, 1);
+    streaks(f, f.gain, 1);
     if (GLOW) {
       gl.useProgram(add.p);
       gl.bindVertexArray(emptyVao);
