@@ -1,8 +1,8 @@
 ### What's new
 
-- **Two new wallpapers, marble and satin:** after the author's own hand-made wallpapers. Marble is bands of wine-coloured light combed through dark liquid; satin is big soft folds of cloth. Both are drawn in small, dense characters with a soft sheen along every band and fold.
-- **They react like the others:** a message runs along a band (marble) or slides across the folds (satin) in the app's colour; a waiting app keeps a band or a patch lit until you rest the cursor on it.
-- **Palettes:** wine, cool, warm, grey and AfterGlow green.
+- **Corners in the wallpaper's colours:** the hover corners (the waiting list, the actions, the calendar) now take the colours of the wallpaper that's showing, with a soft dark haze behind the text so they stay readable, like the now playing card. Prefer the old look? Settings → corners → for every corner: white or green, one colour or a fade, how strong the haze is, and how bright the unlit text is.
+- **Satin in emerald:** satin now has its own colour, deep green with a jade sheen, so it no longer looks like marble. Wine is still in its palettes, and marble gets emerald as a choice.
+- **Updates line:** Settings → general no longer shows an empty updates line before the first check; it says it hasn't checked yet, or that looking for updates is off.
 
 **[afterglow.heywajih.com](https://afterglow.heywajih.com)** has the install lines with a Copy button.
 
