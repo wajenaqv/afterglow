@@ -209,7 +209,15 @@ pub fn install(app: &AppHandle) {
 /// Settings → general: what the updater is doing
 #[tauri::command]
 pub fn update_state(app: AppHandle) -> Status {
-    app.state::<Updates>().status.lock().unwrap().clone()
+    let status = app.state::<Updates>().status.lock().unwrap().clone();
+    if !status.state.is_empty() {
+        return status;
+    }
+    // nothing asked yet: the first check waits FIRST_CHECK after starting,
+    // and with the daily check off it only runs on "check now"
+    let on = app.state::<Host>().settings.lock().unwrap().check_updates;
+    let text = if on { "not checked yet: it looks shortly after AfterGlow starts, then once a day" } else { "not checked: looking for updates is off" };
+    Status { state: "idle", version: String::new(), text: text.into() }
 }
 
 /// Settings → general: "check now" (works with the daily check off, too)
