@@ -1,8 +1,10 @@
 ### What's new
 
-- **New wallpaper, pond:** rain on a still pond, seen from above under an overcast sky. The far water is pale, the near water dark, and rings spread from every drop. It is built on shimmer's water, with shimmer's five palettes, and you can set the rain to light, steady or heavy.
-- **Messages land as a drop:** one bigger drop falls, and its spark and rings are in the app's colour.
-- **Waiting apps are a steady drip:** a drop in the app's colour keeps landing on the same spot every few seconds, and the water there holds a faint tint of the colour. Rest your cursor on the spot and it stops.
+- **A bigger look at each wallpaper:** click a card in Settings → wallpaper to open its own page, with a big live preview (hover works on it), previous/next, a full-window view, its options and buttons to try its reactions. The grid now shows a still on each card and plays the one under your cursor, so it scrolls smoothly.
+- **Separate listings:** silk and drape are two wallpapers now (drape in blues), and so are stacked chips, processor and in the dark (the memory bus is gone). Your saved choice moves over by itself.
+- **Reworked wallpapers:** attractor has crisper light; cloud sea glows like shimmer instead of looking like pixel art; star trails are drawn in characters, and the stars glide along with their trails.
+- **Clock wallpaper:** heywajih is first and the default, then jelly, eclipse and extruded. Solid fill works on every style, and "my own colours" lets you pick a top and a bottom colour.
+- **Smaller things:** circuit board fills the screen by default; black hole's whirlpool view is gone; Settings uses the room in a big or maximised window; the mouse back button goes back a page on the wallpaper page.
 
 On 0.1.1 or older, run the install line below one more time. After that it updates from its menu.
 
