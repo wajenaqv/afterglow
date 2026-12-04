@@ -32,7 +32,7 @@ No popups. No badges. No sounds.<br>
 You just ***see*** that something is waiting.
 
 <p align="center">
-  <a href="https://afterglow.heywajih.com"><img src="assets/readme/reaction.gif" alt="Three wallpapers react: Claude needs you and a jellyfish lights up red, a Slack message lights a chip on the silicon board purple, and a WhatsApp message runs green down the silk" width="100%"></a>
+  <a href="https://afterglow.heywajih.com"><img src="assets/readme/reaction.gif" alt="Five wallpapers, each lit by a waiting app: Claude turns the big jellyfish red, WhatsApp a ring round the planet green, Slack puts a purple light on the water, Gmail a red streak down the drape, Discord turns a chip blue" width="100%"></a>
 </p>
 
 ## ↓ Install
@@ -93,22 +93,22 @@ Each wallpaper reacts in its own way. Every app starts switched off; you choose 
 
 ## ⚙ Make it yours
 
-<p align="center"><img src="assets/readme/reel.gif" alt="Several AfterGlow wallpapers, one after another" width="100%"></p>
+<p align="center"><img src="assets/readme/reel.gif" alt="Twenty AfterGlow wallpapers, one after another" width="100%"></p>
 
 - **Wallpapers** with their own palettes and options, and more on the way
 - **Rotation**: a different one every 5, 10, 30 or 60 minutes
-- **A clock** that fades in when you rest the cursor in a corner, or stays on
+- **Corners**: rest the cursor in a corner of the desktop for the time, what's waiting, your calendar or what's playing, or to go quiet
 - **Stills**: save any wallpaper as a PNG at your screen's size
 - **Frame rate** and rendering, to suit your machine
 - **OLED care**: an option that lowers the risk of burn-in
 
-<p align="center"><img src="assets/readme/settings.png" alt="AfterGlow Settings, wallpaper: every wallpaper with a live preview, and the jellyfish options open beside them" width="100%"></p>
+<p align="center"><img src="assets/readme/settings.png" alt="AfterGlow Settings, wallpaper: every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clocks" width="100%"></p>
 
 ### More it does
 
 <table>
 <tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="A red and a green line of light glow along the bottom edge of the screen" width="100%"><br><b>Edge</b><br>Windows in the way? What's waiting glows along the edge of the screen instead.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps the computer awake while your apps work: by hand, or while the apps you pick run.</td></tr>
-<tr><td width="50%" valign="top"><img src="assets/readme/tile-jobs.gif" alt="A Claude Code session works through a task and finishes" width="100%"><br><b>Jobs</b><br>A build or a coding agent lights up when it's done, failed or needs you.</td><td width="50%" valign="top"><img src="assets/readme/tile-clock.gif" alt="The eclipse clock wallpaper showing 21:41" width="100%"><br><b>Clock</b><br>A clock in any corner when you rest the cursor there, or as the wallpaper itself.</td></tr>
+<tr><td width="50%" valign="top"><img src="assets/readme/tile-jobs.gif" alt="A Claude Code session works through a task and finishes" width="100%"><br><b>Jobs</b><br>A build or a coding agent lights up when it's done, failed or needs you.</td><td width="50%" valign="top"><img src="assets/readme/tile-corners.gif" alt="The cursor rests in a corner: a bracket grows, [ quiet ] lights up letter by letter, then says quiet for 1 h" width="100%"><br><b>Corners</b><br>Rest the cursor in a corner: see the time, what's waiting or your calendar, or go quiet. No app to open.</td></tr>
 </table>
 
 ### Jobs

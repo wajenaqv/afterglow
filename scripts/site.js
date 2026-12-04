@@ -21,7 +21,7 @@ for (const [from, to] of [
   ["assets/site/tile-edge.mp4", "tile-edge.mp4"],
   ["assets/site/tile-awake.mp4", "tile-awake.mp4"],
   ["assets/site/tile-jobs.mp4", "tile-jobs.mp4"],
-  ["assets/site/tile-clock.mp4", "tile-clock.mp4"],
+  ["assets/site/tile-corners.mp4", "tile-corners.mp4"],
   [font + "400-normal.woff2", "mono-400.woff2"],
   [font + "700-normal.woff2", "mono-700.woff2"],
 ]) cpSync(join(root, from), join(out, to));
