@@ -62,6 +62,8 @@ windows = { version = "0.61", features = [
 # macOS: Objective-C messages to NSWindow (desktop level, all Spaces)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# wallpapers drawn natively (wgpu on Metal): see src/nativewall.rs
+afterglow-native = { path = "../native" }
 
 [profile.release]
 codegen-units = 1

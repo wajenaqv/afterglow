@@ -80,13 +80,27 @@ pub fn draw(text: &str, weight: i32, px: f32, cx: f32, base: f32, w: usize, h: u
     Mask { w, h, cover }
 }
 
-// (not Windows yet: the bundled font, bold)
-#[cfg(not(windows))]
+// macOS: the system font (SF Pro, what the web clocks get there), by Core Text
+#[cfg(target_os = "macos")]
+pub fn width_at_100(text: &str, weight: i32) -> f32 {
+    // measured big, for the fractions of a pixel (as on Windows)
+    crate::mac::text_width(text, weight, 1000.0) / 10.0
+}
+#[cfg(target_os = "macos")]
+pub fn draw(text: &str, weight: i32, px: f32, cx: f32, base: f32, w: usize, h: usize) -> Mask {
+    let px = px.round();
+    let x = (cx - crate::mac::text_width(text, weight, px) / 2.0).round();
+    let (cover, _) = crate::mac::draw_text(text, weight, px, x, base.round(), w, h);
+    Mask { w, h, cover: cover.iter().map(|&v| v as f32 / 255.0).collect() }
+}
+
+// (neither Windows nor macOS: the bundled font, bold)
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn width_at_100(text: &str, _weight: i32) -> f32 {
     let font = fontdue::Font::from_bytes(crate::gpu::FONT_BOLD, fontdue::FontSettings::default()).expect("the bundled font");
     text.chars().map(|c| font.metrics(c, 100.0).advance_width).sum()
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn draw(text: &str, _weight: i32, px: f32, cx: f32, base: f32, w: usize, h: usize) -> Mask {
     let font = fontdue::Font::from_bytes(crate::gpu::FONT_BOLD, fontdue::FontSettings::default()).expect("the bundled font");
     let mut cover = vec![0.0f32; w * h];

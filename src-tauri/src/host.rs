@@ -244,10 +244,12 @@ fn local_in(points: bool, (cx, cy): (f64, f64), x: i32, y: i32, w: u32, h: u32, 
 }
 
 /// Native walls: the monitor the cursor is on (its place in the wall's list)
-/// and where on it, CSS px. `points`: macOS (see `local_in`).
+/// and where on it, CSS px. `points`: macOS (see `local_in`). Each monitor
+/// is looked at on its own, not through the one entry's box round them all:
+/// on macOS that box mixes scales, and a 1x screen beside a 2x MacBook was
+/// never found (WS4).
 fn native_at(points: bool, pos: (f64, f64), walls: &[Wall]) -> Option<(usize, f32, f32)> {
-    let wall = walls.iter().find(|w| local_in(points, pos, w.x, w.y, w.w, w.h, w.scale).is_some())?;
-    wall.screens.iter().enumerate().find_map(|(i, s)| local_in(points, pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32)))
+    walls.first()?.screens.iter().enumerate().find_map(|(i, s)| local_in(points, pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32)))
 }
 
 fn current_screens(app: &AppHandle) -> Vec<Screen> {
@@ -771,6 +773,9 @@ fn cpu_percent() -> Option<f64> {
 #[cfg(target_os = "macos")]
 fn fullscreen_loop(app: AppHandle) {
     let mut shown: std::collections::HashMap<String, bool> = Default::default();
+    // native walls: what their windows were last told, under the wall's label
+    // (a new label after a rebuild or a wake: new windows, shown, told again)
+    let mut native_shown: Option<(String, Vec<bool>)> = None;
     let mut tick = 0u32;
     loop {
         thread::sleep(Duration::from_millis(250));
@@ -783,7 +788,19 @@ fn fullscreen_loop(app: AppHandle) {
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
         for wall in walls {
             let rects: Vec<(i32, i32, u32, u32, f64)> = wall.screens.iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
-            let visible = !platform::fullscreen_on(&rects).iter().any(|&f| f);
+            let full = platform::fullscreen_on(&rects);
+            if crate::nativewall::mode() {
+                // native walls: one entry, but a window per monitor, each hidden on its own
+                let each: Vec<bool> = full.iter().map(|&f| !f).collect();
+                // (a hidden one is told again each time: windows still opening miss it)
+                let hidden = each.iter().any(|&on| !on);
+                if hidden || native_shown.as_ref() != Some(&(wall.label.clone(), each.clone())) {
+                    crate::nativewall::show(each.clone());
+                    native_shown = Some((wall.label.clone(), each));
+                }
+                continue;
+            }
+            let visible = !full.iter().any(|&f| f);
             if shown.get(&wall.label) == Some(&visible) {
                 continue;
             }
@@ -890,7 +907,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "known bug for WS4: the native wall's box is turned into points with the first screen's scale, so the cursor on a 1x screen beside a 2x MacBook is outside it"]
     fn native_cursor_on_a_second_mac_screen_with_another_scale() {
         // macOS: positions are points times each screen's own scale; the cursor is in points.
         // A 2x MacBook (1920 x 1243 pt) and a 1x screen to its right at x = 1920 pt.

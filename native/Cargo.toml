@@ -32,6 +32,10 @@ windows = { version = "0.61", features = [
   "Globalization",
 ] }
 
+# the Mac's windows (AppKit), its fonts (Core Text) and its clock
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [profile.release]
 codegen-units = 1
 lto = true

@@ -56,8 +56,13 @@ impl Moment {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         Moment { year: t.wYear as u32, month: t.wMonth as u32, day: t.wDay as u32, weekday: t.wDayOfWeek as u32, hour: t.wHour as u32, minute: t.wMinute as u32, second: t.wSecond as u32, ms: t.wMilliseconds as u32 }
     }
-    /// (not Windows yet: the time in UTC)
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn now() -> Moment {
+        let (year, month, day, weekday, hour, minute, second, ms) = crate::mac::local_time();
+        Moment { year, month, day, weekday, hour, minute, second, ms }
+    }
+    /// (neither Windows nor macOS: the time in UTC)
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn now() -> Moment {
         if let Some((m, _)) = frozen() {
             return m;
@@ -175,7 +180,11 @@ fn system_twelve() -> bool {
     let n = unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_ITIME, Some(&mut text)) };
     n > 0 && text[0] == '0' as u16
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn system_twelve() -> bool {
+    crate::mac::twelve_hours()
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_twelve() -> bool {
     false
 }
@@ -186,7 +195,12 @@ pub fn place() -> String {
     let zone = windows::Globalization::Calendar::new().and_then(|c| c.GetTimeZone()).map(|z| z.to_string()).unwrap_or_default();
     zone.rsplit('/').next().unwrap_or("").replace('_', " ").to_lowercase()
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn place() -> String {
+    let zone = crate::mac::time_zone();
+    zone.rsplit('/').next().unwrap_or("").replace('_', " ").to_lowercase()
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn place() -> String {
     String::new()
 }
