@@ -446,10 +446,8 @@ impl Corner {
         let ink = inks(s, wall);
 
         // which corner the cursor is in, if it has an action and isn't the clock's or the card's
-        let here = cursor.filter(|_| h.on && !h.corners.is_empty()).and_then(|(x, y)| {
-            let side = if x >= 0.0 && x < ZONE_W { "left" } else if x >= view.w - ZONE_W && x < view.w { "right" } else { return None };
-            let edge = if y >= 0.0 && y < ZONE_TOP { "top" } else if y >= view.h - ZONE_BOTTOM && y < view.h { "bottom" } else { return None };
-            let corner = format!("{edge}-{side}");
+        let here = cursor.filter(|_| h.on && !h.corners.is_empty()).and_then(|at| {
+            let corner = super::layout::corner_at(view, at, (ZONE_W, ZONE_TOP, ZONE_BOTTOM))?;
             (h.corners.contains_key(&corner) && !s.taken(&corner)).then_some(corner)
         });
         if here != self.corner {
@@ -682,4 +680,37 @@ fn light_bitmap(size: f32, corner: &str, glow: Rgb) -> Bitmap {
         }
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_corner_light_sits_in_its_corner_clear_of_the_taskbar() {
+        let v = View { w: 1920.0, h: 1080.0, d: 1.0 };
+        assert_eq!(arc_place(v, "top-left", 60.0), (0.0, 0.0, 60.0));
+        assert_eq!(arc_place(v, "top-right", 60.0), (1860.0, 0.0, 60.0));
+        assert_eq!(arc_place(v, "bottom-left", 60.0), (0.0, 1080.0 - ARC_BOTTOM - 60.0, 60.0));
+        // 150%: the same CSS px, 1.5 times the px, rounded
+        let v15 = View { w: 2560.0, h: 1440.0, d: 1.5 };
+        assert_eq!(arc_place(v15, "bottom-right", 61.0), (((2560.0f32 - 61.0) * 1.5).round(), ((1440.0f32 - ARC_BOTTOM - 61.0) * 1.5).round(), (61.0f32 * 1.5).round()));
+    }
+
+    #[test]
+    fn hover_zones_match_the_web_version() {
+        // hovercorners.js: 110 px from the side, 90 from the top, 140 from the bottom
+        let v = View { w: 1920.0, h: 1080.0, d: 1.0 };
+        let zone = (ZONE_W, ZONE_TOP, ZONE_BOTTOM);
+        assert_eq!(zone, (110.0, 90.0, 140.0));
+        assert_eq!(super::super::layout::corner_at(v, (109.0, 89.0), zone).as_deref(), Some("top-left"));
+        assert_eq!(super::super::layout::corner_at(v, (1811.0, 941.0), zone).as_deref(), Some("bottom-right"));
+    }
+
+    #[test]
+    fn haze_choices() {
+        assert_eq!(haze_of("none"), None);
+        assert_eq!(haze_of("soft"), Some((0.55, 18.0)));
+        assert_eq!(haze_of("dark"), Some((0.88, 12.0)));
+    }
 }

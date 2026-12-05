@@ -16,6 +16,7 @@ pub mod quads;
 
 mod card;
 mod cornerclock;
+pub mod layout;
 mod corners;
 
 use crate::gpu::Gpu;

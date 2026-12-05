@@ -16,7 +16,7 @@
 
 use super::draw::{Canvas, Line, Rgb, Run, Style, WHITE};
 use super::quads::{Item, Tex};
-use super::{Haze, MusicCfg, Placed, Shared, Tools, View, ease, epoch_ms};
+use super::{Haze, MusicCfg, Placed, Shared, Tools, View, ease, epoch_ms, layout};
 use serde_json::Value;
 
 const RAMP: [char; 9] = ['.', ':', '-', '=', '+', '*', '#', '%', '@'];
@@ -399,10 +399,8 @@ impl Card {
 
         // ---- hover: rest in the corner; once shown, the whole card (and a margin) keeps it up ----
         let inside = cursor.is_some_and(|(x, y)| {
-            let in_x = if right { x >= view.w - ZONE_W && x < view.w } else { x >= 0.0 && x < ZONE_W };
-            let in_y = if bottom { y >= view.h - ZONE_H && y < view.h } else { y >= 0.0 && y < ZONE_H };
             let (cx, cy, cw, ch) = self.card;
-            (in_x && in_y) || (shown && x * d >= cx - 40.0 * d && x * d <= cx + cw + 40.0 * d && y * d >= cy - 40.0 * d && y * d <= cy + ch + 40.0 * d)
+            layout::in_zone(view, &cfg.corner, (ZONE_W, ZONE_H), (x, y)) || (shown && x * d >= cx - 40.0 * d && x * d <= cx + cw + 40.0 * d && y * d >= cy - 40.0 * d && y * d <= cy + ch + 40.0 * d)
         });
         if cfg.show == "always" {
             (self.hovered, self.in_since, self.out_since) = (false, None, None);
@@ -465,8 +463,7 @@ impl Card {
         let (cw, ch) = (t.ty.cell(12.0 * d, false), (12.0 * d).round());
         let (cover_w, cover_h) = (music.cols as f32 * cw, music.rows as f32 * ch);
         let (card_w, card_h) = (cover_w + 18.0 * d + meta_w, cover_h.max(meta_h));
-        let card_x = if right { (view.w - EDGE_X) * d - card_w } else { EDGE_X * d };
-        let card_y = if bottom { (view.h - EDGE_BOTTOM) * d - card_h } else { EDGE_TOP * d };
+        let (card_x, card_y) = layout::place(view, &cfg.corner, card_w, card_h, (EDGE_X, EDGE_TOP, EDGE_BOTTOM));
         let cover_x = if right { card_x + card_w - cover_w } else { card_x };
         let meta_x = if right { card_x } else { card_x + cover_w + 18.0 * d };
         let (cover_y, meta_y) = if bottom { (card_y + card_h - cover_h, card_y + card_h - meta_h) } else { (card_y, card_y) };

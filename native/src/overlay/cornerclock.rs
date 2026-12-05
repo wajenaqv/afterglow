@@ -6,7 +6,7 @@
 
 use super::draw::{Canvas, Rgb, Style, mix};
 use super::quads::Item;
-use super::{Placed, Shared, Tools, View, ease, epoch_ms};
+use super::{Placed, Shared, Tools, View, ease, epoch_ms, layout};
 use crate::scenes::clockstyles::{self, clock_grid};
 use crate::scenes::clocktime::{BRAND, Moment, parse_hex, twelve_for};
 
@@ -32,6 +32,11 @@ fn size_of(style: &str) -> f32 {
         "heywajih" => 6.0,
         _ => 9.0, // lean, flip-dot, extruded, rain
     }
+}
+
+/// The clock's font size in px: its style's size, zoomed by the size setting, at the monitor's scale
+pub fn font_px(style: &str, size: &str, d: f32) -> f32 {
+    size_of(style) * zoom(size) * d
 }
 
 fn zoom(size: &str) -> f32 {
@@ -76,13 +81,9 @@ impl CornerClock {
         let c = &s.clock;
         // never while the clock wallpaper shows (one clock is enough), nor with corners switched off
         let allowed = c.on && s.wall != "clock" && s.hover.on;
-        let (right, bottom) = (c.corner.ends_with("right"), c.corner.starts_with("bottom"));
+        let right = c.corner.ends_with("right");
         if allowed && !c.always {
-            let inside = cursor.is_some_and(|(x, y)| {
-                let in_x = if right { x >= view.w - ZONE_W && x < view.w } else { x >= 0.0 && x < ZONE_W };
-                let in_y = if bottom { y >= view.h - ZONE_H && y < view.h } else { y >= 0.0 && y < ZONE_H };
-                in_x && in_y
-            });
+            let inside = cursor.is_some_and(|at| layout::in_zone(view, &c.corner, (ZONE_W, ZONE_H), at));
             if inside {
                 self.out_since = None;
                 if !self.hovered && now - *self.in_since.get_or_insert(now) >= SHOW_AFTER {
@@ -123,7 +124,7 @@ impl CornerClock {
             None => wall,
         };
         let (d, z) = (view.d, zoom(&c.size));
-        let (px, bold) = (size_of(&c.style) * z * d, clockstyles::bold(&c.style));
+        let (px, bold) = (font_px(&c.style, &c.size, d), clockstyles::bold(&c.style));
         let grid = clock_grid(&c.style, &self.text, epoch_ms(), &m, twelve);
         let (n, cols) = (grid.len(), grid.iter().map(Vec::len).max().unwrap_or(0));
         let (cw, line) = (t.ty.cell(px, bold), px * 1.05);
@@ -161,7 +162,7 @@ impl CornerClock {
         let date_x = if right { pad + w - date_w } else { pad };
         t.ty.text(&mut canvas, &date, date_x, pad + grid_h + gap, date_px * 1.2, &Style::new(date_px, colours[1].map(|v| v * 0.65)));
         self.pic = Some(Placed::new(t, super::draw::Written { bitmap: canvas.finish(sigma), pad, w, h }));
-        self.at = (if right { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if bottom { (view.h - EDGE_BOTTOM) * d - h } else { EDGE_TOP * d });
+        self.at = layout::place(view, &c.corner, w, h, (EDGE_X, EDGE_TOP, EDGE_BOTTOM));
         changed
     }
 
@@ -170,5 +171,40 @@ impl CornerClock {
         if let (Some(pic), true) = (&self.pic, self.a > 0.0) {
             items.push(pic.item(self.at.0 + shift.0, self.at.1 + shift.1, self.a));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{View, layout};
+    use super::*;
+
+    #[test]
+    fn the_clock_grows_with_its_size_and_the_monitors_scale() {
+        for style in ["slant", "text", "lcd", "heywajih", "rain"] {
+            let medium = font_px(style, "medium", 1.0);
+            assert_eq!(font_px(style, "small", 1.0), medium * 0.75);
+            assert_eq!(font_px(style, "large", 1.0), medium * 1.4);
+            assert_eq!(font_px(style, "huge", 1.0), medium * 2.0);
+            // an unknown size is medium; a 150% monitor draws it 1.5 times as many px
+            assert_eq!(font_px(style, "giant", 1.0), medium);
+            assert_eq!(font_px(style, "medium", 1.5), medium * 1.5);
+        }
+        assert_eq!(font_px("text", "medium", 1.0), 52.0);
+        assert_eq!(font_px("slant", "medium", 1.0), 14.0);
+    }
+
+    #[test]
+    fn the_clock_shows_in_its_own_corner_and_sits_clear_of_the_taskbar() {
+        let v = View { w: 1920.0, h: 1080.0, d: 1.0 };
+        // resting in the top right shows a top-right clock, not a bottom-right one
+        assert!(layout::in_zone(v, "top-right", (ZONE_W, ZONE_H), (1900.0, 20.0)));
+        assert!(!layout::in_zone(v, "bottom-right", (ZONE_W, ZONE_H), (1900.0, 20.0)));
+        // a 200 x 80 px clock: 36 px from the side; 30 from the top or 72 from the bottom
+        assert_eq!(layout::place(v, "top-right", 200.0, 80.0, (EDGE_X, EDGE_TOP, EDGE_BOTTOM)), (1920.0 - 36.0 - 200.0, 30.0));
+        assert_eq!(layout::place(v, "bottom-left", 200.0, 80.0, (EDGE_X, EDGE_TOP, EDGE_BOTTOM)), (36.0, 1080.0 - 72.0 - 80.0));
+        // at 200% the gaps are twice as many px
+        let v2 = View { w: 1920.0, h: 1080.0, d: 2.0 };
+        assert_eq!(layout::place(v2, "bottom-right", 400.0, 160.0, (EDGE_X, EDGE_TOP, EDGE_BOTTOM)), (3840.0 - 72.0 - 400.0, 2160.0 - 144.0 - 160.0));
     }
 }
