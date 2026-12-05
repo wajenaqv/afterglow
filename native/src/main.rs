@@ -4,6 +4,8 @@
 //!   ... --cpu                                  drawn by the CPU renderer instead of the graphics card
 //!                                              (a still, a window or the wallpaper)
 //!   afterglow-native --compare a.png b.png     light ratio and mean difference over 32x18 boxes
+//!   afterglow-native --cpu-cost [w h]          CPU time a frame of each CPU wallpaper, headless [--frames N]
+//!   afterglow-native --trails-trial [w h]      an early trial of the black hole trails on the CPU
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
 //!   afterglow-native --wallpaper               behind the desktop icons, every monitor
 //!   ... --scene satin|marble|planet|ink        which wallpaper (satin)
@@ -42,9 +44,12 @@ fn main() {
     if flag("--cpu") && !flag("--still") {
         opts.insert("render".into(), "cpu".into());
     }
+    let frames = || args.iter().position(|a| a == "--frames").map_or(90, |i| num(i + 1, 90.0) as u32);
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
         Some("--still") if flag("--cpu") => still_cpu(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
+        Some("--cpu-cost") => cpu_cost(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames(), args.iter().any(|a| a == "--scene").then_some(scene)),
+        Some("--trails-trial") => trails_trial(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames()),
         Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
         Some("--window") => show(scene, &opts, vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }], false, seconds, flag("--demo")),
@@ -129,6 +134,103 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
         }
     }
     walls.close();
+}
+
+/// --cpu-cost [w h] [--frames N] [--scene name]: what drawing on the CPU costs,
+/// headless (no window, no presenting, no corners): each CPU wallpaper (or
+/// just --scene's) draws N frames with three waiting apps and a message, and
+/// the process's CPU time (all threads) is shared out per frame. % of one core
+/// = CPU time a frame x the wallpaper's CPU frame rate. Indicative only: run
+/// it alone, nothing else busy (scripts/windows/bench.ps1 measures the real thing).
+fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
+    let mut cases: Vec<(String, &'static Scene, Opts)> = Vec::new();
+    for scene in scenes::ALL.iter().filter(|s| s.cpu.is_some() && only.is_none_or(|o| o.name == s.name)) {
+        match scene.name {
+            "blackhole" => cases.push(("blackhole gargantua".into(), scene, Opts::from([("view".to_string(), "gargantua".to_string())]))),
+            "clock" => {
+                for style in scenes::clockstyles::STYLES {
+                    cases.push((format!("clock {style}"), scene, Opts::from([("style".to_string(), style.to_string())])));
+                }
+            }
+            _ => cases.push((scene.name.into(), scene, Opts::new())),
+        }
+    }
+    println!("{w}x{h}, {frames} frames each, {} threads; CPU ms a frame (all threads), wall ms a frame, % of one core at the CPU frame rate", afterglow_native::cpu::threads());
+    let mut apps = Apps::default();
+    apps.on(Reaction::Lanterns(demo_apps()), 0.0);
+    for (label, scene, opts) in cases {
+        let target = Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w: w, px_h: h, dpr: scale_arg() };
+        let Some(mut painter) = scene.make_cpu(target, &opts) else { continue };
+        let fps = scene.cpu.map_or(15, |c| c.fps.min(scene.fps));
+        let mut frame = Frame::new(w as usize, h as usize);
+        let mut paint = |k: u32| {
+            let t = 20.0 + k as f64 / fps as f64;
+            if k % 120 == 0 {
+                apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, t - 20.0);
+            }
+            painter.paint_cpu(&mut frame, &Look { t, now: t - 20.0, apps: &apps, cursor: None });
+        };
+        // a few frames first: whatever a wallpaper works out once is not a frame's cost
+        for k in 0..5 {
+            paint(k);
+        }
+        let (cpu0, wall0) = (wall::cpu_seconds(), Instant::now());
+        for k in 5..5 + frames {
+            paint(k);
+        }
+        let cpu = (wall::cpu_seconds() - cpu0) / frames as f64;
+        let took = wall0.elapsed().as_secs_f64() / frames as f64;
+        println!("{label:<22} {:6.2} ms CPU {:6.2} ms wall  {:5.1}% of one core at {fps} fps", cpu * 1000.0, took * 1000.0, cpu * fps as f64 * 100.0);
+    }
+}
+
+/// --trails-trial [w h] [--frames N]: an early trial of the black hole's
+/// trails on the CPU (WS1-18, not built yet): 1700 orbits of 320 one-pixel
+/// lines added up as light (cpu::lines, on one thread), then turned into
+/// pixels. Roughly the trails view's geometry; no glow, no lens.
+fn trails_trial(w: u32, h: u32, frames: u32) {
+    use afterglow_native::cpu::{Light, byte, lines, pack};
+    let (wf, hf) = (w as f32, h as f32);
+    let mut light = Light::new(w as usize, h as usize);
+    let mut frame = Frame::new(w as usize, h as usize);
+    let (cx, cy) = (wf * 0.5, hf * 0.5);
+    let tilt = 9f32.to_radians().sin(); // seen 9 degrees above the disc
+    let mut draw = |k: u32| {
+        light.clear();
+        let t = k as f32 / 15.0;
+        for o in 0..1700 {
+            let f = o as f32 / 1700.0;
+            let r = hf * (0.08 + 0.9 * f * f); // inner orbits close together, like the real ones
+            let spin = t * 0.35 / (0.2 + f) + o as f32 * 2.399;
+            let c = [1.0 * (1.0 - 0.4 * f), 0.75 * (1.0 - 0.5 * f), 0.45, ];
+            let k_light = 0.04;
+            let mut prev = None;
+            for s in 0..=320 {
+                let a = spin + s as f32 / 320.0 * std::f32::consts::TAU;
+                let p = (cx + r * a.cos(), cy + r * tilt * a.sin());
+                if let Some((x0, y0)) = prev {
+                    let fade = s as f32 / 320.0 * k_light;
+                    lines::add(&mut light, x0, y0, p.0, p.1, [c[0] * fade, c[1] * fade, c[2] * fade], [c[0] * fade, c[1] * fade, c[2] * fade]);
+                }
+                prev = Some(p);
+            }
+        }
+        for (px, l) in frame.px.iter_mut().zip(&light.rgb) {
+            *px = pack(byte(l[0]), byte(l[1]), byte(l[2]));
+        }
+    };
+    for k in 0..3 {
+        draw(k);
+    }
+    let (cpu0, wall0) = (wall::cpu_seconds(), Instant::now());
+    for k in 3..3 + frames {
+        draw(k);
+    }
+    let cpu = (wall::cpu_seconds() - cpu0) / frames as f64;
+    println!("trails trial {w}x{h}: {:.2} ms CPU, {:.2} ms wall a frame; {:.1}% of one core at 15 fps, {:.1}% at 10 fps", cpu * 1000.0, wall0.elapsed().as_secs_f64() * 1000.0 / frames as f64, cpu * 1500.0, cpu * 1000.0);
+    if let Some(path) = std::env::args().skip_while(|a| a != "--save").nth(1) {
+        save_png(&path, w, h, 0.0, &frame.rgba());
+    }
 }
 
 /// One frame at time `t` into a PNG.

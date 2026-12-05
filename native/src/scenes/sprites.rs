@@ -9,6 +9,7 @@ use super::{Device, Out, Target};
 use crate::cpu::{self, Frame, glyphs::Cover};
 use crate::gpu::{AtlasPixels, Dims, Gpu, INK, atlas_pixels, build_atlas_in, ink_centre, shader};
 use std::ops::Range;
+use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
 /// One character: where its cell starts (CSS px), its slot, and its colour and alpha
@@ -97,7 +98,7 @@ impl Sprites {
             Some(gpu) => Draws::Gpu(GpuSprites::new(gpu, to, &dims, glyphs, font, most)),
             None => {
                 let atlas = atlas_pixels(&dims, glyphs, font);
-                Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None })
+                Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()) })
             }
         };
         let centres = glyphs.chars().map(|c| ink_centre(&dims, c, font)).map(|(x, y)| (x / dims.dpr, y / dims.dpr)).collect();
@@ -400,6 +401,8 @@ struct CpuSprites {
     atlas: AtlasPixels,
     cover: Cover,
     glow: Option<CpuGlow>,
+    /// kept layers already drawn (`kept_pic`): which ones, and their picture
+    kept: Mutex<Vec<(Vec<(usize, u32, u32)>, Arc<KeptPic>)>>,
 }
 
 /// The glow's small picture: `w` by `h`, blurred by `sigma` of its pixels
@@ -427,15 +430,74 @@ enum Part<'a> {
     Chars(&'a [Sprite]),
     Flat(&'a [Corner]),
     Glow,
+    /// kept layers, drawn once
+    Kept(Arc<KeptPic>),
 }
 
 /// Lay `c` (0..1, times alpha) with alpha `a` over a pixel: c + dst (1 - a)
 #[inline]
 fn over(dst: &mut u32, c: [f32; 3], a: f32) {
-    let d = cpu::unpack(*dst);
+    let d = *dst;
     let keep = 1.0 - a;
-    let mix = |k: usize| (c[k] * 255.0 + d[k] as f32 * keep + 0.5).clamp(0.0, 255.0) as u8;
-    *dst = cpu::pack(mix(0), mix(1), mix(2));
+    // each byte of 0x00RRGGBB in place; a float cast to an integer stops at 0
+    // (Rust casts saturate), so only the top needs a limit
+    let mix = |c: f32, shift: u32| ((c * 255.0 + ((d >> shift) & 255) as f32 * keep + 0.5) as u32).min(255) << shift;
+    *dst = mix(c[0], 16) | mix(c[1], 8) | mix(c[2], 0);
+}
+
+/// A pixel the CPU lays colour over: the frame's (0x00RRGGBB bytes) or a kept
+/// picture's (premultiplied floats with alpha). `c` is already times `a`.
+/// (A trait, like a Go interface, lets `sprite` and `triangle` draw into either.)
+trait Blend {
+    fn blend(&mut self, c: [f32; 3], a: f32);
+}
+
+impl Blend for u32 {
+    #[inline]
+    fn blend(&mut self, c: [f32; 3], a: f32) {
+        over(self, c, a);
+    }
+}
+
+impl Blend for [f32; 4] {
+    #[inline]
+    fn blend(&mut self, c: [f32; 3], a: f32) {
+        let keep = 1.0 - a;
+        *self = [c[0] + self[0] * keep, c[1] + self[1] * keep, c[2] + self[2] * keep, a + self[3] * keep];
+    }
+}
+
+/// Kept layers drawn once (`CpuSprites::kept_pic`): premultiplied bytes over
+/// the box x0..x1, y0..y1 of a fw by fh frame
+struct KeptPic {
+    fw: usize,
+    fh: usize,
+    x0: usize,
+    y0: usize,
+    x1: usize,
+    y1: usize,
+    px: Vec<[u8; 4]>,
+}
+
+/// A kept picture laid over the frame's rows in this band: c + dst (1 - a), in whole numbers
+fn show_kept(band: &mut [u32], rows: &Range<usize>, fw: usize, pic: &KeptPic) {
+    if pic.fw != fw {
+        return;
+    }
+    let w = pic.x1 - pic.x0;
+    for py in pic.y0.max(rows.start)..pic.y1.min(rows.end) {
+        let src = &pic.px[(py - pic.y0) * w..(py - pic.y0 + 1) * w];
+        let line = &mut band[(py - rows.start) * fw + pic.x0..(py - rows.start) * fw + pic.x1];
+        for (dst, s) in line.iter_mut().zip(src) {
+            if s[3] == 0 && s[0] == 0 && s[1] == 0 && s[2] == 0 {
+                continue;
+            }
+            let d = cpu::unpack(*dst);
+            let keep = 255 - s[3] as u32;
+            let mix = |k: usize| (s[k] as u32 + (d[k] as u32 * keep + 127) / 255).min(255) as u8;
+            *dst = cpu::pack(mix(0), mix(1), mix(2));
+        }
+    }
 }
 
 /// An 8-bit picture's rounding (the GPU's glow pictures are 8-bit)
@@ -473,7 +535,31 @@ impl CpuSprites {
         let (mut room, mut room_flat) = (most, most_flat);
         let mut parts = Vec::new();
         let mut glow_from: &[Sprite] = &[];
+        // kept layers next to each other, not yet turned into one picture
+        let mut run: Vec<Part> = Vec::new();
+        let mut key: Vec<(usize, u32, u32)> = Vec::new();
+        let mut flush = |run: &mut Vec<Part>, key: &mut Vec<(usize, u32, u32)>, parts: &mut Vec<Part>| {
+            if !run.is_empty() {
+                parts.push(Part::Kept(self.kept_pic(std::mem::take(key), run, frame.w, frame.h, dims.dpr)));
+                run.clear();
+            }
+        };
+        let slice = |len: usize, r: &Range<u32>| (r.start as usize).min(len)..(r.end as usize).min(len);
         for layer in layers {
+            match layer {
+                Layer::KeptChars(k, r) => {
+                    // (a kept layer is known by where its items live and which of them: they never change)
+                    key.push((k.items.as_ptr() as usize, r.start, r.end));
+                    run.push(Part::Chars(&k.items[slice(k.items.len(), r)]));
+                    continue;
+                }
+                Layer::KeptFlat(k, r) => {
+                    key.push((k.items.as_ptr() as usize, r.start, r.end));
+                    run.push(Part::Flat(&k.items[slice(k.items.len(), r)]));
+                    continue;
+                }
+                _ => flush(&mut run, &mut key, &mut parts),
+            }
             match layer {
                 Layer::Chars(c) => {
                     let n = c.len().min(room);
@@ -491,10 +577,10 @@ impl CpuSprites {
                     room_flat -= n;
                     parts.push(Part::Flat(&f[..n]));
                 }
-                Layer::KeptChars(k, r) => parts.push(Part::Chars(&k.items[(r.start as usize).min(k.items.len())..(r.end as usize).min(k.items.len())])),
-                Layer::KeptFlat(k, r) => parts.push(Part::Flat(&k.items[(r.start as usize).min(k.items.len())..(r.end as usize).min(k.items.len())])),
+                Layer::KeptChars(..) | Layer::KeptFlat(..) => {}
             }
         }
+        flush(&mut run, &mut key, &mut parts);
         let glow = self.glow.as_ref().filter(|_| parts.iter().any(|p| matches!(p, Part::Glow))).map(|g| self.glow_pic(g, dims, glow_from, frame.w, frame.h));
         let bg = bg.map(|c| cpu::pack(cpu::byte(c[0] as f32), cpu::byte(c[1] as f32), cpu::byte(c[2] as f32)));
         let fw = frame.w;
@@ -505,28 +591,71 @@ impl CpuSprites {
             }
             for part in &parts {
                 match part {
-                    Part::Chars(sprites) => {
-                        for s in *sprites {
-                            self.sprite(band, &rows, fw, dims.dpr, s);
-                        }
-                    }
-                    Part::Flat(corners) => {
-                        for t in corners.chunks_exact(3) {
-                            triangle(band, &rows, fw, dims.dpr, t);
-                        }
-                    }
                     Part::Glow => {
                         if let Some(g) = &glow {
                             show_glow(band, &rows, fw, g);
                         }
                     }
+                    Part::Kept(pic) => show_kept(band, &rows, fw, pic),
+                    _ => self.draw_part(band, &rows, fw, dims.dpr, part),
                 }
             }
         });
     }
 
+    /// Characters or triangles over the rows of a band, into the frame or a kept picture
+    fn draw_part<P: Blend>(&self, band: &mut [P], rows: &Range<usize>, fw: usize, dpr: f32, part: &Part) {
+        match part {
+            Part::Chars(sprites) => {
+                for s in *sprites {
+                    self.sprite(band, rows, fw, dpr, s);
+                }
+            }
+            Part::Flat(corners) => {
+                for t in corners.chunks_exact(3) {
+                    triangle(band, rows, fw, dpr, t);
+                }
+            }
+            Part::Glow | Part::Kept(_) => {}
+        }
+    }
+
+    /// Kept layers (they never change: heywajih.com's CRT layer, star trails'
+    /// rock) laid over each other once into a picture of their own, and kept
+    /// for the next frames: each frame then lays one picture over instead of
+    /// drawing them all again.
+    fn kept_pic(&self, key: Vec<(usize, u32, u32)>, run: &[Part], w: usize, h: usize, dpr: f32) -> Arc<KeptPic> {
+        // (a Mutex: paint gets `&self`, and the cache changes behind it)
+        let mut kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, pic)) = kept.iter().find(|(k, pic)| *k == key && pic.fw == w && pic.fh == h) {
+            return pic.clone();
+        }
+        // drawn in floats on transparent black (premultiplied), the rows shared out over threads
+        let mut px = vec![[0.0f32; 4]; w * h];
+        cpu::in_bands(&mut px, w, |y0, band| {
+            let rows = y0..y0 + band.len() / w;
+            for part in run {
+                self.draw_part(band, &rows, w, dpr, part);
+            }
+        });
+        // kept as bytes, and only the box where there is anything
+        let (x0, y0, x1, y1) = lit_box(&px, w, h);
+        let (x1, y1) = (x1.max(x0), y1.max(y0));
+        let mut bytes = Vec::with_capacity((x1 - x0) * (y1 - y0));
+        for y in y0..y1 {
+            bytes.extend(px[y * w + x0..y * w + x1].iter().map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)));
+        }
+        let pic = Arc::new(KeptPic { fw: w, fh: h, x0, y0, x1, y1, px: bytes });
+        // a few at most (a wallpaper keeps one or two runs)
+        if kept.len() >= 4 {
+            kept.remove(0);
+        }
+        kept.push((key, pic.clone()));
+        pic
+    }
+
     /// One character over the rows of a band (`rows`: which rows of the frame the band holds)
-    fn sprite(&self, band: &mut [u32], rows: &Range<usize>, fw: usize, dpr: f32, s: &Sprite) {
+    fn sprite<P: Blend>(&self, band: &mut [P], rows: &Range<usize>, fw: usize, dpr: f32, s: &Sprite) {
         let a0 = s.col[3];
         if a0 <= 0.0 {
             return;
@@ -539,14 +668,42 @@ impl CpuSprites {
         let (px0, px1) = span(x0, sw, fw);
         let (py0, py1) = span(y0, sh, rows.end);
         let level = cpu::glyphs::level([s.col[0], s.col[1], s.col[2]]);
+        if px0 >= px1 {
+            return;
+        }
+        let atlas = &self.atlas;
+        let last = atlas.w as i64 - 1;
+        // A character is drawn texel for pixel, so along a row the blend between
+        // texels (fx) stays the same and the texel just steps by one: the
+        // bilinear lookup of `sample`, with the row's work done once.
+        let tx0 = base + px0 as f32 - x0;
+        let (xi0, fx) = (tx0.floor() as i64, tx0 - tx0.floor());
         for py in py0.max(rows.start)..py1 {
-            let line = &mut band[(py - rows.start) * fw..(py - rows.start + 1) * fw];
+            let line = &mut band[(py - rows.start) * fw + px0..(py - rows.start) * fw + px1];
             // the texel under the pixel's middle: (py + 0.5) - y0, less half a texel
             let ty = py as f32 - y0;
-            for (px, dst) in line.iter_mut().enumerate().take(px1).skip(px0) {
-                let a = self.alpha(level, base + px as f32 - x0, ty, a0);
+            let (yi, fy) = (ty.floor() as i64, ty - ty.floor());
+            let row = |y: i64| {
+                let start = y.clamp(0, atlas.h as i64 - 1) as usize * atlas.w;
+                &atlas.px[start..start + atlas.w]
+            };
+            let (top, low) = (row(yi), row(yi + 1));
+            for (k, dst) in line.iter_mut().enumerate() {
+                let xi = xi0 + k as i64;
+                let (xa, xb) = (xi.clamp(0, last) as usize, (xi + 1).clamp(0, last) as usize);
+                let (p, q, r, s4) = (top[xa], top[xb], low[xa], low[xb]);
+                if p == 0 && q == 0 && r == 0 && s4 == 0 {
+                    continue; // no ink anywhere near
+                }
+                let up = p as f32 + (q as f32 - p as f32) * fx;
+                let down = r as f32 + (s4 as f32 - r as f32) * fx;
+                let raw = up + (down - up) * fy;
+                if raw <= 0.0 {
+                    continue;
+                }
+                let a = a0 * self.cover.get(level, (raw + 0.5).min(255.0) as u8) as f32 / 255.0;
                 if a > 0.0 {
-                    over(dst, [s.col[0] * a, s.col[1] * a, s.col[2] * a], a);
+                    dst.blend([s.col[0] * a, s.col[1] * a, s.col[2] * a], a);
                 }
             }
         }
@@ -589,36 +746,43 @@ impl CpuSprites {
         // a gaussian over 17 taps, edges repeated; across, then down
         let weights: Vec<f32> = (1..=8).map(|i| (-((i * i) as f32) / (2.0 * g.sigma * g.sigma)).exp()).collect();
         let total = 1.0 + 2.0 * weights.iter().sum::<f32>();
-        let blur = |src: &[[f32; 4]], dx: i64, dy: i64| -> Vec<[f32; 4]> {
-            let mut out = vec![[0.0f32; 4]; w * h];
-            for y in 0..h as i64 {
-                for x in 0..w as i64 {
-                    let at = |k: i64| src[(y + dy * k).clamp(0, h as i64 - 1) as usize * w + (x + dx * k).clamp(0, w as i64 - 1) as usize];
-                    let mut s = at(0);
-                    if s == [0.0; 4] && at(-8) == [0.0; 4] && at(8) == [0.0; 4] && weights.iter().enumerate().all(|(i, _)| at(i as i64 + 1) == [0.0; 4] && at(-(i as i64) - 1) == [0.0; 4]) {
-                        continue;
-                    }
-                    for (i, wt) in weights.iter().enumerate() {
-                        let (a, b) = (at(i as i64 + 1), at(-(i as i64) - 1));
-                        for k in 0..4 {
-                            s[k] += wt * (a[k] + b[k]);
+        // Only the box the characters lit, grown by the blur's reach, can come out
+        // lit: everything outside it stays 0 and isn't worked out at all
+        let (x0, y0, x1, y1) = lit_box(&px, w, h);
+        let px = if x0 >= x1 {
+            px
+        } else {
+            let (gx0, gx1) = (x0.saturating_sub(8), (x1 + 8).min(w));
+            let (gy0, gy1) = (y0.saturating_sub(8), (y1 + 8).min(h));
+            // across over the lit rows (as wide as the blur reaches), then down
+            // over the grown box; the rows shared out over threads
+            let blur = |src: &[[f32; 4]], dx: i64, dy: i64, (bx0, by0, bx1, by1): (usize, usize, usize, usize)| -> Vec<[f32; 4]> {
+                let mut out = vec![[0.0f32; 4]; w * h];
+                cpu::in_bands(&mut out, w, |first, band| {
+                    for (r, row) in band.chunks_mut(w).enumerate() {
+                        let y = (first + r) as i64;
+                        if (y as usize) < by0 || (y as usize) >= by1 {
+                            continue;
+                        }
+                        for x in bx0 as i64..bx1 as i64 {
+                            let at = |k: i64| src[(y + dy * k).clamp(0, h as i64 - 1) as usize * w + (x + dx * k).clamp(0, w as i64 - 1) as usize];
+                            let mut s = at(0);
+                            for (i, wt) in weights.iter().enumerate() {
+                                let (a, b) = (at(i as i64 + 1), at(-(i as i64) - 1));
+                                for k in 0..4 {
+                                    s[k] += wt * (a[k] + b[k]);
+                                }
+                            }
+                            row[x as usize] = s.map(|v| eight(v / total));
                         }
                     }
-                    out[y as usize * w + x as usize] = s.map(|v| eight(v / total));
-                }
-            }
-            out
+                });
+                out
+            };
+            blur(&blur(&px, 1, 0, (gx0, y0, gx1, y1)), 0, 1, (gx0, gy0, gx1, gy1))
         };
-        let px = blur(&blur(&px, 1, 0), 0, 1);
         // where it lights anything, as frame pixels (a small pixel's light reaches into its neighbours' halves)
-        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-        for y in 0..h {
-            for x in 0..w {
-                if px[y * w + x][3] > 0.0 || px[y * w + x][0] > 0.0 {
-                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
-                }
-            }
-        }
+        let (x0, y0, x1, y1) = lit_box(&px, w, h);
         let (kx, ky) = (fw as f32 / w as f32, fh as f32 / h as f32);
         let reach = if x0 >= x1 {
             (0, 0, 0, 0)
@@ -629,39 +793,83 @@ impl CpuSprites {
     }
 }
 
+/// The smallest box (x0, y0, x1, y1; ends not included) holding every small
+/// pixel with any light or alpha; x0 >= x1 when there is none
+fn lit_box(px: &[[f32; 4]], w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if px[y * w + x] != [0.0; 4] {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    (x0, y0, x1, y1)
+}
+
 /// The blurred glow stretched over the frame's rows in this band (sprites.wgsl fs_gshow)
 fn show_glow(band: &mut [u32], rows: &Range<usize>, fw: usize, g: &GlowPic) {
     let (x0, y0, x1, y1) = g.reach;
     // small pixels per frame pixel
     let (kx, ky) = (g.w as f32 / fw as f32, g.h as f32 / g.fh as f32);
-    let at = |x: i64, y: i64| g.px[y.clamp(0, g.h as i64 - 1) as usize * g.w + x.clamp(0, g.w as i64 - 1) as usize];
+    // layered: shadows laid over each other add up to less than their sum,
+    // (1 - e^-a) / a. Alpha is 0..1 here, so a table of 256 steps (blended
+    // between) stands in for exp() on every pixel.
+    let layer_k = |a: f32| (1.0 - (-a).exp()) / a.max(1e-4);
+    let table: Vec<f32> = (0..=256).map(|i| if i == 0 { 1.0 } else { layer_k(i as f32 / 256.0) }).collect();
+    let k_of = |a: f32| {
+        if a >= 1.0 {
+            return layer_k(a);
+        }
+        let f = a * 256.0;
+        let i = f as usize;
+        table[i] + (table[i + 1] - table[i]) * (f - i as f32)
+    };
+    let last = g.w as i64 - 1;
+    // one frame row's worth of the small picture, already blended up and down
+    let mut across = vec![[0.0f32; 4]; g.w];
     for py in y0.max(rows.start)..y1.min(rows.end) {
         let v = (py as f32 + 0.5) * ky - 0.5;
         let (vi, fv) = (v.floor() as i64, v - v.floor());
+        let row = |y: i64| y.clamp(0, g.h as i64 - 1) as usize * g.w;
+        let (top, low) = (row(vi), row(vi + 1));
+        for (x, s) in across.iter_mut().enumerate() {
+            let (a, c) = (g.px[top + x], g.px[low + x]);
+            *s = [0, 1, 2, 3].map(|k| a[k] + (c[k] - a[k]) * fv);
+        }
         let line = &mut band[(py - rows.start) * fw..(py - rows.start + 1) * fw];
-        for (px, dst) in line.iter_mut().enumerate().take(x1).skip(x0) {
+        // Between two small pixels' middles the glow is a straight blend, so
+        // the row goes in segments: each starts with the blend worked out and
+        // then steps it on by a constant per pixel
+        let mut px = x0;
+        while px < x1 {
             let u = (px as f32 + 0.5) * kx - 0.5;
-            let (ui, fu) = (u.floor() as i64, u - u.floor());
-            let (a, b, c, d) = (at(ui, vi), at(ui + 1, vi), at(ui, vi + 1), at(ui + 1, vi + 1));
-            let mut s = [0.0f32; 4];
-            for k in 0..4 {
-                let top = a[k] + (b[k] - a[k]) * fu;
-                let low = c[k] + (d[k] - c[k]) * fu;
-                s[k] = top + (low - top) * fv;
+            // floor(u) without a call to floor(): u is never below -0.5, and a cast cuts towards 0
+            let ui = (u + 1.0) as i64 - 1;
+            // the first pixel past this segment: where u reaches ui + 1
+            let end = ((((ui + 1) as f32 + 0.5) / kx - 0.5).ceil().max(0.0) as usize).clamp(px + 1, x1);
+            let (a, b) = (across[ui.clamp(0, last) as usize], across[(ui + 1).clamp(0, last) as usize]);
+            let fu = u - ui as f32;
+            let mut s = [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * fu);
+            let ds = [0, 1, 2, 3].map(|k| (b[k] - a[k]) * kx);
+            for dst in &mut line[px..end] {
+                let alpha = s[3];
+                if alpha > 0.0 {
+                    let k = if g.layered { k_of(alpha) } else { 1.0 };
+                    over(dst, [s[0] * k, s[1] * k, s[2] * k], (alpha * k).min(1.0));
+                }
+                for (v, d) in s.iter_mut().zip(&ds) {
+                    *v += d;
+                }
             }
-            if s[3] <= 0.0 {
-                continue;
-            }
-            // layered: shadows laid over each other add up to less than their sum
-            let k = if g.layered { (1.0 - (-s[3]).exp()) / s[3].max(1e-4) } else { 1.0 };
-            over(dst, [s[0] * k, s[1] * k, s[2] * k], (s[3] * k).min(1.0));
+            px = end;
         }
     }
 }
 
 /// A filled triangle (corners in CSS px, colour already times alpha) over a band's rows.
 /// A pixel is in it when its middle is; a middle exactly on an edge two triangles share goes to one of them only.
-fn triangle(band: &mut [u32], rows: &Range<usize>, fw: usize, dpr: f32, t: &[Corner]) {
+fn triangle<P: Blend>(band: &mut [P], rows: &Range<usize>, fw: usize, dpr: f32, t: &[Corner]) {
     let p = |i: usize| (t[i].p[0] * dpr, t[i].p[1] * dpr);
     let (a, mut b, mut c) = (p(0), p(1), p(2));
     let (ca, mut cb, mut cc) = (t[0].col, t[1].col, t[2].col);
@@ -684,10 +892,31 @@ fn triangle(band: &mut [u32], rows: &Range<usize>, fw: usize, dpr: f32, t: &[Cor
     let y0 = lo(a.1.min(b.1).min(c.1)).max(rows.start);
     let y1 = (((a.1.max(b.1).max(c.1) - 0.5).floor().max(-1.0) + 1.0) as usize).min(rows.end);
     let same = ca == cb && cb == cc;
+    // Along a row each edge's test is a straight line in x, so the row's inside
+    // is one span: worked out first, then only it is visited (a thin slanted
+    // triangle's box is mostly outside it). A pixel of slack either side; the
+    // exact test below still decides each pixel.
+    let span = |y: f32| -> (usize, usize) {
+        let (mut lo, mut hi) = (x0 as f32, x1 as f32);
+        for (p, q) in [(b, c), (c, a), (a, b)] {
+            // edge(p, q, x, y) = e0 + k * x, inside where it is >= 0
+            let k = -(q.1 - p.1);
+            let e0 = edge(p, q, 0.0, y);
+            if k > 0.0 {
+                lo = lo.max(-e0 / k - 0.5 - 1.0);
+            } else if k < 0.0 {
+                hi = hi.min(-e0 / k - 0.5 + 2.0);
+            } else if e0 < 0.0 {
+                return (0, 0);
+            }
+        }
+        if hi <= lo { (0, 0) } else { (lo.max(x0 as f32) as usize, (hi.max(0.0) as usize).min(x1)) }
+    };
     for py in y0..y1 {
         let y = py as f32 + 0.5;
         let line = &mut band[(py - rows.start) * fw..(py - rows.start + 1) * fw];
-        for (px, dst) in line.iter_mut().enumerate().take(x1.min(fw)).skip(x0) {
+        let (sx0, sx1) = span(y);
+        for (px, dst) in line.iter_mut().enumerate().take(sx1.min(fw)).skip(sx0) {
             let x = px as f32 + 0.5;
             let (wa, wb, wc) = (edge(b, c, x, y), edge(c, a, x, y), edge(a, b, x, y));
             let inside = |w: f32, takes: bool| w > 0.0 || (w == 0.0 && takes);
@@ -700,7 +929,7 @@ fn triangle(band: &mut [u32], rows: &Range<usize>, fw: usize, dpr: f32, t: &[Cor
                 let (ka, kb, kc) = (wa / area, wb / area, wc / area);
                 [0, 1, 2, 3].map(|k| ca[k] * ka + cb[k] * kb + cc[k] * kc)
             };
-            over(dst, [col[0], col[1], col[2]], col[3]);
+            dst.blend([col[0], col[1], col[2]], col[3]);
         }
     }
 }

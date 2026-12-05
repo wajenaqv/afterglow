@@ -690,3 +690,33 @@ impl DateLine {
         self.small.paint(gpu, target, None, &[Layer::Chars(&chars), Layer::Flat(flat)]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpu::{pack, unpack};
+
+    /// The CRT layer kept (on the CPU: drawn once into a picture of its own,
+    /// then laid over each frame) looks like its triangles drawn straight in
+    #[test]
+    fn a_kept_layer_draws_like_its_triangles() {
+        let (w, h) = (320, 180);
+        let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: w, px_h: h, dpr: 1.0 };
+        let dims = Dims::new(w, h, 1.0, crate::gpu::FontSize { rows: 20.0, min: 8.0, max: 12.0, line: 1.0 });
+        let sprites = Sprites::new(None, to, dims, "x", FONT_REGULAR, 100);
+        let crt = crt_layer(w as f64, h as f64);
+        let kept = sprites.keep_triangles(None, &crt);
+        let grey = pack(120, 90, 60);
+        let (mut direct, mut laid) = (Frame::new(w as usize, h as usize), Frame::new(w as usize, h as usize));
+        direct.px.fill(grey);
+        sprites.paint_to(&mut Out::Cpu(&mut direct), None, &[Layer::Flat(&crt)]);
+        // twice: the second frame uses the picture kept from the first
+        for _ in 0..2 {
+            laid.px.fill(grey);
+            sprites.paint_to(&mut Out::Cpu(&mut laid), None, &[Layer::KeptFlat(&kept, 0..crt.len() as u32)]);
+        }
+        let most = direct.px.iter().zip(&laid.px).map(|(p, q)| (0..3).map(|k| (unpack(*p)[k] as i32 - unpack(*q)[k] as i32).abs()).max().unwrap_or(0)).max().unwrap_or(0);
+        assert!(direct.px.iter().any(|&p| p != grey), "the CRT layer drew nothing");
+        assert!(most <= 1, "kept and direct differ by {most} levels");
+    }
+}
