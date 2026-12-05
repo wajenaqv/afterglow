@@ -55,9 +55,10 @@ jobs:
       - name: test (app)
         working-directory: src-tauri
         run: cargo test --lib --locked
+      # its own lockfile: on macOS the app does not depend on native/ (yet), so -p from src-tauri finds nothing
       - name: test (native)
-        working-directory: src-tauri
-        run: cargo test -p afterglow-native --locked
+        working-directory: native
+        run: cargo test --lib --locked
 
       - uses: actions/upload-artifact@v5
         with:
