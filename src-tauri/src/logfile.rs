@@ -56,6 +56,14 @@ pub fn init(version: &str) {
         let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
         line(&format!("afterglow: PANIC in thread {thread} at {where_}: {what}\n{}", std::backtrace::Backtrace::force_capture()));
         default(info);
+        // Release builds unwind (Cargo.toml) only so the native walls' thread
+        // can catch a wallpaper's panic and be drawn again (native/src/wall.rs
+        // `Walls::open`, nativewall.rs `watch`). Anywhere else a panic ends the
+        // app, as it did when release builds aborted: half-finished state in
+        // the rest of the app is worse than a restart.
+        if thread != "afterglow walls" {
+            std::process::abort();
+        }
     }));
 }
 

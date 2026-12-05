@@ -81,6 +81,8 @@ The web CPU renderers in `src/wallpapers/*.js` are the reference for each port: 
 
 **Done when:** forcing each failure (an env switch for tests) ends in a drawn wallpaper and a log line, on both platforms, and a forced panic in a scene leaves the app running.
 
+**Built (2026-12-05, Windows, step 1):** `wall.rs` reports a `Status` (starting, running on a card, ended with a reason) and has no `expect`s; the walls' thread catches panics (release builds now unwind; `logfile.rs`'s panic hook still ends the app for a panic on any other thread); the device-lost callback ends the walls. `nativewall.rs` `watch` (every pause tick) draws walls that stopped after running again, at most three times a minute; a fourth stop, or a failure while starting, turns native drawing off until restart. Until the native CPU renderer exists (WS1), "off" and Rendering = CPU mean the web wallpapers (they have their own CPU renderer); WS1 and WS8 replace that with the native CPU path. The software adapter is refused unless `AFTERGLOW_GPU=software`. `AFTERGLOW_FAIL=adapter|software-only|device|layer|window|surface|panic-start|panic|lost` forces each failure; `scripts/windows/native-failures.ps1` runs them all in a test copy and checks the log.
+
 ### 3. Native by default on Windows (M)
 
 - Remove `AFTERGLOW_NATIVE`; the app always uses `native/`.

@@ -7,6 +7,13 @@
 // host.rs decides when (build_walls, sleep/wake, pause, the cursor) and calls
 // in here; this file only passes things on to the walls' own thread.
 //
+// When the walls stop (no graphics card, a window that can't be made, the
+// device lost, a panic in a wallpaper: native/src/wall.rs `Status`), `watch`
+// (every pause tick) draws them again if they had been running, at most three
+// times a minute; a failure while starting, or a fourth, turns native drawing
+// off until AfterGlow restarts and the web wallpapers draw instead (until the
+// native CPU renderer exists, WS1). Never a black desktop.
+//
 // What sits in the corners (the clock, the hover corners, the now-playing card)
 // and OLED care are drawn by the crate too (its `overlay`): the events a web
 // wallpaper window hears are passed on as they are (`event`), and the walls
@@ -32,23 +39,90 @@ pub fn set_mode(on: bool) {
 mod imp {
     use super::*;
     use afterglow_native::apps::Reaction;
-    use afterglow_native::wall::{Calls, Msg, Options, Rect, Walls};
+    use afterglow_native::wall::{Calls, Msg, Options, Rect, Status, Walls};
     use std::sync::Mutex;
+    use std::time::{Duration, Instant};
 
     /// The native windows and their thread, while they're open
     static WALLS: Mutex<Option<Walls>> = Mutex::new(None);
+    /// Why native drawing is off until AfterGlow restarts (None: it isn't)
+    static OFF: Mutex<Option<String>> = Mutex::new(None);
+    /// When the walls stopped after running, the last minute's worth
+    static FAILURES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+    /// A running wall that stops this often in a minute isn't drawn natively again
+    const MAX_FAILURES: usize = 3;
+    /// The card the walls draw on has been logged (once per open)
+    static LOGGED: AtomicBool = AtomicBool::new(false);
 
-    pub fn wanted(wall: &str) -> bool {
-        std::env::var("AFTERGLOW_NATIVE").is_ok_and(|v| v == "1") && afterglow_native::scenes::by_name(wall).is_some()
+    /// Draw `wall` natively? `query`: its options and the Rendering setting
+    /// (Settings → performance). "cpu" keeps the web wallpapers, which have a
+    /// CPU renderer, until the native one exists (WS1).
+    pub fn wanted(wall: &str, query: &str) -> bool {
+        why_web(wall, query).is_none()
     }
+
+    /// Why `wall` is drawn as a web wallpaper (None: natively)
+    pub fn why_web(wall: &str, query: &str) -> Option<String> {
+        if !std::env::var("AFTERGLOW_NATIVE").is_ok_and(|v| v == "1") {
+            return Some("native drawing not switched on".into());
+        }
+        if afterglow_native::scenes::by_name(wall).is_none() {
+            return Some(format!("no native {wall}"));
+        }
+        if query.split('&').any(|part| part == "render=cpu") {
+            return Some("Rendering is set to CPU".into());
+        }
+        OFF.lock().unwrap().as_ref().map(|why| format!("native drawing off: {why}"))
+    }
+
+    /// Every pause tick: have the walls stopped by themselves? Then draw them
+    /// again, natively or (after repeats, or a failure while starting) as web
+    /// wallpapers. `rebuild` makes the wallpaper windows again.
+    pub fn watch(rebuild: impl FnOnce()) {
+        let ended = {
+            let mut walls = WALLS.lock().unwrap();
+            match walls.as_ref().map(|w| w.status()) {
+                Some(Status::Running(card)) => {
+                    if !LOGGED.swap(true, Ordering::Relaxed) {
+                        crate::alog!("afterglow: native wall drawing on {card}");
+                    }
+                    None
+                }
+                Some(Status::Ended { reason, ran }) => {
+                    walls.take();
+                    Some((reason, ran))
+                }
+                _ => None,
+            }
+        };
+        let Some((reason, ran)) = ended else { return };
+        let reason = if reason.is_empty() { "closed".to_string() } else { reason };
+        let again = ran && {
+            let mut failures = FAILURES.lock().unwrap();
+            failures.retain(|t| t.elapsed() < Duration::from_secs(60));
+            failures.push(Instant::now());
+            failures.len() < MAX_FAILURES
+        };
+        if again {
+            crate::alog!("afterglow: native wall stopped ({reason}): drawing it again");
+        } else {
+            let why = if ran { format!("{reason}, {MAX_FAILURES} times in a minute") } else { format!("{reason}, while starting") };
+            crate::alog!("afterglow: native wall stopped ({why}): web wallpapers until AfterGlow restarts");
+            *OFF.lock().unwrap() = Some(why);
+        }
+        rebuild();
+    }
+
 
     /// The wallpaper's options as its web page would get them ("tint=cool&size=2"), as a map
     fn options(query: &str) -> afterglow_native::scenes::Opts {
         query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
-    /// `label`: the wall's name in host.rs's list (its pause reasons are kept under it)
-    pub fn open(app: &AppHandle, label: &str, screens: &[(i32, i32, u32, u32, f64)], wall: &str, query: &str, fps: u32) {
+    /// `label`: the wall's name in host.rs's list (its pause reasons are kept under it).
+    /// False: the walls couldn't even start, and native drawing is now off
+    /// (make the windows again: they'll be web ones).
+    pub fn open(app: &AppHandle, label: &str, screens: &[(i32, i32, u32, u32, f64)], wall: &str, query: &str, fps: u32) -> bool {
         close();
         let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
         let options = Options { scene: wall.to_string(), opts: options(query), monitors, behind_icons: true, fps: fps.max(1), stats: false };
@@ -65,13 +139,23 @@ mod imp {
         let act = Box::new(move |action: &str| crate::hover::hover_action(a.clone(), action.to_string()));
         let a = app.clone();
         let toggle = Box::new(move || crate::nowplaying::now_playing_toggle(a.clone()));
-        let Some(walls) = Walls::open(options, Calls { seen: on_seen, state, act, toggle }) else { return };
+        let walls = match Walls::open(options, Calls { seen: on_seen, state, act, toggle }) {
+            Ok(walls) => walls,
+            Err(e) => {
+                // `watch` never hears of this one: turn native off and let the caller's rebuild find web walls next time
+                crate::alog!("afterglow: native wall couldn't start ({e}): web wallpapers until AfterGlow restarts");
+                *OFF.lock().unwrap() = Some(e);
+                return false;
+            }
+        };
         crate::alog!("afterglow: {wall} drawn natively on {} monitor(s)", screens.len());
+        LOGGED.store(false, Ordering::Relaxed);
         // the apps waiting right now (a web wallpaper asks for them when it loads)
         let waiting = crate::signals::lanterns(app).into_iter().map(|l| (l.source, l.colour)).collect();
         walls.send(Msg::Reaction(Reaction::Lanterns(waiting)));
         walls.send(Msg::Reaction(Reaction::Count(crate::signals::total(app))));
         *WALLS.lock().unwrap() = Some(walls);
+        true
     }
 
     pub fn close() {
@@ -136,10 +220,16 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    pub fn wanted(_wall: &str) -> bool {
+    pub fn wanted(_wall: &str, _query: &str) -> bool {
         false
     }
-    pub fn open(_app: &AppHandle, _label: &str, _screens: &[(i32, i32, u32, u32, f64)], _wall: &str, _query: &str, _fps: u32) {}
+    pub fn watch(_rebuild: impl FnOnce()) {}
+    pub fn why_web(_wall: &str, _query: &str) -> Option<String> {
+        Some("no native walls on this system yet".into())
+    }
+    pub fn open(_app: &AppHandle, _label: &str, _screens: &[(i32, i32, u32, u32, f64)], _wall: &str, _query: &str, _fps: u32) -> bool {
+        false
+    }
     pub fn event(_name: &str, _value: serde_json::Value) {}
     pub fn close() {}
     pub fn reaction(_value: &serde_json::Value) {}

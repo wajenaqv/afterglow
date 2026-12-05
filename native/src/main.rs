@@ -3,7 +3,7 @@
 //!   afterglow-native --still out.png [w h t]   one frame to a PNG, no window
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
 //!   afterglow-native --wallpaper               behind the desktop icons, every monitor
-//!   ... --scene satin|marble|planet            which wallpaper (satin)
+//!   ... --scene satin|marble|planet|ink        which wallpaper (satin)
 //!   ... --seconds N                            stop by itself after N seconds
 //!   ... --demo                                 three waiting apps and a message every 8 s;
 //!                                              rest the cursor on one to mark it seen
@@ -80,7 +80,11 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
     let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
     let options = Options { scene: scene.name.into(), opts: opts.clone(), monitors, behind_icons, fps: 20, stats: true };
     let calls = wall::Calls { seen: Box::new(move |source| drop(seen_tx.send(source.to_string()))), state: Box::new(stand_in_state), act: Box::new(|action| Ok(action.to_string())), toggle: Box::new(|| println!("pause / play")) };
-    let walls = Walls::open(options, calls).expect("opening the walls");
+    let walls = Walls::open(options, calls).unwrap_or_else(|e| fail(&e));
+    match walls.wait_ready(Duration::from_secs(20)) {
+        Ok(card) => println!("drawing on {card}"),
+        Err(e) => fail(&e),
+    }
     if corners {
         for (name, value) in corner_events() {
             walls.send(Msg::Event(name.into(), value));
@@ -89,7 +93,7 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
     let start = Instant::now();
     let mut waiting = if demo { demo_apps() } else { Vec::new() };
     let (mut lit, mut pulses) = (false, 0);
-    while walls.is_open() && !seconds.is_some_and(|s| start.elapsed().as_secs_f32() >= s) {
+    while matches!(walls.status(), wall::Status::Running(_)) && !seconds.is_some_and(|s| start.elapsed().as_secs_f32() >= s) {
         std::thread::sleep(Duration::from_millis(100));
         if !demo {
             continue;
@@ -109,13 +113,18 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
             walls.send(Msg::Reaction(Reaction::Lanterns(waiting.clone())));
         }
     }
+    if let wall::Status::Ended { reason, .. } = walls.status() {
+        if !reason.is_empty() {
+            fail(&reason);
+        }
+    }
     walls.close();
 }
 
 /// One frame at time `t` into a PNG.
 fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts, demo: bool) {
     let instance = wall::instance();
-    let (_, device, queue) = wall::device(&instance, None);
+    let (_, device, queue) = wall::device(&instance, None).unwrap_or_else(|e| fail(&e));
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let gpu = Gpu { device: &device, queue: &queue };
     // (like the web's ?still: a wallpaper that fades in when it starts shows its whole picture at once)
@@ -197,4 +206,10 @@ fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts,
     // every pixel's red + green + blue added up: the number to compare with the web version's
     let total: u64 = pixels.chunks(4).map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64).sum();
     println!("{path}: {w}x{h} at t = {t}, total light {total}");
+}
+
+/// The walls couldn't start or stopped: say why and exit with an error
+fn fail(why: &str) -> ! {
+    eprintln!("afterglow-native: {why}");
+    std::process::exit(1)
 }

@@ -291,8 +291,10 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     let generation = host.generation.fetch_add(1, Ordering::Relaxed);
     let screens = current_screens(app);
     let showing = Showing::from(&host.settings.lock().unwrap());
-    let native = crate::nativewall::wanted(&showing.wall);
+    let why_web = crate::nativewall::why_web(&showing.wall, &showing.query);
+    let native = why_web.is_none();
     crate::nativewall::set_mode(native);
+    crate::alog!("afterglow: {} drawn {}", showing.wall, why_web.map(|why| format!("as a web wallpaper ({why})")).unwrap_or("natively".into()));
     let walls = plan_walls(&screens, generation, native);
     crate::alog!("afterglow: {} monitor(s) {:?} -> {} wallpaper window(s)", screens.len(), screens, walls.len());
 
@@ -338,7 +340,11 @@ fn open_native(app: &AppHandle) {
         (s.wallpaper.clone(), s.query(), s.fps, s.echo, s.clock.clone(), s.hover.clone(), s.now_playing.clone())
     };
     let label = host.walls.lock().unwrap().first().map(|w| w.label.clone()).unwrap_or_default();
-    crate::nativewall::open(app, &label, &screens, &wall, &query, fps);
+    if !crate::nativewall::open(app, &label, &screens, &wall, &query, fps) {
+        // native drawing is off now: web windows instead
+        rebuild(app);
+        return;
+    }
     crate::nativewall::reaction(&serde_json::json!({ "type": "echo", "on": echo }));
     // what a web wallpaper window gets in its start-up script: the corners' settings and the song
     let event = |name: &str, value: serde_json::Result<serde_json::Value>| crate::nativewall::event(name, value.unwrap_or_default());
@@ -492,19 +498,25 @@ fn cursor_loop(app: AppHandle) {
     }
 }
 
+/// Make the wallpaper windows again (on the main thread), e.g. web ones
+/// after native drawing was turned off.
+pub fn rebuild(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(e) = build_walls(&a) {
+            crate::alog!("afterglow: rebuilding wallpapers failed: {e}");
+        }
+    });
+}
+
 /// Tell every wallpaper window to show the chosen wallpaper (after Settings
 /// or the tray changed it). host.html swaps its frames; no window rebuild.
 pub fn show_wallpaper(app: &AppHandle) {
     let showing = Showing::from(&app.state::<Host>().settings.lock().unwrap());
-    let native = crate::nativewall::wanted(&showing.wall);
+    let native = crate::nativewall::wanted(&showing.wall, &showing.query);
     if native != crate::nativewall::mode() {
         // from a web wallpaper to a native one or back: other windows altogether
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Err(e) = build_walls(&a) {
-                crate::alog!("afterglow: rebuilding wallpapers failed: {e}");
-            }
-        });
+        rebuild(app);
         return;
     }
     if native {
@@ -781,6 +793,8 @@ fn fullscreen_loop(app: AppHandle) {
 fn pause_loop(app: AppHandle) {
     loop {
         apply_pause(&app);
+        // native walls that stopped by themselves are drawn again (nativewall.rs)
+        crate::nativewall::watch(|| rebuild(&app));
         crate::hover::tick(&app);
         crate::signals::replay_missed(&app);
         crate::tray::close_idle_settings(&app);
