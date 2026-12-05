@@ -38,3 +38,10 @@ lto = true
 opt-level = 3
 panic = "unwind"
 strip = true
+
+# The picture and reaction tests' builds: optimised (some wallpapers do a lot
+# of work on the CPU) but quick to build
+[profile.pictures]
+inherits = "release"
+lto = false
+codegen-units = 16

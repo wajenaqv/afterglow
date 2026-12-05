@@ -115,7 +115,7 @@ pub fn ease(v: &mut f32, to: f32, dt: f32, secs: f32) -> bool {
 }
 
 pub fn epoch_ms() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+    crate::scenes::clocktime::epoch_ms()
 }
 
 fn text_of(v: &Value, key: &str, into: &mut String) {

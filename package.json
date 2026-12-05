@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:pictures": "cargo run --manifest-path native/Cargo.toml --profile pictures --bin pictures --"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

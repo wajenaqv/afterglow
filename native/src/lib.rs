@@ -8,6 +8,7 @@
 //!   wall      (Windows) the windows behind the desktop icons and their thread
 
 pub mod apps;
+pub mod headless;
 pub mod noise;
 pub mod gpu;
 pub mod scenes;

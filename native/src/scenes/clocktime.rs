@@ -21,15 +21,47 @@ pub struct Moment {
 const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
+/// Tests and stills only (the app never sets it): a moment that stands in for
+/// now, and its time in ms since 1970. The reference stills show 10:08 on
+/// 5 December 2026 (see `reference_moment`).
+static FROZEN: std::sync::Mutex<Option<(Moment, f64)>> = std::sync::Mutex::new(None);
+
+/// Freeze now at a moment (local time) and its ms since 1970, or let it run again (None)
+pub fn freeze(at: Option<(Moment, f64)>) {
+    *FROZEN.lock().unwrap_or_else(|p| p.into_inner()) = at;
+}
+
+fn frozen() -> Option<(Moment, f64)> {
+    *FROZEN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What the 0.1.24 reference stills show as now: Saturday 5 December 2026,
+/// 10:08 in Dubai (UTC+4), as tools/references.js froze it
+pub fn reference_moment() -> (Moment, f64) {
+    let ms = (days_from_civil(2026, 12, 5) as f64 * 86400.0 + 6.0 * 3600.0 + 8.0 * 60.0) * 1000.0;
+    (Moment { year: 2026, month: 12, day: 5, weekday: 6, hour: 10, minute: 8, second: 0, ms: 0 }, ms)
+}
+
+/// Milliseconds since 1970 (the frozen ones in tests)
+pub fn epoch_ms() -> f64 {
+    frozen().map_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0), |f| f.1)
+}
+
 impl Moment {
     #[cfg(windows)]
     pub fn now() -> Moment {
+        if let Some((m, _)) = frozen() {
+            return m;
+        }
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         Moment { year: t.wYear as u32, month: t.wMonth as u32, day: t.wDay as u32, weekday: t.wDayOfWeek as u32, hour: t.wHour as u32, minute: t.wMinute as u32, second: t.wSecond as u32, ms: t.wMilliseconds as u32 }
     }
     /// (not Windows yet: the time in UTC)
     #[cfg(not(windows))]
     pub fn now() -> Moment {
+        if let Some((m, _)) = frozen() {
+            return m;
+        }
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let (secs, days) = (since.as_secs() % 86400, since.as_secs() / 86400);
         // days since 1970 to a date (Howard Hinnant's civil_from_days)
