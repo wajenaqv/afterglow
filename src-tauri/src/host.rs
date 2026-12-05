@@ -322,7 +322,9 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
 /// One wallpaper window, behind the desktop icons. Main thread.
 fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<()> {
     {
-        let window = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
+        // (a second launch asking for Settings waits for this: tray::BUILDING)
+        crate::tray::BUILDING.store(true, Ordering::SeqCst);
+        let built = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
             .title("AfterGlow wallpaper")
             .initialization_script(wall.init_script(showing))
             .decorations(false)
@@ -334,7 +336,9 @@ fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<(
             .always_on_bottom(true)
             // black, not white, while a new window (or one waking up) loads
             .background_color(tauri::window::Color(0, 0, 0, 255))
-            .build()?;
+            .build();
+        crate::tray::BUILDING.store(false, Ordering::SeqCst);
+        let window = built?;
         place(&window, wall.x, wall.y, wall.w, wall.h, wall.scale)?;
         if let Err(e) = platform::attach(&window, wall.x, wall.y, wall.w, wall.h) {
             crate::alog!("afterglow: could not put {} behind the desktop icons: {e}", wall.label);
