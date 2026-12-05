@@ -131,6 +131,15 @@ export const PLANET = {
   green: { a: [0.92, 1.0, 0.96], b: [0.2, 1.0, 0.6] },
 };
 
+// Ink: the plume (violet body, magenta, teal, gold where the folds turn), the
+// light inside it (core) and the far veil behind. bluegold and red are its own
+export const INK = {
+  natural: { violet: [0.16, 0.04, 0.38], mag: [1, 0.22, 0.5], teal: [0.1, 0.75, 0.85], gold: [1, 0.72, 0.38], core: [1, 0.9, 0.85], veil: [0.25, 0.2, 0.6] },
+  bluegold: { violet: [0.03, 0.05, 0.22], mag: [0.2, 0.42, 1], teal: [0.55, 0.82, 1], gold: [1, 0.74, 0.32], core: [1, 0.9, 0.7], veil: [0.15, 0.25, 0.6] },
+  red: { violet: [0.22, 0.02, 0.05], mag: [1, 0.14, 0.12], teal: [1, 0.42, 0.14], gold: [1, 0.82, 0.55], core: [1, 0.85, 0.7], veil: [0.45, 0.08, 0.12] },
+  green: { violet: [0.02, 0.12, 0.07], mag: [0.2, 1, 0.6], teal: [0.49, 1, 0.75], gold: [0.8, 1, 0.9], core: [0.85, 1, 0.9], veil: [0.1, 0.4, 0.3] },
+};
+
 // Sakura
 export const SAKURA = {
   natural: { pale: [1.0, 0.86, 0.92], petal: [1.0, 0.62, 0.78], deep: [0.95, 0.36, 0.56], heart: [1.0, 0.4, 0.55], bark: [0.5, 0.34, 0.36], leaf: [0.42, 0.48, 0.22], moon: [0.85, 0.88, 0.95], anther: [1.0, 0.84, 0.5] },

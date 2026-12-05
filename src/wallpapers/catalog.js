@@ -150,6 +150,13 @@ export const DETAILS = {
     flash: "The whole planet brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  ink: {
+    about: "Colour folded into itself like ink poured into water, or a nebula: a slow plume with bright threads where the folds tighten, among faint stars. It drifts too slowly to see moving, only to notice it has changed. A star inside lights the ink round it; a faint veil hangs far behind.",
+    message: "A drop of the app's colour blooms in the folds, then fades.",
+    waiting: "Each app leaves a small stain of its colour in the ink. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The ink brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   radar: {
     about: "A phosphor radar screen: the beam sweeps round, and everything it passes flares and slowly fades. Range rings, bearings, a stretch of coast.",
     message: "A new contact comes in from the rim in the app's colour.",
@@ -316,6 +323,18 @@ export const WALLPAPERS = [
       { key: "look", label: "light", choices: [["", "rim"], ["lantern", "lantern"], ["crescent", "crescent"]] },
       { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "ink",
+    name: "ink",
+    about: "Colour folded into itself like ink in water.",
+    tag: "sky",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "natural"], ["bluegold", "blue & gold"], ["red", "red"], ["green", "AfterGlow green"]] },
+      { key: "light", label: "light inside", choices: [["", "on"], ["0", "off"]] },
+      { key: "veil", label: "far veil", choices: [["", "on"], ["0", "off"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },
