@@ -2,6 +2,7 @@
 //!
 //!   afterglow-native --still out.png [w h t]   one frame to a PNG, no window
 //!   ... --cpu                                  drawn by the CPU renderer instead of the graphics card
+//!                                              (a still, a window or the wallpaper)
 //!   afterglow-native --compare a.png b.png     light ratio and mean difference over 32x18 boxes
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
 //!   afterglow-native --wallpaper               behind the desktop icons, every monitor
@@ -36,7 +37,11 @@ fn main() {
         return eprintln!("no wallpaper called {name}: {}", scenes::ALL.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
     };
     // --opt tint=warm (as often as needed): the wallpaper's own options
-    let opts: Opts = args.windows(2).filter(|p| p[0] == "--opt").filter_map(|p| p[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut opts: Opts = args.windows(2).filter(|p| p[0] == "--opt").filter_map(|p| p[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    // --cpu on a window or the wallpaper: as Settings → Rendering = CPU does it
+    if flag("--cpu") && !flag("--still") {
+        opts.insert("render".into(), "cpu".into());
+    }
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
         Some("--still") if flag("--cpu") => still_cpu(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
