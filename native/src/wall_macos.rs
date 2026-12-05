@@ -37,7 +37,7 @@ use crate::gpu::Gpu;
 use crate::overlay::{Overlay, View, quads::Tex};
 pub use crate::overlay::Calls;
 use crate::scenes::{self, Look, Opts, Painter, Scene, Target};
-use objc2::rc::{Allocated, Retained};
+use objc2::rc::{Allocated, Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
@@ -136,7 +136,8 @@ fn is_main_thread() -> bool {
 /// (a panic must not cross back through the C call; it's caught there).
 fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
     if is_main_thread() {
-        return std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+        // (a pool for the objects AppKit hands back for a moment, freed when it ends)
+        return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| autoreleasepool(|_| f()))).ok();
     }
     struct Job<F, R> {
         f: Option<F>,
@@ -146,7 +147,7 @@ fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
         // the Job below, alive until dispatch_sync_f returns
         let job = unsafe { &mut *(context as *mut Job<F, R>) };
         if let Some(f) = job.f.take() {
-            job.out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+            job.out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| autoreleasepool(|_| f()))).ok();
         }
     }
     let mut job: Job<F, R> = Job { f: Some(f), out: None };
@@ -649,13 +650,14 @@ pub fn instance() -> wgpu::Instance {
 /// (an Intel MacBook Pro with a Radeon) drawing on the other one means every
 /// frame is copied across, as on Windows; so this one is used (WS4-6).
 fn screen_card() -> Option<String> {
-    unsafe {
+    // (the name is handed back for a moment: a pool to free it in)
+    autoreleasepool(|_| unsafe {
         let device = CGDirectDisplayCopyCurrentMetalDevice(CGMainDisplayID());
         // +1 from a Copy function: Retained releases it when dropped
         let device: Retained<AnyObject> = Retained::from_raw(device)?;
         let name: *mut AnyObject = msg_send![&*device, name];
         rust_string(name)
-    }
+    })
 }
 
 /// A graphics device for drawing wallpapers, able to draw to `surface` if one is given
