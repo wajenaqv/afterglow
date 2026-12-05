@@ -103,7 +103,13 @@ pub const FPS_CHOICES: &[u32] = &[30, 20, 15];
 /// OLED care's choices of minutes away
 pub const OLED_MINUTES: &[u32] = &[2, 5, 10, 30];
 /// The rendering choices (Settings → performance)
+#[cfg(not(target_os = "macos"))]
 pub const RENDERERS: &[&str] = &["auto", "gpu", "cpu"];
+/// macOS: no CPU rendering (every Mac AfterGlow runs on has Metal; the 0.2.0
+/// plan dropped the Mac's CPU path), so Settings hides the choice and a "cpu"
+/// saved by an older version loads as "auto"
+#[cfg(target_os = "macos")]
+pub const RENDERERS: &[&str] = &["auto", "gpu"];
 /// The themes (Settings → general)
 pub const THEMES: &[&str] = &["afterglow", "dark", "light"];
 

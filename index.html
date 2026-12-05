@@ -437,12 +437,13 @@
 
           <div class="col">
           <h3 class="sub">rendering</h3>
-          <div class="seg seg-radios" role="radiogroup" aria-label="rendering">
+          <!-- a Mac always draws on its graphics card (settings.rs RENDERERS): no choice to make -->
+          <div class="seg seg-radios not-mac" role="radiogroup" aria-label="rendering">
             <label><input type="radio" name="render" value="auto" />automatic</label>
             <label><input type="radio" name="render" value="gpu" />GPU</label>
             <label><input type="radio" name="render" value="cpu" />CPU</label>
           </div>
-          <p class="dim row-hint" id="render-hint"></p>
+          <p class="dim row-hint not-mac" id="render-hint"></p>
           <p class="dim hint running">drawing on: <span id="running">…</span></p>
           </div>
           </div>
