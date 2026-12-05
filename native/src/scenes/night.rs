@@ -6,8 +6,9 @@
 //!   `Grid`  the scene lays out its own characters on the CPU each frame (a
 //!           glyph and a colour per cell); the shader only draws them
 
-use super::Target;
-use crate::gpu::{Dims, FULL, FontSize, Gpu, Layers, PassSpec, TexSpec};
+use super::{Device, Out, Target};
+use crate::cpu;
+use crate::gpu::{Dims, FONT_BOLD, FULL, FontSize, Gpu, Layers, PassSpec, TexSpec, atlas_pixels};
 
 /// nightscene.js RAMP without the blank: a lit scene's characters, faint to bright
 pub const RAMP: &str = ".:-=+*oO#%@";
@@ -52,15 +53,23 @@ pub fn lit(gpu: &Gpu, to: Target, name: &str, font: FontSize, glyphs: &str, flag
     Layers::new(gpu, to.format, dims, name, &parts, glyphs, &[TexSpec { size: None, format: FULL }], extra, &passes, X_LEN)
 }
 
-/// A grid of characters a scene fills in each frame (cells.js cellBuffer)
+/// A grid of characters a scene fills in each frame (cells.js cellBuffer),
+/// drawn by the graphics card or, made without one, by the CPU (cpu::cells)
 pub struct Grid {
-    pub layers: Layers,
+    dims: Dims,
     pub cols: usize,
     pub rows: usize,
     /// per cell: r, g, b and the glyph's slot (0 blank, else its place in the glyphs + 1)
     cell: Vec<u8>,
     glyphs: Vec<char>,
-    texture: wgpu::Texture,
+    draws: GridDraws,
+}
+
+/// How a grid gets drawn
+enum GridDraws {
+    /// the night-scene shader, reading the cells as a texture
+    Gpu(Layers, wgpu::Texture),
+    Cpu(cpu::cells::Cells),
 }
 
 /// colours in steps of 4, like the web version's
@@ -69,30 +78,39 @@ fn q4(v: f64) -> u8 {
 }
 
 impl Grid {
-    /// `glyphs`: every character the scene draws
-    pub fn new(gpu: &Gpu, to: Target, name: &str, font: FontSize, glyphs: &str, flags: Flags) -> Grid {
+    /// `glyphs`: every character the scene draws. `gpu`: None draws on the CPU.
+    pub fn new(gpu: Device, to: Target, name: &str, font: FontSize, glyphs: &str, flags: Flags) -> Grid {
         let mut dims = Dims::new(to.px_w, to.px_h, to.dpr, font);
         dims.fill = flags.fill;
         let (cols, rows) = (dims.cols as usize, dims.rows as usize);
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cells"),
-            size: wgpu::Extent3d { width: dims.cols, height: dims.rows, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let head = consts(Flags { direct: true, ..flags }, true);
-        let parts = [include_str!("../common.wgsl"), &head, include_str!("../night.wgsl")];
-        let passes = [PassSpec { entry: "fs_glyph", uniform: true, out: &[], ins: &[(1, 0)], atlas: Some(2), sampler: None }];
-        let layers = Layers::new(gpu, to.format, dims, name, &parts, glyphs, &[], vec![texture.create_view(&Default::default())], &passes, X_LEN);
-        Grid { layers, cols, rows, cell: vec![0; cols * rows * 4], glyphs: glyphs.chars().collect(), texture }
+        let draws = match gpu {
+            Some(gpu) => {
+                let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("cells"),
+                    size: wgpu::Extent3d { width: dims.cols, height: dims.rows, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                let head = consts(Flags { direct: true, ..flags }, true);
+                let parts = [include_str!("../common.wgsl"), &head, include_str!("../night.wgsl")];
+                let passes = [PassSpec { entry: "fs_glyph", uniform: true, out: &[], ins: &[(1, 0)], atlas: Some(2), sampler: None }];
+                let layers = Layers::new(gpu, to.format, dims, name, &parts, glyphs, &[], vec![texture.create_view(&Default::default())], &passes, X_LEN);
+                GridDraws::Gpu(layers, texture)
+            }
+            None => {
+                let atlas = atlas_pixels(&dims, glyphs, FONT_BOLD);
+                GridDraws::Cpu(cpu::cells::Cells::new(&atlas, glyphs.chars().count().max(1), &dims, flags.crt, flags.soft))
+            }
+        };
+        Grid { dims, cols, rows, cell: vec![0; cols * rows * 4], glyphs: glyphs.chars().collect(), draws }
     }
 
     pub fn dims(&self) -> Dims {
-        self.layers.dims
+        self.dims
     }
 
     pub fn clear(&mut self) {
@@ -137,12 +155,25 @@ impl Grid {
 
     /// Send the grid to the graphics card and draw it
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f32) {
-        gpu.queue.write_texture(
-            self.texture.as_image_copy(),
-            &self.cell,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cols as u32 * 4), rows_per_image: None },
-            wgpu::Extent3d { width: self.cols as u32, height: self.rows as u32, depth_or_array_layers: 1 },
-        );
-        self.layers.draw(gpu, target, t, 0.0, 0.0, &[]);
+        self.draw_to(&mut Out::Gpu(gpu, target), t);
+    }
+
+    /// Draw the grid wherever this frame goes. (A grid made for the CPU draws
+    /// nothing on the graphics card and the other way round: a painter is made
+    /// for one or the other.)
+    pub fn draw_to(&mut self, out: &mut Out, t: f32) {
+        match (&mut self.draws, out) {
+            (GridDraws::Gpu(layers, texture), Out::Gpu(gpu, target)) => {
+                gpu.queue.write_texture(
+                    texture.as_image_copy(),
+                    &self.cell,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cols as u32 * 4), rows_per_image: None },
+                    wgpu::Extent3d { width: self.cols as u32, height: self.rows as u32, depth_or_array_layers: 1 },
+                );
+                layers.draw(gpu, target, t, 0.0, 0.0, &[]);
+            }
+            (GridDraws::Cpu(cells), Out::Cpu(frame)) => cells.draw(frame, &self.cell),
+            _ => {}
+        }
     }
 }

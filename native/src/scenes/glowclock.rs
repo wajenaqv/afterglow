@@ -169,7 +169,7 @@ pub fn glow_clock(gpu: &Gpu, to: Target, opts: &Opts, style: &str) -> Box<dyn Pa
     let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
     let px = (h.min(w) / 128.0).clamp(4.0, 8.0);
     let glyphs = format!("{GLYPHS}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
-    let grid = Grid::new(gpu, to, "glowclock", FontSize { rows: 1.0, min: px, max: px, line: 1.02 }, &glyphs, Flags::default());
+    let grid = Grid::new(Some(gpu), to, "glowclock", FontSize { rows: 1.0, min: px, max: px, line: 1.02 }, &glyphs, Flags::default());
     let em = (w.min(h) * 0.022).clamp(13.0, 26.0);
     Box::new(GlowClock {
         kind,

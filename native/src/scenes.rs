@@ -3,6 +3,7 @@
 //! reactions, which waiting app the cursor is on) and draws it.
 
 use crate::apps::Apps;
+use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use std::collections::HashMap;
 
@@ -64,6 +65,13 @@ pub struct Target {
 pub trait Painter {
     /// Work out this frame and draw it into `target`. Returns the waiting app under the cursor.
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String>;
+    /// The same frame drawn on the CPU into `frame` (a painter made by its
+    /// scene's `cpu.make`). Scene state, reactions, waiting apps and the hover
+    /// test are the same as `paint`'s; only the drawing differs.
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        let _ = (frame, look);
+        None
+    }
     /// Which of its palette's hues it wears, when it picks one itself (the big
     /// jellyfish): the corner clock and the hover corners match it
     fn hue(&self) -> Option<usize> {
@@ -71,39 +79,79 @@ pub trait Painter {
     }
 }
 
+/// Where a frame goes: the graphics card's picture, or a picture in memory
+/// (the CPU renderer). A painter that can do both works out its frame once
+/// and hands this to its drawing blocks (`night::Grid`, `sprites::Sprites`).
+pub enum Out<'a> {
+    Gpu(&'a Gpu<'a>, &'a wgpu::TextureView),
+    Cpu(&'a mut Frame),
+}
+
+impl Out<'_> {
+    /// The graphics device, when drawing on it
+    pub fn gpu(&self) -> Option<&Gpu<'_>> {
+        match self {
+            Out::Gpu(gpu, _) => Some(gpu),
+            Out::Cpu(_) => None,
+        }
+    }
+}
+
+/// What a painter is made with: the graphics device, or None for the CPU renderer
+pub type Device<'a> = Option<&'a Gpu<'a>>;
+
 pub struct Scene {
     pub name: &'static str,
     /// the most frames a second it is worth drawing (the web version's own rate)
     pub fps: u32,
     pub make: fn(&Gpu, Target, &Opts) -> Box<dyn Painter>,
+    /// its CPU renderer, for the wallpapers that have one so far
+    pub cpu: Option<Cpu>,
+}
+
+/// A wallpaper's CPU renderer
+#[derive(Clone, Copy)]
+pub struct Cpu {
+    /// make a painter that draws with `paint_cpu`; None when these options
+    /// (a look or a view) have no CPU version yet
+    pub make: fn(Target, &Opts) -> Option<Box<dyn Painter>>,
+    /// its frame rate on the CPU (lower than on the graphics card)
+    pub fps: u32,
+}
+
+impl Scene {
+    /// A CPU painter for these options, if there is one
+    pub fn make_cpu(&self, to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+        (self.cpu?.make)(to, opts)
+    }
 }
 
 pub const ALL: &[Scene] = &[
-    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish },
-    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish },
-    Scene { name: "satin", fps: 20, make: sheen::satin },
-    Scene { name: "marble", fps: 20, make: sheen::marble },
-    Scene { name: "planet", fps: 20, make: sheen::planet },
-    Scene { name: "shimmer", fps: 20, make: glow::shimmer },
-    Scene { name: "pond", fps: 20, make: glow::pond },
-    Scene { name: "cloudsea", fps: 20, make: glow::cloudsea },
-    Scene { name: "paws", fps: 15, make: paws::paws },
-    Scene { name: "radar", fps: 20, make: radar::radar },
-    Scene { name: "impossible", fps: 20, make: impossible::impossible },
-    Scene { name: "silicon", fps: 20, make: silicon::stacked_chips },
-    Scene { name: "silicon-processor", fps: 20, make: silicon::processor_chip },
-    Scene { name: "silicon-dark", fps: 20, make: silicon::in_the_dark },
-    Scene { name: "circuit", fps: 20, make: circuit::circuit },
-    Scene { name: "currents", fps: 20, make: currents::currents },
-    Scene { name: "magnet", fps: 20, make: magnet::magnet },
-    Scene { name: "sakura", fps: 20, make: sakura::sakura },
-    Scene { name: "constellation", fps: 15, make: constellation::constellation },
-    Scene { name: "blackhole", fps: 20, make: black_hole },
-    Scene { name: "startrails", fps: 20, make: startrails::startrails },
-    Scene { name: "clock", fps: 30, make: clock::clock },
-    Scene { name: "attractor", fps: 20, make: attractor::attractor },
-    Scene { name: "silk", fps: 20, make: silk::silk },
-    Scene { name: "drape", fps: 20, make: silk::drape },
+    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: None },
+    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: None },
+    Scene { name: "satin", fps: 20, make: sheen::satin, cpu: None },
+    Scene { name: "marble", fps: 20, make: sheen::marble, cpu: None },
+    Scene { name: "planet", fps: 20, make: sheen::planet, cpu: None },
+    Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: None },
+    Scene { name: "pond", fps: 20, make: glow::pond, cpu: None },
+    Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: None },
+    Scene { name: "paws", fps: 15, make: paws::paws, cpu: None },
+    Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15 }) },
+    Scene { name: "impossible", fps: 20, make: impossible::impossible, cpu: Some(Cpu { make: impossible::impossible_cpu, fps: 15 }) },
+    Scene { name: "silicon", fps: 20, make: silicon::stacked_chips, cpu: Some(Cpu { make: silicon::stacked_chips_cpu, fps: 15 }) },
+    Scene { name: "silicon-processor", fps: 20, make: silicon::processor_chip, cpu: Some(Cpu { make: silicon::processor_chip_cpu, fps: 15 }) },
+    Scene { name: "silicon-dark", fps: 20, make: silicon::in_the_dark, cpu: Some(Cpu { make: silicon::in_the_dark_cpu, fps: 15 }) },
+    Scene { name: "circuit", fps: 20, make: circuit::circuit, cpu: Some(Cpu { make: circuit::circuit_cpu, fps: 15 }) },
+    Scene { name: "currents", fps: 20, make: currents::currents, cpu: None },
+    Scene { name: "magnet", fps: 20, make: magnet::magnet, cpu: None },
+    Scene { name: "sakura", fps: 20, make: sakura::sakura, cpu: Some(Cpu { make: sakura::sakura_cpu, fps: 15 }) },
+    Scene { name: "constellation", fps: 15, make: constellation::constellation, cpu: Some(Cpu { make: constellation::constellation_cpu, fps: 15 }) },
+    Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15 }) },
+    Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15 }) },
+    Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15 }) },
+    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: None },
+    Scene { name: "silk", fps: 20, make: silk::silk, cpu: None },
+    Scene { name: "drape", fps: 20, make: silk::drape, cpu: None },
 ];
 
 pub fn by_name(name: &str) -> Option<&'static Scene> {
@@ -113,4 +161,53 @@ pub fn by_name(name: &str) -> Option<&'static Scene> {
 /// The black hole's views: trails (the default) and sweep are lines, gargantua is characters
 fn black_hole(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua(gpu, to, opts) } else { blackholetrails::trails(gpu, to, opts) }
+}
+
+/// On the CPU so far only gargantua (characters); trails and sweep are lines (WS1-18)
+fn black_hole_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua_cpu(to, opts) } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apps::Reaction;
+
+    /// Every wallpaper with a CPU renderer draws something, with waiting apps and a
+    /// message, at a landscape, a portrait and a 2x size. Needs no graphics card.
+    #[test]
+    fn cpu_wallpapers_draw() {
+        let mut apps = Apps::default();
+        apps.on(Reaction::Lanterns(vec![("whatsapp".into(), [37, 211, 102]), ("gmail".into(), [234, 67, 53])]), 0.0);
+        apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, 8.0);
+        let mut drawn = 0;
+        for scene in ALL.iter().filter(|s| s.cpu.is_some()) {
+            for (w, h, dpr) in [(480, 270, 1.0), (270, 480, 1.0), (640, 360, 2.0)] {
+                // (a still: a wallpaper that fades in shows its whole picture at once)
+                let mut opts = Opts::from([("still".to_string(), "1".to_string())]);
+                if scene.name == "blackhole" {
+                    opts.insert("view".into(), "gargantua".into());
+                }
+                let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: w, px_h: h, dpr };
+                let mut painter = scene.make_cpu(to, &opts).unwrap_or_else(|| panic!("{} has no CPU painter", scene.name));
+                let mut frame = Frame::new(w as usize, h as usize);
+                for t in [20.0, 30.0] {
+                    painter.paint_cpu(&mut frame, &Look { t, now: 10.0, apps: &apps, cursor: Some((10.0, 10.0)) });
+                }
+                assert!(frame.px.iter().any(|&p| p != 0), "{} drew nothing at {w}x{h}", scene.name);
+                drawn += 1;
+            }
+        }
+        assert!(drawn >= 30);
+    }
+
+    #[test]
+    fn looks_without_a_cpu_version_say_so() {
+        let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: 64, px_h: 64, dpr: 1.0 };
+        let mut opts = Opts::new();
+        assert!(by_name("blackhole").and_then(|s| s.make_cpu(to, &opts)).is_none(), "trails are lines: not yet");
+        opts.insert("style".into(), "radar".into());
+        assert!(by_name("clock").and_then(|s| s.make_cpu(to, &opts)).is_none());
+        assert!(by_name("jellyfish").and_then(|s| s.make_cpu(to, &Opts::new())).is_none());
+    }
 }

@@ -16,7 +16,8 @@
 use super::night::{Flags, Grid};
 use super::radar::DEFAULT_FONT;
 use super::techy::{Rgb, mixc, rgb64, scale};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use crate::noise::{hash, sstep};
 
@@ -193,6 +194,14 @@ struct BlackHole {
 }
 
 pub fn gargantua(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    gargantua_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn gargantua_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(gargantua_on(None, to, opts))
+}
+
+fn gargantua_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let grid = Grid::new(gpu, to, "black hole", DEFAULT_FONT, ".:-;=+*ox%#@", Flags::default());
     let d = grid.dims();
     let (cols, rows) = (grid.cols, grid.rows);
@@ -243,6 +252,16 @@ fn orbit_r(i: usize) -> f64 {
 
 impl Painter for BlackHole {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl BlackHole {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let (cols, rows) = (self.grid.cols, self.grid.rows);
         let dt = self.last_t.map_or(0.0, |last| (t - last).clamp(0.0, 0.1));
@@ -378,7 +397,7 @@ impl Painter for BlackHole {
             let s = (0.45 + 0.55 * tone) / top * fade_in;
             self.grid.put_slot(i, slot as u8, c[0] * s, c[1] * s, c[2] * s);
         }
-        self.grid.draw(gpu, target, t as f32);
+        self.grid.draw_to(out, t as f32);
 
         // the hot spot the cursor is on: within two columns and a row of one of its cells
         let (x, y) = look.cursor?;

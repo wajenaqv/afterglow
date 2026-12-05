@@ -18,6 +18,7 @@ mod card;
 mod cornerclock;
 mod corners;
 
+use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use draw::{Rgb, Type};
 use quads::{Item, Quads, Tex};
@@ -57,7 +58,8 @@ pub struct View {
 
 /// What a part needs to make its pictures
 pub struct Tools<'a> {
-    pub gpu: &'a Gpu<'a>,
+    /// None: the CPU renderer (pictures stay bitmaps)
+    pub gpu: Option<&'a Gpu<'a>>,
     pub quads: &'a Quads,
     pub ty: &'a mut Type,
 }
@@ -223,7 +225,8 @@ const DARK_AFTER: f64 = 60.0;
 
 impl Overlay {
     /// `state`, `act`: asked on a helper thread that lives as long as this does
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, monitors: usize, state: Box<dyn Fn() -> Value + Send>, act: Box<dyn Fn(&str) -> Result<String, String> + Send>, toggle: Box<dyn Fn() + Send>) -> Overlay {
+    /// `gpu`: None for the CPU renderer
+    pub fn new(gpu: Option<&Gpu>, format: wgpu::TextureFormat, monitors: usize, state: Box<dyn Fn() -> Value + Send>, act: Box<dyn Fn(&str) -> Result<String, String> + Send>, toggle: Box<dyn Fn() + Send>) -> Overlay {
         let (ask, asked) = std::sync::mpsc::channel::<Ask>();
         let (answer, answers) = std::sync::mpsc::channel::<Answer>();
         // ends by itself when `ask` is dropped
@@ -383,7 +386,7 @@ impl Overlay {
 
     /// One monitor's frame: move everything along. True when its picture changed
     /// (a paused monitor is drawn again only then).
-    pub fn frame(&mut self, gpu: &Gpu, i: usize, view: View, cursor: Option<(f32, f32)>, ctrl: bool, paused: bool, now: f64) -> bool {
+    pub fn frame(&mut self, gpu: Option<&Gpu>, i: usize, view: View, cursor: Option<(f32, f32)>, ctrl: bool, paused: bool, now: f64) -> bool {
         let shift = self.shift();
         let Some(sp) = self.spots.get_mut(i) else { return false };
         let dt = ((now - sp.last) as f32).clamp(0.0, 0.25);
@@ -448,5 +451,47 @@ impl Overlay {
     /// A texture the wallpaper can be drawn into, to be laid into frames by `paint`
     pub fn canvas(&self, gpu: &Gpu, format: wgpu::TextureFormat, w: u32, h: u32) -> (wgpu::TextureView, Tex) {
         self.quads.canvas(gpu, format, w, h)
+    }
+}
+
+impl Overlay {
+    /// The CPU renderer's `paint`: the monitor's frame is the wallpaper's
+    /// `picture` (moved by OLED care, onto black) with the corners laid over it
+    pub fn paint_cpu(&self, out: &mut Frame, i: usize, view: View, picture: &Frame) {
+        let Some(sp) = self.spots.get(i) else { return };
+        let (w, h) = (out.w as f32, out.h as f32);
+        let (dx, dy) = ((sp.shift.0 as f32 * view.d).round() as i64, (sp.shift.1 as f32 * view.d).round() as i64);
+        if sp.dark >= 1.0 {
+            out.clear();
+        } else if dx == 0 && dy == 0 && picture.w == out.w && picture.h == out.h {
+            out.px.copy_from_slice(&picture.px);
+        } else {
+            // the picture moved by (dx, dy), black where it moved away
+            out.clear();
+            for y in 0..out.h as i64 {
+                let sy = y - dy;
+                if sy < 0 || sy >= picture.h as i64 {
+                    continue;
+                }
+                for x in 0..out.w as i64 {
+                    let sx = x - dx;
+                    if sx >= 0 && sx < picture.w as i64 {
+                        out.px[y as usize * out.w + x as usize] = picture.px[sy as usize * picture.w + sx as usize];
+                    }
+                }
+            }
+        }
+        let mut items: Vec<Item> = Vec::new();
+        let move_by = (sp.shift.0 as f32 * view.d, sp.shift.1 as f32 * view.d);
+        if sp.dark < 1.0 {
+            // (the clock wanders with the picture; the rest stays put, as on the web)
+            sp.clock.items(&mut items, move_by);
+            sp.card.items(&mut items);
+            sp.corner.items(&mut items);
+        }
+        if sp.dark > 0.0 && sp.dark < 1.0 {
+            items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
+        }
+        self.quads.draw_cpu(out, &items);
     }
 }

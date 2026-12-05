@@ -9,7 +9,8 @@
 
 use super::night::{Flags, Grid};
 use super::techy::{self, Phosphor, Rgb, rgb64};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::{FontSize, Gpu};
 use crate::noise::Seeded;
 use std::collections::HashMap;
@@ -261,16 +262,26 @@ struct Silicon {
 }
 
 pub fn stacked_chips(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, opts, opts.get("board").map_or("stacked", String::as_str))
+    make(Some(gpu), to, opts, opts.get("board").map_or("stacked", String::as_str))
 }
 pub fn processor_chip(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, opts, "processor")
+    make(Some(gpu), to, opts, "processor")
 }
 pub fn in_the_dark(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, opts, "dark")
+    make(Some(gpu), to, opts, "dark")
+}
+// the same three drawn on the CPU
+pub fn stacked_chips_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts, opts.get("board").map_or("stacked", String::as_str)))
+}
+pub fn processor_chip_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts, "processor"))
+}
+pub fn in_the_dark_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts, "dark"))
 }
 
-fn make(gpu: &Gpu, to: Target, opts: &Opts, name: &str) -> Box<dyn Painter> {
+fn make(gpu: Device, to: Target, opts: &Opts, name: &str) -> Box<dyn Painter> {
     // H / 128 rows on the screen's short side, or finer by a whole number: whole rows stay whole
     let short = (to.px_w.min(to.px_h) as f32 / to.dpr) as f64;
     let fine = (short / 640.0).floor().max(1.0);
@@ -525,6 +536,16 @@ impl Silicon {
 
 impl Painter for Silicon {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Silicon {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         self.traffic(t, look);
         let (cols, rows) = (self.grid.cols, self.grid.rows);
@@ -649,7 +670,7 @@ impl Painter for Silicon {
             grid.put_slot(i, slot, (rgb[0] + (1.0 - rgb[0]) * w) * m, (rgb[1] + (1.0 - rgb[1]) * w) * m, (rgb[2] + (1.0 - rgb[2]) * w) * m);
         }
         let d = grid.dims();
-        grid.draw(gpu, target, t as f32);
+        grid.draw_to(out, t as f32);
 
         // The waiting app whose core or trace is under the cursor: the nearest one
         // within a couple of u, so a thin trace is easy to rest on

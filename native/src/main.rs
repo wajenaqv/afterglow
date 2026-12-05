@@ -1,6 +1,8 @@
 //! A test program for the native wallpapers (the app uses the library).
 //!
 //!   afterglow-native --still out.png [w h t]   one frame to a PNG, no window
+//!   ... --cpu                                  drawn by the CPU renderer instead of the graphics card
+//!   afterglow-native --compare a.png b.png     light ratio and mean difference over 32x18 boxes
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
 //!   afterglow-native --wallpaper               behind the desktop icons, every monitor
 //!   ... --scene satin|marble|planet|ink        which wallpaper (satin)
@@ -14,6 +16,7 @@
 //! Prints frame time and the process's private memory every 5 s.
 
 use afterglow_native::apps::{Apps, Reaction};
+use afterglow_native::cpu::Frame;
 use afterglow_native::gpu::Gpu;
 use afterglow_native::scenes::{self, Look, Opts, Scene, Target};
 use afterglow_native::wall::{self, Msg, Options, Rect, Walls};
@@ -36,6 +39,8 @@ fn main() {
     let opts: Opts = args.windows(2).filter(|p| p[0] == "--opt").filter_map(|p| p[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
+        Some("--still") if flag("--cpu") => still_cpu(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
+        Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
         Some("--window") => show(scene, &opts, vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }], false, seconds, flag("--demo")),
         Some("--wallpaper") => show(scene, &opts, wall::monitors(), true, seconds, flag("--demo")),
@@ -130,7 +135,7 @@ fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts,
     // (like the web's ?still: a wallpaper that fades in when it starts shows its whole picture at once)
     let mut opts = opts.clone();
     opts.insert("still".into(), "1".into());
-    let mut painter = (scene.make)(&gpu, Target { format, px_w: w, px_h: h, dpr: 1.0 }, &opts);
+    let mut painter = (scene.make)(&gpu, Target { format, px_w: w, px_h: h, dpr: scale_arg() }, &opts);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("still"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -156,7 +161,7 @@ fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts,
         let cursor = args.iter().position(|a| a == "--cursor").and_then(|i| Some((args.get(i + 1)?.parse::<f32>().ok()?, args.get(i + 2)?.parse::<f32>().ok()?)));
         let stop = args.iter().position(|a| a == "--at").and_then(|i| args.get(i + 1)?.parse::<f64>().ok()).unwrap_or(4.0);
         let scale = args.iter().position(|a| a == "--scale").and_then(|i| args.get(i + 1)?.parse::<f32>().ok()).unwrap_or(1.0);
-        let mut overlay = Overlay::new(&gpu, format, 1, Box::new(stand_in_state), Box::new(|action| Ok(action.to_string())), Box::new(|| {}));
+        let mut overlay = Overlay::new(Some(&gpu), format, 1, Box::new(stand_in_state), Box::new(|action| Ok(action.to_string())), Box::new(|| {}));
         overlay.set_wall(scene.name, opts.get("tint").map_or("", String::as_str));
         for (name, value) in corner_events() {
             overlay.event(name, &value, 0.0);
@@ -165,7 +170,7 @@ fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts,
         let mut at = 0.0;
         while at < stop {
             overlay.tick(at);
-            overlay.frame(&gpu, 0, v, cursor.filter(|_| at >= 1.0), false, false, at);
+            overlay.frame(Some(&gpu), 0, v, cursor.filter(|_| at >= 1.0), false, false, at);
             std::thread::sleep(Duration::from_millis(3)); // the stand-in app answers on its own thread
             at += 0.05;
         }
@@ -198,18 +203,134 @@ fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts,
         let start = (y * row) as usize;
         pixels.extend_from_slice(&data[start..start + (w * 4) as usize]);
     }
-    let file = std::io::BufWriter::new(std::fs::File::create(path).expect("creating the PNG"));
-    let mut encoder = png::Encoder::new(file, w, h);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().and_then(|mut wr| wr.write_image_data(&pixels)).expect("writing the PNG");
-    // every pixel's red + green + blue added up: the number to compare with the web version's
-    let total: u64 = pixels.chunks(4).map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64).sum();
-    println!("{path}: {w}x{h} at t = {t}, total light {total}");
+    save_png(path, w, h, t, &pixels);
 }
 
 /// The walls couldn't start or stopped: say why and exit with an error
 fn fail(why: &str) -> ! {
     eprintln!("afterglow-native: {why}");
     std::process::exit(1)
+}
+
+/// Red, green, blue, alpha bytes to a PNG, and its total light printed
+fn save_png(path: &str, w: u32, h: u32, t: f32, pixels: &[u8]) {
+    let file = std::io::BufWriter::new(std::fs::File::create(path).expect("creating the PNG"));
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut wr| wr.write_image_data(pixels)).expect("writing the PNG");
+    // every pixel's red + green + blue added up: the number to compare with the web version's
+    let total: u64 = pixels.chunks(4).map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64).sum();
+    println!("{path}: {w}x{h} at t = {t}, total light {total}");
+}
+
+/// The same moment drawn by the CPU renderer (no graphics card used at all)
+fn still_cpu(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts, demo: bool) {
+    let mut opts = opts.clone();
+    opts.insert("still".into(), "1".into());
+    let target = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: w, px_h: h, dpr: scale_arg() };
+    let Some(mut painter) = scene.make_cpu(target, &opts) else { fail(&format!("{} has no CPU renderer yet (with these options)", scene.name)) };
+    let (mut apps, now) = (Apps::default(), 10.0);
+    if demo {
+        apps.on(Reaction::Lanterns(demo_apps()), 0.0);
+        apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, now - 2.0);
+    }
+    let mut frame = Frame::new(w as usize, h as usize);
+    painter.paint_cpu(&mut frame, &Look { t: t as f64, now, apps: &apps, cursor: None });
+    if std::env::args().any(|a| a == "--corners") {
+        corners_cpu(&mut frame, scene, &opts);
+    }
+    save_png(path, w, h, t, &frame.rgba());
+}
+
+/// --scale s: the monitor's display scale for a still (1 by default)
+fn scale_arg() -> f32 {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().position(|a| a == "--scale").and_then(|i| args.get(i + 1)?.parse::<f32>().ok()).unwrap_or(1.0)
+}
+
+/// What a still measures for comparing (tools/references.js measure): its
+/// light (mean of (r + g + b) / 3 over every pixel, 0..255) and the mean red,
+/// green and blue of each of 32 x 18 boxes (18 x 32 on a portrait picture)
+pub struct Measure {
+    pub light: f64,
+    pub grid: Vec<f64>,
+    /// every pixel's red, green and blue
+    pub px: Vec<u8>,
+}
+
+fn measure(path: &str) -> Measure {
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")))));
+    let mut reader = decoder.read_info().unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+    let info = reader.next_frame(&mut buf).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let (w, h) = (info.width as usize, info.height as usize);
+    let n = match info.color_type {
+        png::ColorType::Rgba => 4,
+        png::ColorType::Rgb => 3,
+        _ => fail(&format!("{path}: only RGB or RGBA pictures")),
+    };
+    let (gx, gy) = if h > w { (18, 32) } else { (32, 18) };
+    let mut total = 0.0;
+    let mut sums = vec![0.0f64; gx * gy * 3];
+    let mut counts = vec![0.0f64; gx * gy];
+    for y in 0..h {
+        for x in 0..w {
+            let p = &buf[(y * w + x) * n..(y * w + x) * n + 3];
+            total += p[0] as f64 + p[1] as f64 + p[2] as f64;
+            let b = (y * gy / h) * gx + x * gx / w;
+            for k in 0..3 {
+                sums[b * 3 + k] += p[k] as f64;
+            }
+            counts[b] += 1.0;
+        }
+    }
+    let grid = sums.iter().enumerate().map(|(i, s)| (s / counts[i / 3].max(1.0)).round()).collect();
+    let px = buf.chunks(n).take(w * h).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    Measure { light: total / (w * h * 3) as f64, grid, px }
+}
+
+/// How far two stills are apart (tools/references.js compare): the light
+/// ratio a / b, and the mean difference over the boxes as a share of the brighter one
+fn compare(a: &str, b: &str) {
+    let (ma, mb) = (measure(a), measure(b));
+    let ratio = if mb.light > 0.0 { ma.light / mb.light } else if ma.light > 0.0 { f64::INFINITY } else { 1.0 };
+    let (mut d, mut m) = (0.0, 0.0);
+    for (x, y) in ma.grid.iter().zip(&mb.grid) {
+        d += (x - y).abs();
+        m += x.max(*y);
+    }
+    let diff = if m > 0.0 { d / m } else { 0.0 };
+    // and pixel by pixel (not part of the pass mark: glyph edges may differ by a level)
+    let (mut pd, mut pm) = (0.0, 0.0);
+    for (x, y) in ma.px.iter().zip(&mb.px) {
+        pd += (*x as f64 - *y as f64).abs();
+        pm += (*x).max(*y) as f64;
+    }
+    let pass = (ratio - 1.0).abs() <= 0.03 && diff < 0.05;
+    println!("light {:.3} vs {:.3}: ratio {ratio:.3}, mean difference {:.1}%, per pixel {:.1}%  {}", ma.light, mb.light, diff * 100.0, if pm > 0.0 { pd / pm * 100.0 } else { 0.0 }, if pass { "same" } else { "DIFFERENT" });
+}
+
+/// --corners on a CPU still: the same as the graphics card's, laid over in memory
+fn corners_cpu(frame: &mut Frame, scene: &'static Scene, opts: &Opts) {
+    use afterglow_native::overlay::{Overlay, View};
+    let args: Vec<String> = std::env::args().collect();
+    let cursor = args.iter().position(|a| a == "--cursor").and_then(|i| Some((args.get(i + 1)?.parse::<f32>().ok()?, args.get(i + 2)?.parse::<f32>().ok()?)));
+    let stop = args.iter().position(|a| a == "--at").and_then(|i| args.get(i + 1)?.parse::<f64>().ok()).unwrap_or(4.0);
+    let scale = scale_arg();
+    let mut overlay = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(stand_in_state), Box::new(|action| Ok(action.to_string())), Box::new(|| {}));
+    overlay.set_wall(scene.name, opts.get("tint").map_or("", String::as_str));
+    for (name, value) in corner_events() {
+        overlay.event(name, &value, 0.0);
+    }
+    let v = View { w: frame.w as f32 / scale, h: frame.h as f32 / scale, d: scale };
+    let mut at = 0.0;
+    while at < stop {
+        overlay.tick(at);
+        overlay.frame(None, 0, v, cursor.filter(|_| at >= 1.0), false, false, at);
+        std::thread::sleep(Duration::from_millis(3)); // the stand-in app answers on its own thread
+        at += 0.05;
+    }
+    let wall = Frame { w: frame.w, h: frame.h, px: frame.px.clone() };
+    overlay.paint_cpu(frame, 0, v, &wall);
 }

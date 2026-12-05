@@ -15,8 +15,9 @@
 
 use super::clockstyles;
 use super::clocktime::{self, BRAND, BRAND_DIM, Moment};
-use super::sprites::{Corner, Layer, Sprite, Sprites};
-use super::{Look, Opts, Painter, Target};
+use super::sprites::{Corner, Kept, Layer, Sprite, Sprites};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::{Apps, Fresh};
 use crate::gpu::{Dims, FONT_BOLD, FONT_REGULAR, Gpu};
 use crate::noise::{Seeded, hash};
@@ -41,8 +42,17 @@ pub fn clock(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
         Some("phosphor") => super::glowclock::glow_clock(gpu, to, opts, "tube"),
         Some("light") => super::glowclock::glow_clock(gpu, to, opts, "jelly"),
         // every style made of text (the wallpaper offers some; the rest still work when asked for)
-        Some(style) if style != "heywajih" && clockstyles::STYLES.contains(&style) => text_clock(gpu, to, opts, style),
-        _ => hey_clock(gpu, to, opts),
+        Some(style) if style != "heywajih" && clockstyles::STYLES.contains(&style) => text_clock(to, opts, style),
+        _ => hey_clock(Some(gpu), to, opts),
+    }
+}
+
+/// The same drawn on the CPU: so far the styles made of text (the glow and CRT styles come with their families)
+pub fn clock_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    match opts.get("style").map(String::as_str) {
+        Some("tube" | "jelly" | "eclipse" | "radar" | "scope" | "phosphor" | "light") => None,
+        Some(style) if style != "heywajih" && clockstyles::STYLES.contains(&style) => Some(text_clock(to, opts, style)),
+        _ => Some(hey_clock(None, to, opts)),
     }
 }
 
@@ -184,7 +194,7 @@ struct HeyClock {
     twelve: bool,
     place: String,
     colours: Colours,
-    crt: Option<wgpu::Buffer>,
+    crt: Option<Kept<Corner>>,
     crt_len: u32,
     dice: Seeded,
     layout: Option<Layout>,
@@ -202,7 +212,7 @@ struct HeyClock {
     moved: f64,
 }
 
-fn hey_clock(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+fn hey_clock(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
     let size = opts.get("size").and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.5, 1.6);
     let share = if w < h { 0.9 } else { 0.6 };
@@ -287,6 +297,16 @@ impl HeyClock {
 
 impl Painter for HeyClock {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl HeyClock {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let still = self.opts.contains_key("still");
         let d = self.sprites.dims;
@@ -430,7 +450,7 @@ impl Painter for HeyClock {
         if let Some(crt) = &self.crt {
             layers.push(Layer::KeptFlat(crt, 0..self.crt_len));
         }
-        self.sprites.paint(gpu, target, Some([0.0; 3]), &layers);
+        self.sprites.paint_to(out, Some([0.0; 3]), &layers);
         over
     }
 }
@@ -486,7 +506,7 @@ struct TextClock {
     dots: Dots,
 }
 
-fn text_clock(_gpu: &Gpu, to: Target, opts: &Opts, style: &str) -> Box<dyn Painter> {
+fn text_clock(to: Target, opts: &Opts, style: &str) -> Box<dyn Painter> {
     Box::new(TextClock {
         to,
         opts: opts.clone(),
@@ -509,7 +529,7 @@ fn text_clock(_gpu: &Gpu, to: Target, opts: &Opts, style: &str) -> Box<dyn Paint
 impl TextClock {
     /// Size the text for a grid of cols x rows: the block takes about 55% of
     /// the width (85% on a portrait screen), times ?size, at most 45% of the height
-    fn fit(&self, gpu: &Gpu, cols: usize, rows: usize) -> Fit {
+    fn fit(&self, gpu: Device, cols: usize, rows: usize) -> Fit {
         let to = self.to;
         let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
         let size = self.opts.get("size").and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0).clamp(0.5, 1.6);
@@ -545,6 +565,16 @@ impl TextClock {
 
 impl Painter for TextClock {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl TextClock {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let moment = Moment::of(&self.opts, t);
         let text = moment.time_text(self.twelve);
@@ -564,7 +594,7 @@ impl Painter for TextClock {
         }
         let (rows, cols) = (self.shown.len(), self.shown.iter().map(Vec::len).max().unwrap_or(0));
         if !self.fit.as_ref().is_some_and(|f| f.cols == cols && f.rows == rows) {
-            self.fit = Some(self.fit(gpu, cols, rows));
+            self.fit = Some(self.fit(out.gpu(), cols, rows));
         }
         // the changed characters scramble into place, left to right, over 0.9 s
         const NOISE: &[u8] = b".:-=+*#%@";
@@ -631,8 +661,8 @@ impl Painter for TextClock {
         let date_x = (f.big.dims.w - date.chars().count() as f32 * step) / 2.0;
         let date_chars: Vec<Sprite> = date.chars().enumerate().filter(|(_, c)| *c != ' ' && f.small.has(*c)).map(|(i, c)| f.small.at(date_x + i as f32 * step, f.date_y, c, date_col)).collect();
         let (dots, over) = if self.still { (Vec::new(), None) } else { self.dots.lay(apps, now, f.big.dims.w as f64 / 2.0, f.dots_y as f64, f.em as f64, look.cursor) };
-        f.big.paint(gpu, target, Some([0.0; 3]), &[Layer::Glow(&glow), Layer::Chars(&chars), Layer::Flat(&dots)]);
-        f.small.paint(gpu, target, None, &[Layer::Chars(&date_chars)]);
+        f.big.paint_to(out, Some([0.0; 3]), &[Layer::Glow(&glow), Layer::Chars(&chars), Layer::Flat(&dots)]);
+        f.small.paint_to(out, None, &[Layer::Chars(&date_chars)]);
         over
     }
 }
@@ -648,7 +678,7 @@ impl DateLine {
     pub fn new(gpu: &Gpu, to: Target, em: f32) -> DateLine {
         let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
         let dims = Dims { w, h, dpr: to.dpr, font_px: em, cw: em * 0.6, ch: em * 1.2, cols: (w / (em * 0.6)).ceil() as u32, rows: (h / (em * 1.2)).ceil() as u32, fill: false };
-        DateLine { small: Sprites::new(gpu, to, dims, "abcdefghijklmnopqrstuvwxyz0123456789,:·", FONT_REGULAR, 200), em }
+        DateLine { small: Sprites::new(Some(gpu), to, dims, "abcdefghijklmnopqrstuvwxyz0123456789,:·", FONT_REGULAR, 200), em }
     }
     /// `top`: the top of the date's line, CSS px; `flat`: triangles drawn after it (the dots)
     pub fn paint(&self, gpu: &Gpu, target: &wgpu::TextureView, text: &str, top: f32, colour: [f32; 4], flat: &[Corner]) {

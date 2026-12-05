@@ -18,7 +18,8 @@
 use super::night::{Flags, Grid};
 use super::radar::DEFAULT_FONT;
 use super::techy::{self, Rgb, rgb64, scale};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::Fresh;
 use crate::gpu::Gpu;
 use crate::noise::{Seeded, hash, sstep};
@@ -363,6 +364,14 @@ struct Constellation {
 }
 
 pub fn constellation(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    constellation_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn constellation_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(constellation_on(None, to, opts))
+}
+
+fn constellation_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let glyphs = r".:-=+*oO#%@|/\_'zABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let grid = Grid::new(gpu, to, "constellation", DEFAULT_FONT, glyphs, Flags::default());
     let d = grid.dims();
@@ -630,6 +639,16 @@ impl Constellation {
 
 impl Painter for Constellation {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Constellation {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, apps) = (look.t, look.apps);
         let h = self.grid.dims().h;
         // a quick sweep of the cursor: a shooting star the way it was going
@@ -690,7 +709,7 @@ impl Painter for Constellation {
             self.draw(c0, r0, '*', scale(mix_white(colour, 0.3), 1.8 * breathe));
         }
         self.draw_shots(t);
-        self.grid.draw(gpu, target, t as f32);
+        self.grid.draw_to(out, t as f32);
         techy::over(look.cursor, h, &apps.waiting, |w| self.lantern_spot(w.i), 0.035).map(|w| w.source.clone())
     }
 }
