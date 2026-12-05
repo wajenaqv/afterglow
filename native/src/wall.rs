@@ -19,7 +19,7 @@
 //! decides what to draw instead (src-tauri/src/nativewall.rs `watch`).
 //! `AFTERGLOW_FAIL` forces each of those for testing (`forced`).
 
-use crate::apps::{Apps, Reaction};
+use crate::apps::{Apps, Reaction, Rest};
 use crate::gpu::Gpu;
 use crate::overlay::{Overlay, View, quads::Tex};
 pub use crate::overlay::Calls;
@@ -189,9 +189,6 @@ impl Walls {
 fn panic_text(payload: &Box<dyn std::any::Any + Send>) -> String {
     payload.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "(no message)".into())
 }
-
-/// How long the cursor rests on a waiting app before it counts as seen
-const REST: Duration = Duration::from_millis(800);
 
 /// One monitor's window and what draws into it
 struct Monitor {
@@ -450,7 +447,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         let mut cursor: Option<(usize, f32, f32)> = None;
         let mut ctrl = false;
         // the waiting app the cursor is on, and since when
-        let mut resting: Option<(String, Instant)> = None;
+        let mut resting = Rest::default();
         let (mut next, mut report, mut frames, mut busy) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO);
         let mut msg = MSG::default();
         'run: loop {
@@ -559,15 +556,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 }
             }
             // the cursor resting on a waiting app marks it seen
-            match (over, &resting) {
-                (Some(source), Some((old, since))) if source == *old => {
-                    if since.elapsed() >= REST {
-                        on_seen(&source);
-                        resting = None;
-                    }
-                }
-                (Some(source), _) => resting = Some((source, Instant::now())),
-                (None, _) => resting = None,
+            if let Some(source) = resting.step(over, start.elapsed().as_secs_f64()) {
+                on_seen(&source);
             }
 
             busy += began.elapsed();
