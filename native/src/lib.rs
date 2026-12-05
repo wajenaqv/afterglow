@@ -1,5 +1,6 @@
 //! AfterGlow's wallpapers drawn natively with wgpu, without a webview.
 //!
+//!   cpu       the CPU renderer's building blocks (no graphics card needed)
 //!   gpu       what the renderers share: cells, the glyph atlas, full-screen passes
 //!   scenes    the wallpapers, by renderer family
 //!   apps      waiting apps, messages and the flash, shared by every wallpaper
@@ -8,6 +9,7 @@
 //!   wall      (Windows) the windows behind the desktop icons and their thread
 
 pub mod apps;
+pub mod cpu;
 pub mod noise;
 pub mod gpu;
 pub mod scenes;

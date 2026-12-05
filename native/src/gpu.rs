@@ -85,8 +85,41 @@ pub fn ink_centre(d: &Dims, chr: char, font: &[u8]) -> (f32, f32) {
     (m.xmin as f32 + m.width as f32 / 2.0, baseline - m.ymin as f32 - m.height as f32 / 2.0)
 }
 
+/// The glyph atlas's pixels, made on the CPU: each character's coverage
+/// (0..255) side by side in slots of `slot_w` by `slot_h` device px. The GPU
+/// atlas is this sent to the graphics card; the CPU renderer reads it as it is.
+pub struct AtlasPixels {
+    pub px: Vec<u8>,
+    /// the whole atlas: its width (the slots side by side) and height (one slot)
+    pub w: usize,
+    pub h: usize,
+    pub slot_w: usize,
+    pub slot_h: usize,
+}
+
 /// The same atlas in another of the bundled fonts
 pub fn build_atlas_in(gpu: &Gpu, d: &Dims, glyphs: &str, font: &[u8]) -> (wgpu::TextureView, (f32, f32)) {
+    let AtlasPixels { px: pixels, w: aw, h: ah, slot_w, slot_h } = atlas_pixels(d, glyphs, font);
+    let texture = gpu.device.create_texture_with_data(
+        gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("glyph atlas"),
+            size: wgpu::Extent3d { width: aw as u32, height: ah as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &pixels,
+    );
+    (texture.create_view(&Default::default()), (slot_w as f32, slot_h as f32))
+}
+
+/// Rasterise `glyphs` from `font` at the device-pixel size into slots (see AtlasPixels)
+pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
     let font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).expect("the bundled font");
     let px = d.font_px * d.dpr;
     let slot_w = (d.cw * d.dpr).ceil() as usize + 1;
@@ -144,22 +177,7 @@ pub fn build_atlas_in(gpu: &Gpu, d: &Dims, glyphs: &str, font: &[u8]) -> (wgpu::
             }
         }
     }
-    let texture = gpu.device.create_texture_with_data(
-        gpu.queue,
-        &wgpu::TextureDescriptor {
-            label: Some("glyph atlas"),
-            size: wgpu::Extent3d { width: aw as u32, height: ah as u32, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        &pixels,
-    );
-    (texture.create_view(&Default::default()), (slot_w as f32, slot_h as f32))
+    AtlasPixels { px: pixels, w: aw, h: ah, slot_w, slot_h }
 }
 
 /// A texture of floats holding data for a shader (not drawn into)
