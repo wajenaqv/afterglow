@@ -189,9 +189,9 @@ pub fn load(app: &AppHandle) -> Settings {
     // defaults over it. So a byte-order mark (some editors add one) is
     // ignored, and a file that still doesn't parse is copied aside to
     // settings.unreadable.json and logged before starting from defaults.
-    let mut s: Settings = match path(app).and_then(|p| fs::read_to_string(&p).ok().map(|t| (p, t))) {
+    let s: Settings = match path(app).and_then(|p| fs::read_to_string(&p).ok().map(|t| (p, t))) {
         None => Settings::default(),
-        Some((p, text)) => match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+        Some((p, text)) => match parse(&text) {
             Ok(s) => s,
             Err(e) => {
                 let aside = p.with_file_name("settings.unreadable.json");
@@ -201,6 +201,16 @@ pub fn load(app: &AppHandle) -> Settings {
             }
         },
     };
+    tidy(s)
+}
+
+/// A settings file's text (a byte-order mark is ignored), as this or an older version saved it
+fn parse(text: &str) -> Result<Settings, serde_json::Error> {
+    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+}
+
+/// What older versions saved turned into what this one uses; anything unknown back to its default
+fn tidy(mut s: Settings) -> Settings {
     crate::apps::migrate(&mut s);
     move_scramble(&mut s);
     split_listings(&mut s);
@@ -445,5 +455,116 @@ mod tests {
         assert_eq!(old.theme, "afterglow");
         let picked: Settings = serde_json::from_str(r#"{"theme": "light"}"#).unwrap();
         assert_eq!(picked.theme, "light");
+    }
+}
+
+/// Settings files from 0.1.24 and earlier (WS10-3): what people already have
+/// must load with every choice kept, and save back the same.
+#[cfg(test)]
+mod migration {
+    use super::*;
+
+    const V0_1_24: &str = include_str!("../tests/fixtures/settings-0.1.24.json");
+
+    fn load_text(text: &str) -> Settings {
+        tidy(parse(text).expect("parses"))
+    }
+
+    #[test]
+    fn a_0_1_24_file_keeps_every_choice() {
+        let s = load_text(V0_1_24);
+        assert_eq!(s.wallpaper, "satin");
+        assert_eq!(s.options["satin"]["tint"], "warm");
+        assert_eq!(s.options["satin"]["look"], "lines");
+        assert_eq!(s.options["jellyfish"]["scramble"], "0");
+        assert_eq!((s.fps, s.renderer.as_str(), s.theme.as_str()), (20, "gpu", "afterglow"));
+        assert!(!s.pause_on_battery && !s.quiet_dnd && s.pause_covered);
+        assert!(s.oled && s.echo && !s.check_updates && s.setup_done && s.apps_setup_done && s.new_apps_blocked);
+        assert_eq!(s.oled_minutes, 10);
+        // the three it had, and Gmail (connected) stays allowed
+        assert_eq!(s.apps.len(), 4);
+        assert!(!s.apps["gmail"].blocked);
+        assert!(s.apps["teams"].blocked);
+        assert_eq!((s.apps["slack"].on_new.as_str(), s.apps["slack"].colour.as_str(), s.apps["slack"].count), ("flash", "#9650c8", false));
+        assert_eq!(s.apps["whatsapp"].seen, 1764900000000);
+        assert_eq!((s.clock.corner.as_str(), s.clock.colour.as_str(), s.clock.size.as_str(), s.clock.hours.as_str()), ("bottom-left", "brand", "large", "24"));
+        assert!(s.clock.always);
+        assert_eq!((s.now_playing.show.as_str(), s.now_playing.corner.as_str(), s.now_playing.size.as_str()), ("always", "bottom-right", "small"));
+        assert_eq!(s.hover.corners.get("top-left").map(String::as_str), Some("quiet"));
+        assert_eq!((s.hover.haze.as_str(), s.hover.colour.as_str()), ("strong", "white"));
+        assert!(s.hover.fade && s.hover.hold_ctrl);
+        assert!(s.rotate.on);
+        assert_eq!(s.rotate.walls, ["satin", "marble", "pond"]);
+        assert!(s.edge.on && s.jobs.on);
+        // what the wallpaper is told
+        assert_eq!(s.query(), "look=lines&tint=warm&fps=20&render=gpu");
+    }
+
+    #[test]
+    fn a_0_1_24_file_saves_back_the_same() {
+        let s = load_text(V0_1_24);
+        let saved = serde_json::to_value(&s).unwrap();
+        let again = serde_json::to_value(load_text(&saved.to_string())).unwrap();
+        assert_eq!(saved, again);
+        // and every key the file had is still there
+        let file: serde_json::Value = serde_json::from_str(V0_1_24).unwrap();
+        for key in file.as_object().unwrap().keys() {
+            assert!(saved.get(key).is_some(), "{key} was dropped");
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_keys_from_a_newer_version_are_fine() {
+        let text = format!("\u{feff}{}", V0_1_24.replacen('{', r#"{"made_by_0_3": {"x": 1}, "#, 1));
+        let s = load_text(&text);
+        assert_eq!(s.wallpaper, "satin");
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_an_error_not_defaults() {
+        // load() then keeps a copy aside before starting from defaults
+        assert!(parse("{\"wallpaper\": \"satin\",").is_err());
+        assert!(parse("").is_err());
+    }
+
+    #[test]
+    fn older_files_are_brought_up_to_date() {
+        // before apps, listings and themes: rules, the scramble switch, silicon's board
+        let old = r#"{
+            "wallpaper": "silicon",
+            "options": { "silicon": { "board": "processor", "tint": "amber" } },
+            "rules": [
+                { "source": "*", "on_new": "nothing", "colour": "", "count": true },
+                { "source": "whatsapp", "on_new": "flash", "colour": "", "count": true },
+                { "source": "slack", "on_new": "pulse", "colour": "", "count": true }
+            ],
+            "scramble": false,
+            "fps": 24,
+            "renderer": "webgl",
+            "oled_minutes": 7
+        }"#;
+        let s = load_text(old);
+        assert_eq!(s.wallpaper, "silicon-processor");
+        assert_eq!(s.options["silicon-processor"]["tint"], "amber");
+        assert!(s.new_apps_blocked, "the * rule said nothing for new apps");
+        assert_eq!(s.apps["whatsapp"].on_new, "flash");
+        assert!(s.apps.contains_key("slack"));
+        assert!(s.rules.is_empty());
+        assert!(s.apps_setup_done);
+        assert_eq!(s.options["jellyfish"]["scramble"], "0");
+        assert_eq!(s.options["big-jellyfish"]["scramble"], "0");
+        // values no version offers go back to their defaults
+        assert_eq!((s.fps, s.renderer.as_str(), s.oled_minutes), (30, "auto", 5));
+        // a file from before setup and themes: no first-run setup, the green theme
+        assert!(s.setup_done);
+        assert_eq!(s.theme, "afterglow");
+        // rules are never written back
+        assert!(!serde_json::to_string(&s).unwrap().contains("\"rules\""));
+    }
+
+    #[test]
+    fn an_unknown_wallpaper_falls_back_to_the_default() {
+        let s = load_text(r#"{"wallpaper": "aurora"}"#);
+        assert_eq!(s.wallpaper, "jellyfish");
     }
 }

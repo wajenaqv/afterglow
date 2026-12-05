@@ -243,6 +243,13 @@ fn local_in(points: bool, (cx, cy): (f64, f64), x: i32, y: i32, w: u32, h: u32, 
     (lx >= 0.0 && ly >= 0.0 && lx < w as f64 / s && ly < h as f64 / s).then_some((lx, ly))
 }
 
+/// Native walls: the monitor the cursor is on (its place in the wall's list)
+/// and where on it, CSS px. `points`: macOS (see `local_in`).
+fn native_at(points: bool, pos: (f64, f64), walls: &[Wall]) -> Option<(usize, f32, f32)> {
+    let wall = walls.iter().find(|w| local_in(points, pos, w.x, w.y, w.w, w.h, w.scale).is_some())?;
+    wall.screens.iter().enumerate().find_map(|(i, s)| local_in(points, pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32)))
+}
+
 fn current_screens(app: &AppHandle) -> Vec<Screen> {
     app.available_monitors()
         .unwrap_or_default()
@@ -481,7 +488,7 @@ fn cursor_loop(app: AppHandle) {
         let found = if desktop { walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at))) } else { None };
         if crate::nativewall::mode() {
             // native walls: which monitor, and where on it (CSS px)
-            let at = found.and_then(|(w, _)| w.screens.iter().enumerate().find_map(|(i, s)| cursor_in(pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32))));
+            let at = if desktop { native_at(cfg!(target_os = "macos"), pos, &walls) } else { None };
             crate::nativewall::cursor(at, ctrl);
         }
         let here = found.map(|(w, _)| w);
@@ -848,6 +855,49 @@ mod tests {
         // 150% monitor at x = -1080: CSS px = physical / scale
         assert_eq!(local_in(false, (-930.0, 300.0), -1080, 0, 1620, 2880, 1.5), Some((100.0, 200.0)));
         assert_eq!(local_in(false, (600.0, 300.0), -1080, 0, 1620, 2880, 1.5), None);
+    }
+
+    use super::{Screen, native_at, plan_walls};
+
+    fn screen(x: i32, y: i32, w: u32, h: u32, scale: f64) -> Screen {
+        Screen { x, y, w, h, scale }
+    }
+
+    #[test]
+    fn native_cursor_finds_its_monitor_on_windows_with_mixed_scales() {
+        // a 4K monitor at 150% on the left, a 1080p one at 100% on the right, a
+        // portrait one at 125% above the right one (physical px, as Windows lays them)
+        let screens = [screen(-3840, 0, 3840, 2160, 1.5), screen(0, 0, 1920, 1080, 1.0), screen(0, -1920, 1080, 1920, 1.25)];
+        let walls = plan_walls(&screens, 0, true);
+        assert_eq!(walls.len(), 1, "native: one wall over every monitor");
+        // CSS px = physical px from the monitor's top-left / its scale
+        assert_eq!(native_at(false, (-3840.0 + 300.0, 150.0), &walls), Some((0, 200.0, 100.0)));
+        assert_eq!(native_at(false, (100.0, 50.0), &walls), Some((1, 100.0, 50.0)));
+        assert_eq!(native_at(false, (500.0, -1920.0 + 250.0), &walls), Some((2, 400.0, 200.0)));
+        // the last pixel of a monitor and the first of the next
+        assert_eq!(native_at(false, (-1.0, 0.0), &walls).map(|a| a.0), Some(0));
+        assert_eq!(native_at(false, (0.0, 0.0), &walls).map(|a| a.0), Some(1));
+        // inside the walls' box but on no monitor (the gap left of the portrait one's top)
+        assert_eq!(native_at(false, (-100.0, -100.0), &walls), None);
+        assert_eq!(native_at(false, (5000.0, 0.0), &walls), None);
+    }
+
+    #[test]
+    fn native_cursor_on_one_monitor_is_its_css_px() {
+        let walls = plan_walls(&[screen(0, 0, 2880, 1800, 2.0)], 0, true);
+        assert_eq!(native_at(false, (2878.0, 1798.0), &walls), Some((0, 1439.0, 899.0)));
+        assert_eq!(native_at(false, (2880.0, 10.0), &walls), None);
+    }
+
+    #[test]
+    #[ignore = "known bug for WS4: the native wall's box is turned into points with the first screen's scale, so the cursor on a 1x screen beside a 2x MacBook is outside it"]
+    fn native_cursor_on_a_second_mac_screen_with_another_scale() {
+        // macOS: positions are points times each screen's own scale; the cursor is in points.
+        // A 2x MacBook (1920 x 1243 pt) and a 1x screen to its right at x = 1920 pt.
+        let screens = [screen(0, 0, 3840, 2486, 2.0), screen(1920, 0, 2560, 1440, 1.0)];
+        let walls = plan_walls(&screens, 0, true);
+        assert_eq!(native_at(true, (100.0, 50.0), &walls), Some((0, 100.0, 50.0)));
+        assert_eq!(native_at(true, (2500.0, 300.0), &walls), Some((1, 580.0, 300.0)));
     }
 
     use super::resting;

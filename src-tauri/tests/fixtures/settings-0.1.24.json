@@ -1,0 +1,51 @@
+{
+  "wallpaper": "satin",
+  "options": {
+    "satin": { "tint": "warm", "look": "lines" },
+    "jellyfish": { "tint": "cool", "scramble": "0" },
+    "clock": { "style": "lcd" }
+  },
+  "pause_fullscreen": true,
+  "pause_on_battery": false,
+  "pause_covered": true,
+  "quiet_dnd": false,
+  "fps": 20,
+  "renderer": "gpu",
+  "connectors": { "gmail": true, "spotify": false },
+  "clients": {},
+  "apps": {
+    "whatsapp": { "name": "WhatsApp", "blocked": false, "on_new": "pulse", "colour": "", "count": true, "seen": 1764900000000 },
+    "teams": { "name": "Microsoft Teams", "blocked": true, "on_new": "pulse", "colour": "", "count": true, "seen": 0 },
+    "slack": { "name": "Slack", "blocked": false, "on_new": "flash", "colour": "#9650c8", "count": false, "seen": 1764800000000 }
+  },
+  "new_apps_blocked": true,
+  "apps_setup_done": true,
+  "setup_done": true,
+  "rotate": { "on": true, "minutes": 30, "walls": ["satin", "marble", "pond"] },
+  "steam": { "messages": true, "online": false, "playing": false, "steamid": "" },
+  "clock": { "on": true, "always": true, "style": "slant", "corner": "bottom-left", "colour": "brand", "fill": "solid", "size": "large", "hours": "24" },
+  "oled": true,
+  "oled_minutes": 10,
+  "echo": true,
+  "awake": { "screen": true, "on_battery": false, "linger": 1, "apps": [] },
+  "jobs": { "on": true, "awake": true, "after": 30 },
+  "edge": { "on": true, "look": "thread", "side": "bottom", "strength": "soft", "show": "all", "tray": false },
+  "now_playing": { "on": true, "show": "always", "corner": "bottom-right", "size": "small", "rest_to_pause": false, "hidden": [] },
+  "hover": {
+    "on": true,
+    "corners": { "top-left": "quiet", "bottom-left": "list" },
+    "quiet_minutes": 60,
+    "list_lines": 8,
+    "list_jobs": true,
+    "hold_ctrl": true,
+    "cal_range": "two",
+    "cal_warn": "mark",
+    "cal_titles": "show",
+    "colour": "white",
+    "fade": true,
+    "haze": "strong",
+    "unlit": "faint"
+  },
+  "check_updates": false,
+  "theme": "afterglow"
+}
