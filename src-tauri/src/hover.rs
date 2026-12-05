@@ -252,11 +252,18 @@ fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
 
 #[tauri::command]
 pub fn hover_state(app: AppHandle, window: tauri::WebviewWindow) -> HoverState {
+    state_for(&app, window.label())
+}
+
+/// What the corners of one wallpaper window need to know (a native wall has
+/// no webview to ask with: nativewall.rs calls this with the wall's label)
+pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
+    let app = app.clone();
     let prefs = app.state::<Host>().settings.lock().unwrap().hover.clone();
     let (meetings, calendar_status) = crate::calendar::meetings_for_corner(&app);
     HoverState {
         can_next: crate::extras::has_next(&app),
-        reasons: host::pause_reasons(&app, window.label()),
+        reasons: host::pause_reasons(&app, label),
         quiet: quiet(&app),
         quiet_left: minutes_left(&app),
         paused: app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed),

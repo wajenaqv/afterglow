@@ -14,7 +14,7 @@
 // The tooltip names the wallpaper that's showing and who's waiting; the icon
 // takes the waiting apps' colours (set_colour, edge.rs).
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::image::Image;
@@ -418,12 +418,43 @@ pub fn show_settings(app: &AppHandle) {
     show_settings_on(app, "");
 }
 
+/// The app has finished starting (set at the end of setup in lib.rs)
+pub static READY: AtomicBool = AtomicBool::new(false);
+/// A window with a webview is being made right now. WebView2 handles other
+/// window messages while it makes one, so a request that arrives as a message
+/// (a second launch of the app) can land in the middle of it; making a second
+/// webview there froze the app for good (2026-12-05: a double-click on the
+/// app's icon, two launches in one second).
+pub static BUILDING: AtomicBool = AtomicBool::new(false);
+
+/// Open Settings as soon as it is safe: once the app has started and no
+/// window is being made. For requests that can arrive at any moment.
+pub fn show_settings_soon(app: &AppHandle, page: &str) {
+    let (app, page) = (app.clone(), page.to_string());
+    std::thread::spawn(move || {
+        // at most 30 s: a start that takes longer has other problems
+        for _ in 0..150 {
+            if READY.load(Ordering::SeqCst) && !BUILDING.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || show_settings_on(&a, &page));
+    });
+}
+
 /// Open Settings on a page ("" = where it would open anyway). The first start
 /// after installing opens it on "welcome", the first-run setup.
 pub fn show_settings_on(app: &AppHandle, page: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
+        return;
+    }
+    // in the middle of making another window: afterwards
+    if BUILDING.swap(true, Ordering::SeqCst) {
+        show_settings_soon(app, page);
         return;
     }
     let theme = app.state::<Host>().settings.lock().unwrap().theme.clone();
@@ -435,6 +466,7 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
         .initialization_script(format!("window.__AFTERGLOW_THEME__ = \"{theme}\"; window.__AFTERGLOW_PAGE__ = \"{}\";", if page.chars().all(|c| c.is_ascii_lowercase()) { page } else { "" }))
         .background_color(settings_background(&theme))
         .build();
+    BUILDING.store(false, Ordering::SeqCst);
     match built {
         // Windows: the taskbar button needs the big icon too
         #[cfg(windows)]

@@ -186,6 +186,7 @@ fn menu_tracking(open: bool) {
 }
 
 pub fn stop(_app: &AppHandle) {
+    crate::nativewall::close();
     platform::restore_desktop();
 }
 
@@ -251,8 +252,9 @@ fn current_screens(app: &AppHandle) -> Vec<Screen> {
 }
 
 /// Decide the windows for these monitors (see the top of this file).
-fn plan_walls(screens: &[Screen], generation: usize) -> Vec<Wall> {
-    let one_window = cfg!(windows) && screens.len() > 1 && screens.iter().all(|s| s.scale == screens[0].scale);
+fn plan_walls(screens: &[Screen], generation: usize, native: bool) -> Vec<Wall> {
+    // native walls are one entry whatever the scales: one thread draws every monitor
+    let one_window = native || (cfg!(windows) && screens.len() > 1 && screens.iter().all(|s| s.scale == screens[0].scale));
     if one_window {
         let x = screens.iter().map(|s| s.x).min().unwrap();
         let y = screens.iter().map(|s| s.y).min().unwrap();
@@ -288,8 +290,10 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     let host = app.state::<Host>();
     let generation = host.generation.fetch_add(1, Ordering::Relaxed);
     let screens = current_screens(app);
-    let walls = plan_walls(&screens, generation);
     let showing = Showing::from(&host.settings.lock().unwrap());
+    let native = crate::nativewall::wanted(&showing.wall);
+    crate::nativewall::set_mode(native);
+    let walls = plan_walls(&screens, generation, native);
     crate::alog!("afterglow: {} monitor(s) {:?} -> {} wallpaper window(s)", screens.len(), screens, walls.len());
 
     // The new list first, before any window closes or opens: the pause loop
@@ -307,8 +311,13 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
         }
     }
 
-    for wall in &walls {
-        open_wall(app, wall, &showing)?;
+    crate::nativewall::close();
+    if native {
+        open_native(app);
+    } else {
+        for wall in &walls {
+            open_wall(app, wall, &showing)?;
+        }
     }
     // macOS: a black system wallpaper for Mission Control / Space switches,
     // also on displays plugged in later (this runs on every rebuild)
@@ -319,10 +328,39 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The chosen wallpaper drawn natively on every monitor (nativewall.rs), with
+/// the apps waiting right now.
+fn open_native(app: &AppHandle) {
+    let host = app.state::<Host>();
+    let screens: Vec<(i32, i32, u32, u32, f64)> = host.screens.lock().unwrap().iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
+    let (wall, query, fps, echo, clock, hover, now_playing) = {
+        let s = host.settings.lock().unwrap();
+        (s.wallpaper.clone(), s.query(), s.fps, s.echo, s.clock.clone(), s.hover.clone(), s.now_playing.clone())
+    };
+    let label = host.walls.lock().unwrap().first().map(|w| w.label.clone()).unwrap_or_default();
+    crate::nativewall::open(app, &label, &screens, &wall, &query, fps);
+    crate::nativewall::reaction(&serde_json::json!({ "type": "echo", "on": echo }));
+    // what a web wallpaper window gets in its start-up script: the corners' settings and the song
+    let event = |name: &str, value: serde_json::Result<serde_json::Value>| crate::nativewall::event(name, value.unwrap_or_default());
+    event("clock", serde_json::to_value(clock));
+    event("hover", serde_json::to_value(hover));
+    event("nowplaying-prefs", serde_json::to_value(now_playing));
+    if let Some(track) = crate::nowplaying::now_playing_state(app.clone()).track {
+        event("nowplaying", serde_json::to_value(track));
+    }
+    // Settings → performance shows what draws each monitor
+    let mut renderers = host.renderers.lock().unwrap();
+    for i in 0..screens.len() {
+        renderers.insert((label.clone(), i), "gpu".to_string());
+    }
+}
+
 /// One wallpaper window, behind the desktop icons. Main thread.
 fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<()> {
     {
-        let window = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
+        // (a second launch asking for Settings waits for this: tray::BUILDING)
+        crate::tray::BUILDING.store(true, Ordering::SeqCst);
+        let built = WebviewWindowBuilder::new(app, &wall.label, WebviewUrl::App("wallpapers/host.html".into()))
             .title("AfterGlow wallpaper")
             .initialization_script(wall.init_script(showing))
             .decorations(false)
@@ -334,7 +372,9 @@ fn open_wall(app: &AppHandle, wall: &Wall, showing: &Showing) -> tauri::Result<(
             .always_on_bottom(true)
             // black, not white, while a new window (or one waking up) loads
             .background_color(tauri::window::Color(0, 0, 0, 255))
-            .build()?;
+            .build();
+        crate::tray::BUILDING.store(false, Ordering::SeqCst);
+        let window = built?;
         place(&window, wall.x, wall.y, wall.w, wall.h, wall.scale)?;
         if let Err(e) = platform::attach(&window, wall.x, wall.y, wall.w, wall.h) {
             crate::alog!("afterglow: could not put {} behind the desktop icons: {e}", wall.label);
@@ -361,6 +401,10 @@ fn sleep_wall(app: &AppHandle, wall: &Wall) {
         return;
     }
     crate::alog!("afterglow: {} asleep: covered for {} s", wall.label, unload_secs());
+    if crate::nativewall::mode() {
+        crate::nativewall::close();
+        return;
+    }
     let (a, label) = (app.clone(), wall.label.clone());
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = a.get_webview_window(&label) {
@@ -384,6 +428,10 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
     crate::alog!("afterglow: {} awake as {}", wall.label, woken.label);
     for w in host.walls.lock().unwrap().iter_mut().filter(|w| w.label == wall.label) {
         w.label = woken.label.clone();
+    }
+    if crate::nativewall::mode() {
+        open_native(app);
+        return;
     }
     let showing = Showing::from(&host.settings.lock().unwrap());
     let a = app.clone();
@@ -425,6 +473,11 @@ fn cursor_loop(app: AppHandle) {
 
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
         let found = if desktop { walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at))) } else { None };
+        if crate::nativewall::mode() {
+            // native walls: which monitor, and where on it (CSS px)
+            let at = found.and_then(|(w, _)| w.screens.iter().enumerate().find_map(|(i, s)| cursor_in(pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32))));
+            crate::nativewall::cursor(at, ctrl);
+        }
         let here = found.map(|(w, _)| w);
         // the window the cursor left hears that it's gone
         if let Some(prev) = &last_label {
@@ -443,11 +496,39 @@ fn cursor_loop(app: AppHandle) {
 /// or the tray changed it). host.html swaps its frames; no window rebuild.
 pub fn show_wallpaper(app: &AppHandle) {
     let showing = Showing::from(&app.state::<Host>().settings.lock().unwrap());
+    let native = crate::nativewall::wanted(&showing.wall);
+    if native != crate::nativewall::mode() {
+        // from a web wallpaper to a native one or back: other windows altogether
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = build_walls(&a) {
+                crate::alog!("afterglow: rebuilding wallpapers failed: {e}");
+            }
+        });
+        return;
+    }
+    if native {
+        let fps = app.state::<Host>().settings.lock().unwrap().fps;
+        crate::nativewall::scene(&showing.wall, &showing.query, fps);
+        return;
+    }
     emit_to_walls(app, "wallpaper", showing);
 }
 
 /// Send an event to every wallpaper window (host.html passes it to its frames).
 pub fn emit_to_walls<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    if crate::nativewall::mode() {
+        if let Ok(value) = serde_json::to_value(&payload) {
+            match event {
+                "reaction" => crate::nativewall::reaction(&value),
+                // the "echo new messages" switch: its payload is just on or off
+                "echo" => crate::nativewall::reaction(&serde_json::json!({ "type": "echo", "on": value })),
+                // the corners and OLED care: the same events, the same JSON
+                "clock" | "hover" | "nowplaying" | "nowplaying-prefs" | "oled" => crate::nativewall::event(event, value),
+                _ => {}
+            }
+        }
+    }
     let labels: Vec<String> = app.state::<Host>().walls.lock().unwrap().iter().map(|w| w.label.clone()).collect();
     for label in labels {
         let _ = app.emit_to(EventTarget::webview_window(&label), event, payload.clone());
@@ -552,6 +633,9 @@ pub fn apply_pause(app: &AppHandle) {
         // messages must not count as missed
         let menu = host.menu_busy.load(Ordering::SeqCst);
         let told: Vec<bool> = flags.iter().map(|&f| f || menu).collect();
+        if crate::nativewall::mode() {
+            crate::nativewall::paused(told.clone());
+        }
         let _ = app.emit_to(EventTarget::webview_window(&wall.label), "paused", told);
         // Nobody can see it: covered by windows, a fullscreen app on it, or
         // OLED care's black cover. host.js empties such a frame after a while

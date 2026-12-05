@@ -452,7 +452,7 @@ pub fn from_account(app: &AppHandle, v: Option<&serde_json::Value>) {
 #[derive(Serialize)]
 pub struct State {
     prefs: Prefs,
-    track: Option<Track>,
+    pub track: Option<Track>,
     /// Players seen since AfterGlow started, and the ones switched off
     players: Vec<Player>,
     sources: Vec<SourceState>,

@@ -1,0 +1,452 @@
+//! What a wallpaper window shows besides the wallpaper, on every monitor and
+//! over any wallpaper (the web version's host.js): the corner clock, the hover
+//! corners, the now-playing card and OLED care. Each is a few small pictures
+//! made on the CPU (`draw`) and laid over the frame (`quads`).
+//!
+//! The app sends what the web page hears as events (`event`: "clock", "hover",
+//! "nowplaying", "nowplaying-prefs", "oled", each with the same JSON), and is
+//! asked things through `Calls`. Asking happens on a helper thread, so the
+//! drawing thread never waits for the app.
+//!
+//! Sizes and places are the web version's, in CSS px; `d` (a monitor's scale)
+//! turns them into the pixels the pictures are made of.
+
+pub mod draw;
+pub mod quads;
+
+mod card;
+mod cornerclock;
+mod corners;
+
+use crate::gpu::Gpu;
+use draw::{Rgb, Type};
+use quads::{Item, Quads, Tex};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::mpsc::{Receiver, Sender};
+
+/// What the walls ask of the app
+pub struct Calls {
+    /// the cursor rested on a waiting app in the wallpaper
+    pub seen: Box<dyn Fn(&str) + Send>,
+    /// what the hover corners need to know (the app's hover_state, as JSON)
+    pub state: Box<dyn Fn() -> Value + Send>,
+    /// run a corner's action; the answer is what to say ("quiet for 1 h")
+    pub act: Box<dyn Fn(&str) -> Result<String, String> + Send>,
+    /// pause or play the music
+    pub toggle: Box<dyn Fn() + Send>,
+}
+
+/// A question for the app, and which monitor's which visit asked it (`usize::MAX`: nobody, for the marks)
+enum Ask {
+    State(usize, u32),
+    Act(usize, u32, String),
+}
+enum Answer {
+    State(usize, u32, Value),
+    Said(usize, u32, Result<String, String>),
+}
+
+/// A monitor as a frame sees it: its size in CSS px and its scale
+#[derive(Clone, Copy)]
+pub struct View {
+    pub w: f32,
+    pub h: f32,
+    pub d: f32,
+}
+
+/// What a part needs to make its pictures
+pub struct Tools<'a> {
+    pub gpu: &'a Gpu<'a>,
+    pub quads: &'a Quads,
+    pub ty: &'a mut Type,
+}
+
+/// A picture with its place: the top-left of what it shows (not of its padding), px of the target
+pub struct Placed {
+    pub tex: Tex,
+    pub pad: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Placed {
+    pub fn new(t: &Tools, written: draw::Written) -> Placed {
+        Placed { tex: t.quads.tex(t.gpu, &written.bitmap), pad: written.pad, w: written.w, h: written.h }
+    }
+    pub fn item(&self, x: f32, y: f32, alpha: f32) -> Item<'_> {
+        Item::at(&self.tex, x - self.pad, y - self.pad, alpha)
+    }
+}
+
+/// A soft dark patch behind a box (made again only when the box's size changes)
+#[derive(Default)]
+pub struct Haze {
+    /// the picture, how far its blur reaches past the box, what it was made for, and how much bigger than the text the box is
+    made: Option<(Tex, f32, [i32; 4], (f32, f32))>,
+}
+
+impl Haze {
+    /// For a box w by h px, grown by (gx, gy) on each side
+    pub fn fit(&mut self, t: &Tools, w: f32, h: f32, gx: f32, gy: f32, radius: f32, sigma: f32, alpha: f32) {
+        let key = [w as i32, h as i32, sigma as i32, (alpha * 100.0) as i32];
+        if self.made.as_ref().is_some_and(|m| m.2 == key) {
+            return;
+        }
+        let (bitmap, pad) = draw::haze(w + gx * 2.0, h + gy * 2.0, radius, sigma, alpha);
+        self.made = Some((t.quads.tex(t.gpu, &bitmap), pad, key, (gx, gy)));
+    }
+    /// Behind the box whose top-left is (x, y)
+    pub fn item(&self, x: f32, y: f32, w: f32, h: f32, alpha: f32) -> Option<Item<'_>> {
+        let (tex, pad, _, (gx, gy)) = self.made.as_ref()?;
+        Some(Item { tex, x: x - gx - pad, y: y - gy - pad, w: w + (gx + pad) * 2.0, h: h + (gy + pad) * 2.0, alpha })
+    }
+}
+
+/// Move `v` towards `to`, getting there in `secs`. True when it moved.
+pub fn ease(v: &mut f32, to: f32, dt: f32, secs: f32) -> bool {
+    if *v == to {
+        return false;
+    }
+    let step = if secs > 0.0 { dt / secs } else { 1.0 };
+    *v = if *v < to { (*v + step).min(to) } else { (*v - step).max(to) };
+    true
+}
+
+pub fn epoch_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+fn text_of(v: &Value, key: &str, into: &mut String) {
+    if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
+        *into = s.to_string();
+    }
+}
+fn flag_of(v: &Value, key: &str, into: &mut bool) {
+    if let Some(b) = v.get(key).and_then(|b| b.as_bool()) {
+        *into = b;
+    }
+}
+
+/// Settings → clock (extras.rs Clock)
+pub struct ClockCfg {
+    pub on: bool,
+    pub always: bool,
+    pub style: String,
+    pub corner: String,
+    pub colour: String,
+    pub fill: String,
+    pub size: String,
+    pub hours: String,
+}
+
+/// Settings → corners (hover.rs Hover)
+pub struct HoverCfg {
+    pub on: bool,
+    pub corners: BTreeMap<String, String>,
+    pub list_lines: usize,
+    pub list_jobs: bool,
+    pub hold_ctrl: bool,
+    pub cal_range: String,
+    pub cal_warn: String,
+    pub colour: String,
+    pub fade: bool,
+    pub haze: String,
+    pub unlit: String,
+}
+
+/// Settings → now playing (nowplaying.rs Prefs)
+pub struct MusicCfg {
+    pub on: bool,
+    pub show: String,
+    pub corner: String,
+    pub size: String,
+    pub rest_to_pause: bool,
+}
+
+/// Everything the parts share
+pub struct Shared {
+    pub clock: ClockCfg,
+    pub hover: HoverCfg,
+    pub music: MusicCfg,
+    /// the wallpaper showing and its palette, for "match the wallpaper" colours
+    pub wall: String,
+    pub tint: String,
+    pub oled: bool,
+    pub rest: bool,
+}
+
+impl Shared {
+    /// The corners the clock and the card are in: a hover corner there does nothing
+    pub fn taken(&self, corner: &str) -> bool {
+        (self.clock.on && self.clock.corner == corner) || (self.music.on && self.music.corner == corner)
+    }
+    /// The showing wallpaper's two colours, top and low (a monitor's big jellyfish may wear a hue of its own)
+    pub fn wall_colours(&self, hue: Option<usize>) -> [Rgb; 2] {
+        let pair = hue.filter(|_| self.wall == "big-jellyfish").and_then(|h| crate::wallcolours::jelly_hue(&self.tint, h)).unwrap_or_else(|| crate::wallcolours::wall_colours(&self.wall, &self.tint));
+        pair.map(|c| c.map(|v| v as f32))
+    }
+}
+
+/// One monitor's corners
+struct Spot {
+    clock: cornerclock::CornerClock,
+    corner: corners::Corner,
+    card: card::Card,
+    /// OLED care's black cover: how dark, and since when the monitor is paused
+    dark: f32,
+    paused_since: Option<f64>,
+    hue: Option<usize>,
+    last: f64,
+    shift: (i32, i32),
+}
+
+pub struct Overlay {
+    quads: Quads,
+    ty: Type,
+    pub shared: Shared,
+    spots: Vec<Spot>,
+    music: card::Music,
+    ask: Sender<Ask>,
+    answers: Receiver<Answer>,
+    toggle: Box<dyn Fn() + Send>,
+    /// what the app last said (for the marks), and when to look again
+    state: Option<Value>,
+    look_at: f64,
+}
+
+/// OLED care: the picture wanders this far, slowly (oled.js)
+const REACH: f64 = 8.0;
+const PERIOD_X: f64 = 1200.0;
+const PERIOD_Y: f64 = 1700.0;
+const DARK_AFTER: f64 = 60.0;
+
+impl Overlay {
+    /// `state`, `act`: asked on a helper thread that lives as long as this does
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, monitors: usize, state: Box<dyn Fn() -> Value + Send>, act: Box<dyn Fn(&str) -> Result<String, String> + Send>, toggle: Box<dyn Fn() + Send>) -> Overlay {
+        let (ask, asked) = std::sync::mpsc::channel::<Ask>();
+        let (answer, answers) = std::sync::mpsc::channel::<Answer>();
+        // ends by itself when `ask` is dropped
+        let _ = std::thread::Builder::new().name("afterglow corners".into()).spawn(move || {
+            for a in asked {
+                let sent = match a {
+                    Ask::State(i, n) => answer.send(Answer::State(i, n, state())),
+                    Ask::Act(i, n, action) => answer.send(Answer::Said(i, n, act(&action))),
+                };
+                if sent.is_err() {
+                    break;
+                }
+            }
+        });
+        let shared = Shared {
+            clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into() },
+            hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into() },
+            music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
+            wall: String::new(),
+            tint: String::new(),
+            oled: false,
+            rest: false,
+        };
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), card: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
+        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6 }
+    }
+
+    /// Something of the app's changed (the events host.js listens for)
+    pub fn event(&mut self, name: &str, v: &Value, now: f64) {
+        let s = &mut self.shared;
+        match name {
+            "clock" => {
+                let c = &mut s.clock;
+                flag_of(v, "on", &mut c.on);
+                flag_of(v, "always", &mut c.always);
+                for (key, into) in [("style", &mut c.style), ("corner", &mut c.corner), ("colour", &mut c.colour), ("fill", &mut c.fill), ("size", &mut c.size), ("hours", &mut c.hours)] {
+                    text_of(v, key, into);
+                }
+                if !crate::scenes::clockstyles::STYLES.contains(&c.style.as_str()) {
+                    c.style = "slant".into();
+                }
+                self.spots.iter_mut().for_each(|sp| sp.clock.reset());
+            }
+            "hover" => {
+                let h = &mut s.hover;
+                flag_of(v, "on", &mut h.on);
+                flag_of(v, "list_jobs", &mut h.list_jobs);
+                flag_of(v, "hold_ctrl", &mut h.hold_ctrl);
+                flag_of(v, "fade", &mut h.fade);
+                for (key, into) in [("cal_range", &mut h.cal_range), ("cal_warn", &mut h.cal_warn), ("colour", &mut h.colour), ("haze", &mut h.haze), ("unlit", &mut h.unlit)] {
+                    text_of(v, key, into);
+                }
+                if let Some(n) = v.get("list_lines").and_then(|n| n.as_u64()) {
+                    h.list_lines = n as usize;
+                }
+                if let Some(map) = v.get("corners").and_then(|c| c.as_object()) {
+                    h.corners = map.iter().filter_map(|(k, a)| Some((k.clone(), a.as_str()?.to_string()))).collect();
+                }
+                self.spots.iter_mut().for_each(|sp| sp.corner.configure());
+                self.look_at = now;
+            }
+            "nowplaying-prefs" => {
+                let m = &mut s.music;
+                let size = m.size.clone();
+                flag_of(v, "on", &mut m.on);
+                flag_of(v, "rest_to_pause", &mut m.rest_to_pause);
+                for (key, into) in [("show", &mut m.show), ("corner", &mut m.corner), ("size", &mut m.size)] {
+                    text_of(v, key, into);
+                }
+                if size != m.size {
+                    self.music.resize(&self.shared.music.size, now);
+                }
+                self.spots.iter_mut().for_each(|sp| sp.card.stale());
+            }
+            "nowplaying" => {
+                self.music.set_track(v, &self.shared.music, now);
+                self.spots.iter_mut().for_each(|sp| sp.card.stale());
+            }
+            "oled" => {
+                flag_of(v, "on", &mut s.oled);
+                flag_of(v, "rest", &mut s.rest);
+            }
+            _ => {}
+        }
+    }
+
+    /// Another wallpaper (or palette) is showing
+    pub fn set_wall(&mut self, wall: &str, tint: &str) {
+        self.shared.wall = wall.to_string();
+        self.shared.tint = tint.to_string();
+        for sp in &mut self.spots {
+            sp.hue = None;
+            sp.clock.repaint();
+            sp.corner.repaint();
+        }
+    }
+
+    /// The big jellyfish's own hue on a monitor
+    pub fn set_hue(&mut self, i: usize, hue: Option<usize>) {
+        let Some(sp) = self.spots.get_mut(i) else { return };
+        if sp.hue != hue {
+            sp.hue = hue;
+            sp.clock.repaint();
+            sp.corner.repaint();
+        }
+    }
+
+    /// Is there anything to draw or watch for at all? (when not, a wallpaper is drawn straight to the screen)
+    pub fn active(&self) -> bool {
+        let s = &self.shared;
+        s.oled || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
+    }
+
+    pub fn oled(&self) -> bool {
+        self.shared.oled
+    }
+
+    /// Where OLED care has the picture now: whole CSS px from its place
+    pub fn shift(&self) -> (i32, i32) {
+        if !self.shared.oled {
+            return (0, 0);
+        }
+        let seconds = epoch_ms() / 1000.0;
+        let at = |period: f64| (REACH * (std::f64::consts::TAU * seconds / period).sin()).round() as i32;
+        (at(PERIOD_X), at(PERIOD_Y))
+    }
+
+    /// Once a frame, before the monitors: the app's answers, the marks' look, the cover's own motion
+    pub fn tick(&mut self, now: f64) {
+        while let Ok(answer) = self.answers.try_recv() {
+            match answer {
+                Answer::State(i, n, value) => {
+                    if let Some(sp) = self.spots.get_mut(i) {
+                        sp.corner.answered(n, &value, i, &self.shared, now);
+                    }
+                    self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
+                    self.state = Some(value);
+                }
+                Answer::Said(i, n, said) => {
+                    if let Some(sp) = self.spots.get_mut(i) {
+                        sp.corner.said(n, said, now);
+                    }
+                    self.look_at = now; // the mark follows (quiet on, paused ...)
+                }
+            }
+        }
+        // what's left on (quiet, paused, keeping awake) is looked at every 5 s while a corner could show it
+        if now >= self.look_at {
+            self.look_at = now + 5.0;
+            let h = &self.shared.hover;
+            if h.on && h.corners.values().any(|a| corners::has_mark(a)) {
+                let _ = self.ask.send(Ask::State(usize::MAX, 0));
+            }
+        }
+        self.music.tick(now);
+    }
+
+    /// One monitor's frame: move everything along. True when its picture changed
+    /// (a paused monitor is drawn again only then).
+    pub fn frame(&mut self, gpu: &Gpu, i: usize, view: View, cursor: Option<(f32, f32)>, ctrl: bool, paused: bool, now: f64) -> bool {
+        let shift = self.shift();
+        let Some(sp) = self.spots.get_mut(i) else { return false };
+        let dt = ((now - sp.last) as f32).clamp(0.0, 0.25);
+        sp.last = now;
+        let s = &self.shared;
+        let mut tools = Tools { gpu, quads: &self.quads, ty: &mut self.ty };
+        let mut changed = shift != sp.shift;
+        sp.shift = shift;
+
+        // OLED care's cover: dark while resting, or after a minute paused; lifts as soon as the wallpaper runs
+        if paused {
+            sp.paused_since.get_or_insert(now);
+        } else {
+            sp.paused_since = None;
+        }
+        let dark = s.oled && (s.rest || sp.paused_since.is_some_and(|since| now - since >= DARK_AFTER));
+        changed |= ease(&mut sp.dark, if dark { 1.0 } else { 0.0 }, dt, if dark { 2.0 } else { 0.6 });
+
+        let colours = s.wall_colours(sp.hue);
+        changed |= sp.clock.frame(&mut tools, s, view, cursor, paused, now, dt, colours);
+        let asks = sp.corner.frame(&mut tools, s, view, cursor, ctrl, paused, now, dt, colours, self.state.as_ref());
+        changed |= asks.changed;
+        for a in asks.ask {
+            let _ = self.ask.send(match a {
+                corners::Wants::State(n) => Ask::State(i, n),
+                corners::Wants::Act(n, action) => Ask::Act(i, n, action),
+            });
+        }
+        let card = sp.card.frame(&mut tools, s, &self.music, view, cursor, now, dt);
+        changed |= card.changed;
+        if card.toggle {
+            (self.toggle)();
+        }
+        changed
+    }
+
+    /// Lay a monitor's corners into its frame. `picture`: the wallpaper as a
+    /// picture, laid first (shifted by OLED care) onto black; without one the
+    /// wallpaper is already in `target`.
+    pub fn paint(&self, gpu: &Gpu, target: &wgpu::TextureView, i: usize, view: View, picture: Option<&Tex>) {
+        let Some(sp) = self.spots.get(i) else { return };
+        let (w, h) = ((view.w * view.d).round(), (view.h * view.d).round());
+        let mut items: Vec<Item> = Vec::new();
+        let move_by = (sp.shift.0 as f32 * view.d, sp.shift.1 as f32 * view.d);
+        if sp.dark < 1.0 {
+            if let Some(p) = picture {
+                items.push(Item { tex: p, x: move_by.0.round(), y: move_by.1.round(), w, h, alpha: 1.0 });
+            }
+            // (the clock wanders with the picture; the rest stays put, as on the web)
+            sp.clock.items(&mut items, move_by);
+            sp.card.items(&mut items);
+            sp.corner.items(&mut items);
+        }
+        if sp.dark > 0.0 {
+            items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
+        }
+        if picture.is_some() || !items.is_empty() {
+            self.quads.draw(gpu, target, w, h, picture.is_some(), &items);
+        }
+    }
+
+    /// A texture the wallpaper can be drawn into, to be laid into frames by `paint`
+    pub fn canvas(&self, gpu: &Gpu, format: wgpu::TextureFormat, w: u32, h: u32) -> (wgpu::TextureView, Tex) {
+        self.quads.canvas(gpu, format, w, h)
+    }
+}

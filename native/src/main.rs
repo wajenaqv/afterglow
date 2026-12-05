@@ -1,0 +1,200 @@
+//! A test program for the native wallpapers (the app uses the library).
+//!
+//!   afterglow-native --still out.png [w h t]   one frame to a PNG, no window
+//!   afterglow-native --window [w h]            an ordinary window (hover works in it)
+//!   afterglow-native --wallpaper               behind the desktop icons, every monitor
+//!   ... --scene satin|marble|planet            which wallpaper (satin)
+//!   ... --seconds N                            stop by itself after N seconds
+//!   ... --demo                                 three waiting apps and a message every 8 s;
+//!                                              rest the cursor on one to mark it seen
+//!   ... --corners [--clock style] [--clock-hover] [--oled]
+//!                                              the corner clock, hover corners (quiet top left,
+//!                                              the waiting list bottom left) and a sample song
+//!
+//! Prints frame time and the process's private memory every 5 s.
+
+use afterglow_native::apps::{Apps, Reaction};
+use afterglow_native::gpu::Gpu;
+use afterglow_native::scenes::{self, Look, Opts, Scene, Target};
+use afterglow_native::wall::{self, Msg, Options, Rect, Walls};
+use std::time::{Duration, Instant};
+
+/// The demo's waiting apps: WhatsApp green, Gmail red, Slack purple
+fn demo_apps() -> Vec<(String, [u8; 3])> {
+    vec![("whatsapp".into(), [37, 211, 102]), ("gmail".into(), [234, 67, 53]), ("slack".into(), [150, 80, 200])]
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let num = |i: usize, default: f32| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
+    let flag = |name: &str| args.iter().any(|a| a == name);
+    let name = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).map(String::as_str).unwrap_or("satin");
+    let Some(scene) = scenes::by_name(name) else {
+        return eprintln!("no wallpaper called {name}: {}", scenes::ALL.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
+    };
+    // --opt tint=warm (as often as needed): the wallpaper's own options
+    let opts: Opts = args.windows(2).filter(|p| p[0] == "--opt").filter_map(|p| p[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
+    match args.first().map(String::as_str) {
+        Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
+        Some("--window") => show(scene, &opts, vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }], false, seconds, flag("--demo")),
+        Some("--wallpaper") => show(scene, &opts, wall::monitors(), true, seconds, flag("--demo")),
+        _ => eprintln!("usage: --still out.png [w h t] | --window [w h] | --wallpaper   [--scene name] [--seconds N] [--demo]"),
+    }
+}
+
+/// Windows (ordinary or behind the icons) until closed or `seconds` are over.
+/// What the app would say to a hover corner, made up (--corners)
+fn stand_in_state() -> serde_json::Value {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    let meeting = |mins: f64, title: &str| serde_json::json!({ "start": now + mins * 60_000.0, "end": now + (mins + 30.0) * 60_000.0, "title": title, "all_day": false, "day": "" });
+    serde_json::json!({
+        "quiet": std::env::args().any(|a| a == "--quiet"), "quiet_left": 52, "paused": false, "awake": false, "waiting": 2, "can_next": true,
+        "list": [{ "name": "WhatsApp", "colour": "#25d366", "count": 3, "kind": "", "at": now - 4.0 * 60_000.0 }, { "name": "Gmail", "colour": "#ea4335", "count": 12, "kind": "", "at": now - 70.0 * 60_000.0 }, { "name": "build the site", "colour": "#33ff99", "count": null, "kind": "done", "at": 0 }],
+        "meetings": [meeting(-90.0, "standup"), meeting(12.0, "design review"), meeting(200.0, "1:1 with sam")], "calendar_status": "",
+    })
+}
+
+/// --corners: the clock top right, hover corners on the left, a sample song bottom right.
+/// --clock style, --clock-hover, --corner-look white|green, --list calendar, --oled, --quiet
+fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
+    let args: Vec<String> = std::env::args().collect();
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let after = |name: &str, or: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or(or.into());
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    let mut events = vec![
+        ("clock", serde_json::json!({ "on": true, "always": !has("--clock-hover"), "style": after("--clock", "slant"), "size": after("--clock-size", "medium"), "colour": after("--clock-colour", "wallpaper") })),
+        ("hover", serde_json::json!({ "on": true, "corners": { "top-left": "quiet", "bottom-left": after("--list", "list") }, "colour": after("--corner-look", "wallpaper"), "fade": has("--fade") })),
+        ("nowplaying-prefs", serde_json::json!({ "on": true, "show": "always" })),
+        ("nowplaying", serde_json::json!({ "player_name": "Sample", "title": "Low Tide", "artist": "Harbour Lights", "playing": !has("--song-paused"), "position_ms": 30000, "length_ms": 214000, "at": at, "cover": "", "song": "sample" })),
+    ];
+    if has("--oled") {
+        events.push(("oled", serde_json::json!({ "on": true, "rest": false })));
+    }
+    events
+}
+
+fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: bool, seconds: Option<f32>, demo: bool) {
+    let corners = std::env::args().any(|a| a == "--corners");
+    // the walls' thread tells this one which app was seen through a channel
+    let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
+    let options = Options { scene: scene.name.into(), opts: opts.clone(), monitors, behind_icons, fps: 20, stats: true };
+    let calls = wall::Calls { seen: Box::new(move |source| drop(seen_tx.send(source.to_string()))), state: Box::new(stand_in_state), act: Box::new(|action| Ok(action.to_string())), toggle: Box::new(|| println!("pause / play")) };
+    let walls = Walls::open(options, calls).expect("opening the walls");
+    if corners {
+        for (name, value) in corner_events() {
+            walls.send(Msg::Event(name.into(), value));
+        }
+    }
+    let start = Instant::now();
+    let mut waiting = if demo { demo_apps() } else { Vec::new() };
+    let (mut lit, mut pulses) = (false, 0);
+    while walls.is_open() && !seconds.is_some_and(|s| start.elapsed().as_secs_f32() >= s) {
+        std::thread::sleep(Duration::from_millis(100));
+        if !demo {
+            continue;
+        }
+        let s = start.elapsed().as_secs_f32();
+        if !lit && s > 2.0 {
+            lit = true;
+            walls.send(Msg::Reaction(Reaction::Lanterns(waiting.clone())));
+        }
+        if s > 5.0 + 8.0 * pulses as f32 {
+            pulses += 1;
+            walls.send(Msg::Reaction(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }));
+        }
+        for source in seen_rx.try_iter() {
+            println!("{:.1} s: seen {source}", s);
+            waiting.retain(|w| w.0 != source);
+            walls.send(Msg::Reaction(Reaction::Lanterns(waiting.clone())));
+        }
+    }
+    walls.close();
+}
+
+/// One frame at time `t` into a PNG.
+fn still(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &Opts, demo: bool) {
+    let instance = wall::instance();
+    let (_, device, queue) = wall::device(&instance, None);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let gpu = Gpu { device: &device, queue: &queue };
+    // (like the web's ?still: a wallpaper that fades in when it starts shows its whole picture at once)
+    let mut opts = opts.clone();
+    opts.insert("still".into(), "1".into());
+    let mut painter = (scene.make)(&gpu, Target { format, px_w: w, px_h: h, dpr: 1.0 }, &opts);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("still"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    // the demo: three apps waiting for 10 s, a message 2 s old
+    let (mut apps, now) = (Apps::default(), 10.0);
+    if demo {
+        apps.on(Reaction::Lanterns(demo_apps()), 0.0);
+        apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, now - 2.0);
+    }
+    let view = texture.create_view(&Default::default());
+    painter.paint(&gpu, &view, &Look { t: t as f64, now, apps: &apps, cursor: None });
+    // --corners: what sits in the corners, after 4 s with the cursor at --cursor x y (CSS px) from 1 s on
+    if std::env::args().any(|a| a == "--corners") {
+        use afterglow_native::overlay::{Overlay, View};
+        let args: Vec<String> = std::env::args().collect();
+        let cursor = args.iter().position(|a| a == "--cursor").and_then(|i| Some((args.get(i + 1)?.parse::<f32>().ok()?, args.get(i + 2)?.parse::<f32>().ok()?)));
+        let stop = args.iter().position(|a| a == "--at").and_then(|i| args.get(i + 1)?.parse::<f64>().ok()).unwrap_or(4.0);
+        let scale = args.iter().position(|a| a == "--scale").and_then(|i| args.get(i + 1)?.parse::<f32>().ok()).unwrap_or(1.0);
+        let mut overlay = Overlay::new(&gpu, format, 1, Box::new(stand_in_state), Box::new(|action| Ok(action.to_string())), Box::new(|| {}));
+        overlay.set_wall(scene.name, opts.get("tint").map_or("", String::as_str));
+        for (name, value) in corner_events() {
+            overlay.event(name, &value, 0.0);
+        }
+        let v = View { w: w as f32 / scale, h: h as f32 / scale, d: scale };
+        let mut at = 0.0;
+        while at < stop {
+            overlay.tick(at);
+            overlay.frame(&gpu, 0, v, cursor.filter(|_| at >= 1.0), false, false, at);
+            std::thread::sleep(Duration::from_millis(3)); // the stand-in app answers on its own thread
+            at += 0.05;
+        }
+        overlay.paint(&gpu, &view, 0, v, None);
+    }
+
+    // copy it out: rows in a buffer are padded to a multiple of 256 bytes
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("still"),
+        size: (row * h) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+        },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("reading the still back"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("waiting for the still");
+    let data = buffer.slice(..).get_mapped_range().expect("the still's bytes");
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let start = (y * row) as usize;
+        pixels.extend_from_slice(&data[start..start + (w * 4) as usize]);
+    }
+    let file = std::io::BufWriter::new(std::fs::File::create(path).expect("creating the PNG"));
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut wr| wr.write_image_data(&pixels)).expect("writing the PNG");
+    // every pixel's red + green + blue added up: the number to compare with the web version's
+    let total: u64 = pixels.chunks(4).map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64).sum();
+    println!("{path}: {w}x{h} at t = {t}, total light {total}");
+}

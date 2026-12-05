@@ -34,6 +34,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # Windows: Win32 calls for putting windows behind the desktop icons and for
 # the pause rules (fullscreen apps, battery)
 [target.'cfg(windows)'.dependencies]
+# wallpapers drawn natively (wgpu) instead of in a webview: see src/nativewall.rs
+afterglow-native = { path = "../native" }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

@@ -33,6 +33,7 @@ mod endpoint;
 mod extras;
 mod host;
 mod hover;
+mod nativewall;
 mod jobs;
 mod nowplaying;
 mod platform;
@@ -47,8 +48,9 @@ pub fn run() {
     tauri::Builder::default()
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
+        // (not at once: this can arrive while the first one is still starting)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_settings(app);
+            tray::show_settings_soon(app, "");
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -154,6 +156,7 @@ pub fn run() {
             if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
                 tray::show_settings_on(app.handle(), "welcome");
             }
+            tray::READY.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         })
         .build(tauri::generate_context!())
