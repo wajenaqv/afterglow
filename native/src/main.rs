@@ -37,13 +37,31 @@ fn main() {
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
-        Some("--window") => show(scene, &opts, vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }], false, seconds, flag("--demo")),
-        Some("--wallpaper") => show(scene, &opts, wall::monitors(), true, seconds, flag("--demo")),
+        Some("--window") => {
+            let monitors = vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }];
+            let demo = flag("--demo");
+            with_windows(move || show(scene, &opts, monitors, false, seconds, demo))
+        }
+        Some("--wallpaper") => {
+            let monitors = wall::monitors();
+            let demo = flag("--demo");
+            with_windows(move || show(scene, &opts, monitors, true, seconds, demo))
+        }
         _ => eprintln!("usage: --still out.png [w h t] | --window [w h] | --wallpaper   [--scene name] [--seconds N] [--demo]"),
     }
 }
 
-/// Windows (ordinary or behind the icons) until closed or `seconds` are over.
+/// Run `f`, which shows windows. On a Mac, windows need AppKit's event loop
+/// on the main thread, so `f` runs on another thread there (wall_macos.rs `run_app`).
+#[cfg(target_os = "macos")]
+fn with_windows(f: impl FnOnce() + Send + 'static) {
+    wall::run_app(f)
+}
+#[cfg(not(target_os = "macos"))]
+fn with_windows(f: impl FnOnce()) {
+    f()
+}
+
 /// What the app would say to a hover corner, made up (--corners)
 fn stand_in_state() -> serde_json::Value {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
@@ -74,6 +92,7 @@ fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
     events
 }
 
+/// Windows (ordinary or behind the icons) until closed or `seconds` are over.
 fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: bool, seconds: Option<f32>, demo: bool) {
     let corners = std::env::args().any(|a| a == "--corners");
     // the walls' thread tells this one which app was seen through a channel
