@@ -355,8 +355,24 @@ fn system_glyph(c: char, px: f32, bold: bool) -> Glyph {
     }
 }
 
-// (not Windows yet: a gap as wide as a letter)
-#[cfg(not(windows))]
+/// A character the bundled font lacks, drawn by macOS (Core Text finds a font
+/// that has it), in the same box as on Windows
+#[cfg(target_os = "macos")]
+fn system_glyph(c: char, px: f32, bold: bool) -> Glyph {
+    let size = px.round().max(4.0) as i32;
+    // room above and below the baseline
+    let (up, h) = (size + size / 4, size * 2);
+    let mut text = [0u8; 4];
+    let text = c.encode_utf8(&mut text);
+    let weight = if bold { 700 } else { 400 };
+    let advance = crate::mac::text_width(text, weight, size as f32);
+    let w = advance.ceil().max(1.0) as usize + 2;
+    let (cover, _) = crate::mac::draw_text(text, weight, size as f32, 1.0, up as f32, w, h as usize);
+    Glyph { w, h: h as usize, left: -1, top: -up, advance, cover }
+}
+
+// (neither Windows nor macOS: a gap as wide as a letter)
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_glyph(_c: char, px: f32, _bold: bool) -> Glyph {
     Glyph { w: 0, h: 0, left: 0, top: 0, advance: px * 0.6, cover: Vec::new() }
 }
