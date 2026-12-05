@@ -6,7 +6,8 @@
 
 use super::night::{Flags, Grid};
 use super::techy::{self, Phosphor, Rgb, mixc, rgb64, scale, slope_char};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::Fresh;
 use crate::gpu::{FontSize, Gpu};
 use crate::noise::{hash, sstep, vnoise};
@@ -34,6 +35,14 @@ struct Radar {
 }
 
 pub fn radar(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    radar_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn radar_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(radar_on(None, to, opts))
+}
+
+fn radar_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let glyphs = r".:-=+*#%@|/\_o<>[]()',ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let grid = Grid::new(gpu, to, "radar", DEFAULT_FONT, glyphs, Flags { crt: techy::crt(opts), ..Default::default() });
     Box::new(Radar { grid, ph: techy::phosphor(opts), contacts: Vec::new(), fresh: Fresh::default() })
@@ -46,6 +55,16 @@ fn age_at(a: f64, t: f64) -> f64 {
 
 impl Painter for Radar {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Radar {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, d) = (look.t, self.grid.dims());
         let (cols, rows) = (self.grid.cols as i32, self.grid.rows as i32);
         let (cw_h, ch_h, aspect) = ((d.cw / d.h) as f64, (d.ch / d.h) as f64, (d.w / d.h) as f64);
@@ -191,7 +210,7 @@ impl Painter for Radar {
             grid.put_at((x / cw_h).floor() as i32, (y / ch_h).floor() as i32, '*', phosphor(p.colour, age, (0.5 + 1.3 * (-age / 2.5).exp()) * (-s / p.tau).exp()));
         }
 
-        grid.draw(gpu, target, t as f32);
+        grid.draw_to(out, t as f32);
         // the waiting app the cursor is on
         let places: Vec<(usize, &str)> = waiting.iter().enumerate().take(8).map(|(i, l)| (i, l.source.as_str())).collect();
         techy::over(look.cursor, d.h, &places, |p| {

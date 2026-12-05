@@ -20,18 +20,20 @@
 //! `AFTERGLOW_FAIL` forces each of those for testing (`forced`).
 
 use crate::apps::{Apps, Reaction, Rest};
+use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use crate::overlay::{Overlay, View, quads::Tex};
 pub use crate::overlay::Calls;
 use crate::scenes::{self, Look, Opts, Painter, Scene, Target};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, ReleaseDC, ScreenToClient, SetDIBitsToDevice};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::GetCurrentProcess;
@@ -82,11 +84,52 @@ pub struct Options {
 pub enum Status {
     /// making the windows and the graphics device
     Starting,
-    /// drawing; the graphics card's name
+    /// drawing; the graphics card's name, or "CPU: " and why the CPU draws
     Running(String),
     /// the thread has ended: why ("" = told to quit), and whether it had been drawing
     Ended { reason: String, ran: bool },
 }
+
+/// Which renderer draws the walls
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renderer {
+    /// the graphics card, or the CPU when there is no usable one
+    Auto,
+    Gpu,
+    Cpu,
+}
+
+impl Renderer {
+    /// From a wallpaper's options: render=cpu or render=gpu (Settings → Rendering); anything else is Auto
+    pub fn from_opts(opts: &Opts) -> Renderer {
+        match opts.get("render").map(|s| s.as_str()) {
+            Some("cpu") => Renderer::Cpu,
+            Some("gpu") => Renderer::Gpu,
+            _ => Renderer::Auto,
+        }
+    }
+}
+
+/// What draws the walls, once they draw (`Walls::drawing`), for Settings to show
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawing {
+    /// Gpu or Cpu (never Auto)
+    pub renderer: Renderer,
+    /// the graphics card's name, or "CPU"
+    pub on: String,
+    /// why the CPU draws ("Rendering is set to CPU", or why the graphics card couldn't); "" on the graphics card
+    pub why: String,
+}
+
+/// Can this wallpaper, with these options, be drawn on the CPU? (The app asks
+/// before choosing native walls when Rendering is set to CPU.)
+pub fn cpu_can_draw(scene: &str, opts: &Opts) -> bool {
+    scenes::by_name(scene).is_some_and(|s| s.make_cpu(Target { format: CPU_FORMAT, px_w: 64, px_h: 64, dpr: 1.0 }, opts).is_some())
+}
+
+/// The format a CPU painter is told it draws in (it only matters to the
+/// graphics card; the CPU's frames are always 0x00RRGGBB, see cpu::Frame)
+const CPU_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 /// AFTERGLOW_FAIL=<what>[,<what>…] makes one step fail on purpose, to test what
 /// the app does then. What can fail:
@@ -110,6 +153,7 @@ pub struct Walls {
     tx: Sender<Msg>,
     thread: Option<std::thread::JoinHandle<()>>,
     status: Arc<Mutex<Status>>,
+    drawing: Arc<Mutex<Option<Drawing>>>,
 }
 
 impl Walls {
@@ -122,6 +166,8 @@ impl Walls {
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(Status::Starting));
         let shared = status.clone();
+        let drawing = Arc::new(Mutex::new(None));
+        let said = drawing.clone();
         let thread = std::thread::Builder::new()
             .name("afterglow walls".into())
             .spawn(move || {
@@ -129,7 +175,7 @@ impl Walls {
                 // thread, with its message as the reason: the app carries on.
                 // The thread's windows go with it (Windows destroys a thread's
                 // windows when it ends).
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared)));
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, &said)));
                 let reason = match result {
                     Ok(Ok(())) => String::new(),
                     Ok(Err(e)) => e,
@@ -140,11 +186,16 @@ impl Walls {
                 *st = Status::Ended { reason, ran };
             })
             .map_err(|e| format!("starting the walls' thread: {e}"))?;
-        Ok(Walls { tx, thread: Some(thread), status })
+        Ok(Walls { tx, thread: Some(thread), status, drawing })
     }
 
     pub fn status(&self) -> Status {
         self.status.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// What draws the walls (once they draw): the graphics card or the CPU, and why the CPU
+    pub fn drawing(&self) -> Option<Drawing> {
+        self.drawing.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// Wait (at most `timeout`) until the walls draw or have failed. Ok: the graphics card's name
@@ -203,6 +254,14 @@ struct Monitor {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if msg == WM_PAINT {
+            // (DefWindowProcW below marks it painted; the walls' loop shows the frame again)
+            REPAINT.with(|r| {
+                if let Some(list) = r.borrow_mut().as_mut() {
+                    list.push(hwnd);
+                }
+            });
+        }
         if msg == WM_DESTROY {
             PostQuitMessage(0);
             return LRESULT(0);
@@ -317,9 +376,7 @@ pub fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Res
 
 /// The walls' thread: make the windows, then draw until told to quit. Err:
 /// why it can't draw (setup) or stopped drawing (the device lost).
-fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>) -> Result<(), String> {
-    let Calls { seen: on_seen, state, act, toggle } = calls;
-    let mut calls = Some((state, act, toggle));
+fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>, drawing: &Mutex<Option<Drawing>>) -> Result<(), String> {
     unsafe {
         let hinstance = GetModuleHandleW(None).map_err(|e| format!("module handle: {e}"))?;
         let class = w!("AfterGlowWall");
@@ -333,16 +390,12 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         // the layer's own coordinates start at the virtual screen's top-left
         let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
 
-        let instance = instance();
-        // windows made so far: destroyed again if a later step fails (surfaces first)
-        let mut windows: Vec<(HWND, wgpu::Surface<'static>)> = Vec::new();
-        let give_up = |windows: Vec<(HWND, wgpu::Surface<'static>)>, why: String| -> Result<(), String> {
-            let hwnds: Vec<HWND> = windows.iter().map(|w| w.0).collect();
-            drop(windows);
-            for hwnd in hwnds {
+        // windows made so far: destroyed again if a later step fails
+        let mut hwnds: Vec<HWND> = Vec::new();
+        let destroy = |hwnds: &[HWND]| {
+            for &hwnd in hwnds {
                 let _ = DestroyWindow(hwnd);
             }
-            Err(why)
         };
         for (i, m) in options.monitors.iter().enumerate() {
             let (style, ex) = if layer.is_some() { (WS_POPUP, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) } else { (WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0)) };
@@ -350,45 +403,70 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             let made = if forced("window") { Err(windows::core::Error::from_win32()) } else { CreateWindowExW(ex, class, w!("AfterGlow"), style, at, at, m.w as i32, m.h as i32, None, None, Some(hinstance.into()), None) };
             let hwnd = match made {
                 Ok(hwnd) => hwnd,
-                Err(e) => return give_up(windows, format!("a wallpaper window couldn't be made{}: {e}", if forced("window") { " (AFTERGLOW_FAIL)" } else { "" })),
+                Err(e) => {
+                    destroy(&hwnds);
+                    return Err(format!("a wallpaper window couldn't be made{}: {e}", if forced("window") { " (AFTERGLOW_FAIL)" } else { "" }));
+                }
             };
             if let Some(layer) = layer {
                 let placed = SetParent(hwnd, Some(layer)).map(|_| ()).and_then(|_| SetWindowPos(hwnd, None, m.x - vx, m.y - vy, m.w as i32, m.h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW));
                 if let Err(e) = placed {
                     let _ = DestroyWindow(hwnd);
-                    return give_up(windows, format!("a wallpaper window couldn't be put behind the icons: {e}"));
+                    destroy(&hwnds);
+                    return Err(format!("a wallpaper window couldn't be put behind the icons: {e}"));
                 }
             } else {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
-            // wgpu draws straight into the window: a swap chain on its HWND
-            let Some(raw) = std::num::NonZeroIsize::new(hwnd.0 as isize) else {
-                return give_up(windows, "a wallpaper window has no handle".into());
-            };
-            let mut handle = Win32WindowHandle::new(raw);
-            handle.hinstance = std::num::NonZeroIsize::new(hinstance.0 as isize);
-            let surface = if forced("surface") {
-                Err("AFTERGLOW_FAIL".to_string())
-            } else {
-                instance
-                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                        raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
-                        raw_window_handle: RawWindowHandle::Win32(handle),
-                    })
-                    .map_err(|e| e.to_string())
-            };
-            match surface {
-                Ok(surface) => windows.push((hwnd, surface)),
-                Err(e) => {
-                    let _ = DestroyWindow(hwnd);
-                    return give_up(windows, format!("a wallpaper window can't be drawn into: {e}"));
-                }
-            }
+            hwnds.push(hwnd);
         }
 
-        let (adapter, device, queue) = match device(&instance, windows.first().map(|w| &w.1)) {
+        // Which renderer: Settings → performance → Rendering comes in the
+        // wallpaper's options as render=cpu|gpu (none: automatic)
+        let wanted = Renderer::from_opts(&options.opts);
+        let can_cpu = scene.make_cpu(Target { format: CPU_FORMAT, px_w: 64, px_h: 64, dpr: 1.0 }, &options.opts).is_some();
+        if wanted == Renderer::Cpu {
+            if !can_cpu {
+                destroy(&hwnds);
+                return Err(format!("{} has no CPU renderer yet", scene.name));
+            }
+            return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, "Rendering is set to CPU".into());
+        }
+
+        let instance = instance();
+        // Each window gets a surface (wgpu draws straight into the window: a
+        // swap chain on its HWND), then the graphics device is made. A closure
+        // so that on any failure its surfaces are dropped together (they must go
+        // before their windows), leaving the windows for the CPU to draw in.
+        let gpu_setup = || -> Result<(Vec<(HWND, wgpu::Surface<'static>)>, wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+            let mut windows = Vec::new();
+            for &hwnd in &hwnds {
+                let raw = std::num::NonZeroIsize::new(hwnd.0 as isize).ok_or("a wallpaper window has no handle")?;
+                let mut handle = Win32WindowHandle::new(raw);
+                handle.hinstance = std::num::NonZeroIsize::new(hinstance.0 as isize);
+                let surface = if forced("surface") {
+                    Err("AFTERGLOW_FAIL".to_string())
+                } else {
+                    instance
+                        .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                            raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
+                            raw_window_handle: RawWindowHandle::Win32(handle),
+                        })
+                        .map_err(|e| e.to_string())
+                };
+                windows.push((hwnd, surface.map_err(|e| format!("a wallpaper window can't be drawn into: {e}"))?));
+            }
+            let (adapter, device, queue) = device(&instance, windows.first().map(|w| &w.1))?;
+            Ok((windows, adapter, device, queue))
+        };
+        let (windows, adapter, device, queue) = match gpu_setup() {
             Ok(d) => d,
-            Err(e) => return give_up(windows, e),
+            // no usable graphics card: the CPU draws, if this wallpaper can be drawn on it
+            Err(e) if wanted == Renderer::Auto && can_cpu => return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, e),
+            Err(e) => {
+                destroy(&hwnds);
+                return Err(e);
+            }
         };
         // the device lost (driver update or crash, card removed): the walls end and the app decides what next
         let lost = Arc::new(AtomicBool::new(false));
@@ -427,15 +505,17 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             let painter = (scene.make)(&Gpu { device: &device, queue: &queue }, target, &opts);
             monitors.push(Monitor { hwnd, surface, config, target, painter, picture: None });
         }
-        let Some((state, act, toggle)) = calls.take() else { return Err("the app's calls are missing".into()) };
+        let Calls { seen: on_seen, state, act, toggle } = calls;
         let format = monitors.first().map_or(wgpu::TextureFormat::Bgra8Unorm, |m| m.target.format);
-        let mut overlay = Overlay::new(&Gpu { device: &device, queue: &queue }, format, monitors.len(), state, act, toggle);
+        let mut overlay = Overlay::new(Some(&Gpu { device: &device, queue: &queue }), format, monitors.len(), state, act, toggle);
         let tint_of = |opts: &Opts| opts.get("tint").cloned().unwrap_or_default();
         overlay.set_wall(scene.name, &tint_of(&opts));
         if options.stats {
             println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
         }
-        *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(adapter.get_info().name);
+        let card = adapter.get_info().name;
+        *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new() });
+        *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
         let mut fps = options.fps;
@@ -521,7 +601,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr)) };
                 let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
                 // the corners move along even over a paused wallpaper
-                let changed = corners && overlay.frame(&gpu, i, view, here, ctrl, paused[i], now);
+                let changed = corners && overlay.frame(Some(&gpu), i, view, here, ctrl, paused[i], now);
                 // a picture of the wallpaper is kept while it stands still under the corners, or is shifted
                 let keep = corners && (paused[i] || overlay.oled());
                 if !keep {
@@ -583,6 +663,281 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         }
     }
     Ok(())
+}
+
+/// One monitor drawn by the CPU
+struct CpuMonitor {
+    hwnd: HWND,
+    target: Target,
+    painter: Box<dyn Painter>,
+    /// the wallpaper's own picture. Kept between frames: a paused monitor shows
+    /// it under the corners, and a window asked to repaint shows it again.
+    wall: Frame,
+    /// the wallpaper with the corners laid over it (empty while there are no corners)
+    screen: Frame,
+    /// the wall has been drawn at least once
+    drawn: bool,
+}
+
+impl CpuMonitor {
+    /// What the window shows: the frame with the corners, or the wall itself
+    fn shown(&self) -> &Frame {
+        if self.screen.px.is_empty() { &self.wall } else { &self.screen }
+    }
+}
+
+thread_local! {
+    /// Windows that Windows asked to paint again (WM_PAINT: uncovered, moved,
+    /// the desktop redrawn). While the CPU draws, they get their last frame
+    /// again at once instead of waiting for the next one (a paused monitor may
+    /// not draw again for a long time). None: not collecting (the graphics
+    /// card's swap chain repaints by itself).
+    ///
+    /// (`thread_local!` makes one per thread: the window procedure has no other
+    /// way to reach the walls' loop, and both run on the walls' thread.)
+    static REPAINT: RefCell<Option<Vec<HWND>>> = const { RefCell::new(None) };
+}
+
+/// The walls drawn by the CPU: each monitor's frame is worked out in memory
+/// (rows shared out over a few threads, cpu::in_bands) and copied into its
+/// window with GDI (`present`). No graphics device at all.
+///
+/// `hwnds`: the windows, already made and placed. `why`: why the CPU draws
+/// (shown in Settings). Same messages, corners and waiting apps as the
+/// graphics card's loop in `run`, at the wallpaper's CPU frame rate.
+#[allow(clippy::too_many_arguments)]
+fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>, drawing: &Mutex<Option<Drawing>>, why: String) -> Result<(), String> {
+    // The windows go when this function ends, however it ends: `Drop` on a
+    // value runs when it goes out of scope (Go's `defer`, tied to a value)
+    struct Windows(Vec<HWND>);
+    impl Drop for Windows {
+        fn drop(&mut self) {
+            REPAINT.with(|r| *r.borrow_mut() = None);
+            for &hwnd in &self.0 {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+            }
+        }
+    }
+    let _windows = Windows(hwnds.clone());
+    REPAINT.with(|r| *r.borrow_mut() = Some(Vec::new()));
+
+    let cpu_fps = |scene: &Scene| scene.cpu.map_or(scene.fps, |c| c.fps.min(scene.fps));
+    let no_cpu = |scene: &Scene| format!("{} has no CPU renderer yet", scene.name);
+    let mut opts = options.opts.clone();
+    let mut monitors = Vec::new();
+    for (&hwnd, m) in hwnds.iter().zip(&options.monitors) {
+        let (w, h) = client_size(hwnd).unwrap_or((m.w.max(1), m.h.max(1)));
+        let target = Target { format: CPU_FORMAT, px_w: w, px_h: h, dpr: m.scale.max(0.5) };
+        if forced("panic-start") {
+            panic!("a wallpaper panicked while being made (AFTERGLOW_FAIL=panic-start)");
+        }
+        let painter = scene.make_cpu(target, &opts).ok_or_else(|| no_cpu(scene))?;
+        monitors.push(CpuMonitor { hwnd, target, painter, wall: Frame::new(w as usize, h as usize), screen: Frame::new(0, 0), drawn: false });
+    }
+    let Calls { seen: on_seen, state, act, toggle } = calls;
+    let mut overlay = Overlay::new(None, CPU_FORMAT, monitors.len(), state, act, toggle);
+    let tint_of = |opts: &Opts| opts.get("tint").cloned().unwrap_or_default();
+    overlay.set_wall(scene.name, &tint_of(&opts));
+    if options.stats {
+        println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene), monitors.len(), memory_mb());
+    }
+    *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone() });
+    *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
+
+    let start = Instant::now();
+    let mut fps = options.fps;
+    let rate = |fps: u32, scene: &Scene| Duration::from_secs_f64(1.0 / fps.clamp(1, cpu_fps(scene)) as f64);
+    let mut step = rate(fps, scene);
+    let mut apps = Apps::default();
+    let mut paused = vec![false; monitors.len()];
+    let mut hidden_at = vec![0.0f64; monitors.len()];
+    let mut cursor: Option<(usize, f32, f32)> = None;
+    let mut ctrl = false;
+    let mut resting: Option<(String, Instant)> = None;
+    let (mut next, mut report, mut frames, mut busy, mut cpu_then) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO, cpu_seconds());
+    let mut msg = MSG::default();
+    'run: loop {
+        // what the app has to say
+        loop {
+            match rx.try_recv() {
+                Ok(Msg::Reaction(r)) => apps.on(r, start.elapsed().as_secs_f64()),
+                Ok(Msg::Cursor(c, held)) => (cursor, ctrl) = (c, held),
+                Ok(Msg::Event(name, value)) => overlay.event(&name, &value, start.elapsed().as_secs_f64()),
+                Ok(Msg::Paused(p)) => {
+                    let now = start.elapsed().as_secs_f64();
+                    for i in 0..monitors.len() {
+                        let hide = p.get(i).copied().unwrap_or(false);
+                        if hide && !paused[i] {
+                            hidden_at[i] = now;
+                        } else if !hide && paused[i] && now - hidden_at[i] >= 2.0 {
+                            apps.back(now);
+                        }
+                        paused[i] = hide;
+                    }
+                }
+                Ok(Msg::Fps(f)) => {
+                    fps = f;
+                    step = rate(fps, scene);
+                }
+                Ok(Msg::Scene(name, new_opts)) => {
+                    if let Some(s) = scenes::by_name(&name) {
+                        // a wallpaper without a CPU version ends the walls: the
+                        // app shows it some other way (its web version)
+                        for m in &mut monitors {
+                            m.painter = s.make_cpu(m.target, &new_opts).ok_or_else(|| no_cpu(s))?;
+                            m.drawn = false;
+                        }
+                        scene = s;
+                        opts = new_opts;
+                        step = rate(fps, scene);
+                        overlay.set_wall(scene.name, &tint_of(&opts));
+                    }
+                }
+                Ok(Msg::Quit) | Err(TryRecvError::Disconnected) => break 'run,
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        // what Windows has to say
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    break 'run;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        // windows that lost their picture get it back
+        let again = REPAINT.with(|r| r.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default());
+        for m in monitors.iter().filter(|m| m.drawn && again.contains(&m.hwnd)) {
+            present(m.hwnd, m.shown());
+        }
+
+        let began = Instant::now();
+        let now = start.elapsed().as_secs_f64();
+        if now > 3.0 && forced("panic") {
+            panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
+        }
+        let t = now + 20.0;
+        apps.tidy(now);
+        let mut over = None;
+        let corners = overlay.active();
+        if corners {
+            overlay.tick(now);
+        }
+        let shift = overlay.shift();
+        for (i, m) in monitors.iter_mut().enumerate() {
+            let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr)) };
+            let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
+            // the corners move along even over a paused wallpaper
+            let changed = corners && overlay.frame(None, i, view, here, ctrl, paused[i], now);
+            if paused[i] && !changed && m.drawn {
+                continue; // a paused monitor keeps its last picture and costs nothing
+            }
+            // a paused wallpaper is drawn once (so there is a picture), and then left alone
+            if !paused[i] || !m.drawn {
+                let look = Look { t, now, apps: &apps, cursor: here.map(|(x, y)| (x - shift.0 as f32, y - shift.1 as f32)) };
+                if let Some(source) = m.painter.paint_cpu(&mut m.wall, &look) {
+                    over = Some(source);
+                }
+                m.drawn = true;
+            }
+            if corners {
+                if m.screen.w != m.wall.w || m.screen.h != m.wall.h {
+                    m.screen = Frame::new(m.wall.w, m.wall.h);
+                }
+                overlay.set_hue(i, m.painter.hue());
+                overlay.paint_cpu(&mut m.screen, i, view, &m.wall);
+            } else if !m.screen.px.is_empty() {
+                m.screen = Frame::new(0, 0); // no corners: its memory goes back
+            }
+            present(m.hwnd, m.shown());
+        }
+        // the cursor resting on a waiting app marks it seen
+        match (over, &resting) {
+            (Some(source), Some((old, since))) if source == *old => {
+                if since.elapsed() >= REST {
+                    on_seen(&source);
+                    resting = None;
+                }
+            }
+            (Some(source), _) => resting = Some((source, Instant::now())),
+            (None, _) => resting = None,
+        }
+
+        busy += began.elapsed();
+        frames += 1;
+        if options.stats && report.elapsed() >= Duration::from_secs(5) {
+            let (private, in_ram) = memory_mb();
+            let used = cpu_seconds();
+            // the whole process's CPU time over the time passed: 100% = one core busy
+            let load = (used - cpu_then) / report.elapsed().as_secs_f64() * 100.0;
+            println!("{:.1} s: {:.2} ms a frame, CPU {load:.1}% of one core, {private:.0} MB private, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
+            (report, frames, busy, cpu_then) = (Instant::now(), 0, Duration::ZERO, used);
+        }
+        next += step;
+        let after = Instant::now();
+        if next > after {
+            std::thread::sleep(next - after);
+        } else {
+            next = after;
+        }
+    }
+    Ok(())
+}
+
+/// Show a frame in its window: GDI copies its pixels in (no graphics device)
+fn present(hwnd: HWND, frame: &Frame) {
+    if frame.px.is_empty() {
+        return;
+    }
+    unsafe {
+        let hdc = GetDC(Some(hwnd));
+        if hdc.is_invalid() {
+            return;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: frame.w as i32,
+                // negative: rows from the top down, as a Frame keeps them
+                biHeight: -(frame.h as i32),
+                biPlanes: 1,
+                // 32 bits a pixel, uncompressed: in memory blue, green, red, unused,
+                // which is a Frame's 0x00RRGGBB read as a little-endian u32
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        SetDIBitsToDevice(hdc, 0, 0, frame.w as u32, frame.h as u32, 0, 0, 0, frame.h as u32, frame.px.as_ptr() as *const std::ffi::c_void, &info, DIB_RGB_COLORS);
+        ReleaseDC(Some(hwnd), hdc);
+    }
+}
+
+/// The size a window has to draw in, px
+fn client_size(hwnd: HWND) -> Option<(u32, u32)> {
+    let mut rect = Default::default();
+    unsafe { GetClientRect(hwnd, &mut rect).ok()? };
+    Some(((rect.right - rect.left).max(1) as u32, (rect.bottom - rect.top).max(1) as u32))
+}
+
+/// CPU time this process has used so far (every thread, user and kernel), seconds
+pub fn cpu_seconds() -> f64 {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::GetProcessTimes;
+    let (mut made, mut ended, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe {
+        if GetProcessTimes(GetCurrentProcess(), &mut made, &mut ended, &mut kernel, &mut user).is_err() {
+            return 0.0;
+        }
+    }
+    // a FILETIME counts 100 ns steps, in two 32-bit halves
+    let secs = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+    secs(kernel) + secs(user)
 }
 
 /// The cursor inside an ordinary window, px from its top-left

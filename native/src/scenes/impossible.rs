@@ -6,7 +6,8 @@
 
 use super::night::{Flags, Grid};
 use super::techy::{self, Phosphor, Rgb, rgb64};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::{Dims, FontSize, Gpu};
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::{PI, TAU};
@@ -483,6 +484,14 @@ struct Impossible {
 }
 
 pub fn impossible(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    impossible_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn impossible_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(impossible_on(None, to, opts))
+}
+
+fn impossible_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let grid = Grid::new(gpu, to, "impossible", FINE, "#X*+:", Flags { crt: techy::crt(opts), ..Default::default() });
     let shape = layout(opts.get("object").map_or("triangle", String::as_str), &grid.dims());
     Box::new(Impossible { grid, ph: techy::phosphor(opts), shape, shown: HashMap::new() })
@@ -490,6 +499,16 @@ pub fn impossible(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 
 impl Painter for Impossible {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Impossible {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let loops = &self.shape.loops;
         let mut heads: Vec<Head> = Vec::new();
@@ -574,7 +593,7 @@ impl Painter for Impossible {
             grid.put_slot(c.i, c.glyph + 1, (r + (1.0 - r) * hot) * lift, (g + (1.0 - g) * hot) * lift, (b + (1.0 - b) * hot) * lift);
         }
         let h_px = grid.dims().h;
-        grid.draw(gpu, target, t as f32);
+        grid.draw_to(out, t as f32);
 
         // the waiting app whose light the cursor is on
         let (aspect, size) = (self.shape.aspect, self.shape.size);

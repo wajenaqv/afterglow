@@ -16,7 +16,8 @@
 
 use super::night::{Flags, Grid};
 use super::techy::{Rgb, mixc, rgb64, scale};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::Fresh;
 use crate::gpu::{FontSize, Gpu};
 use crate::noise::{Seeded, hash, sstep};
@@ -387,6 +388,14 @@ struct Sakura {
 }
 
 pub fn sakura(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    sakura_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn sakura_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(sakura_on(None, to, opts))
+}
+
+fn sakura_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // finer than the default: the blossoms read as texture, not as letters
     let font = FontSize { rows: 150.0, min: 5.0, max: 10.0, line: 1.02 };
     let grid = Grid::new(gpu, to, "sakura", font, ".:-=+*'`,~()oO\\|/v", Flags::default());
@@ -741,6 +750,16 @@ impl Sakura {
 
 impl Painter for Sakura {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Sakura {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, apps) = (look.t, look.apps);
         self.sway(t);
         // every waiting app keeps one of the big blossoms
@@ -800,7 +819,7 @@ impl Painter for Sakura {
         }
         self.fall_petals(t, false);
         self.burst_petals(t);
-        self.grid.draw(gpu, target, t as f32);
+        self.grid.draw_to(out, t as f32);
 
         // the waiting app whose blossom the cursor is on
         let (x, y) = look.cursor?;

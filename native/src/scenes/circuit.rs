@@ -12,7 +12,8 @@
 use super::circuitboard::{Board, Kind, make_board};
 use super::night::{Flags, Grid};
 use super::techy::{self, Phosphor, Rgb, mixc, rgb64, scale};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::{FontSize, Gpu};
 use crate::noise::Seeded;
 use std::collections::HashMap;
@@ -75,6 +76,14 @@ struct Circuit {
 }
 
 pub fn circuit(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    circuit_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn circuit_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(circuit_on(None, to, opts))
+}
+
+fn circuit_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let is = |key: &str, v: &str| opts.get(key).is_some_and(|o| o == v);
     let busy = is("traffic", "busy");
     let glyphs = r"-|/\o+*=.:[]()#_'><xABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -295,6 +304,16 @@ fn text(grid: &mut Grid, flash: Rgb, s: &str, x: i32, y: i32, col: Rgb, k: f64, 
 
 impl Painter for Circuit {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Circuit {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (now, apps) = (look.now, look.apps);
         let dt = self.last.map_or(0.0, |l| (now - l).clamp(0.0, 0.1));
         self.last = Some(now);
@@ -452,7 +471,7 @@ impl Painter for Circuit {
             }
         }
         let d = self.grid.dims();
-        self.grid.draw(gpu, target, look.t as f32);
+        self.grid.draw_to(out, look.t as f32);
 
         // the waiting app whose chip the cursor is on: anywhere on the chip, or a little beside it
         let (px, py) = look.cursor?;

@@ -10,9 +10,10 @@
 //! glows in its colour until the cursor rests on the star; a flash brightens
 //! every trail.
 
-use super::sprites::{Corner, Layer, Sprite, Sprites};
+use super::sprites::{Corner, Kept, Layer, Sprite, Sprites};
 use super::techy::{Rgb, mixc, rgb64};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::{Apps, Fresh};
 use crate::gpu::{Dims, FONT_REGULAR, FontSize, Gpu};
 use crate::noise::{Seeded, hash};
@@ -55,8 +56,8 @@ struct StarTrails {
     /// the sky's lower edge per character column, in rows
     sky: Vec<f64>,
     // the mountains, made once: the haze and far rock, its characters, the near rock, its characters
-    rock: wgpu::Buffer,
-    rock_chars: wgpu::Buffer,
+    rock: Kept<Corner>,
+    rock_chars: Kept<Sprite>,
     far_rock: u32,
     all_rock: u32,
     far_chars: u32,
@@ -98,6 +99,14 @@ fn ridge(keys: &[(f64, f64)], amp: f64, seed: i32, cols: usize, h: f64, ch: f64)
 }
 
 pub fn startrails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    startrails_on(Some(gpu), to, opts)
+}
+/// The same drawn on the CPU
+pub fn startrails_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(startrails_on(None, to, opts))
+}
+
+fn startrails_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // palettes.js STARTRAILS: the stars (none: each its own temperature), rock, haze, the sky
     let (star, rock, haze, bg): (Option<Rgb>, Rgb, Rgb, Rgb) = match opts.get("tint").map(String::as_str) {
         Some("warm") => (Some([1.0, 0.9, 0.78]), [0.46, 0.4, 0.36], [0.6, 0.5, 0.42], [0.02, 0.014, 0.012]),
@@ -274,6 +283,16 @@ fn stroke_for(tx: f64, ty: f64, cw: f64, ch: f64) -> char {
 
 impl Painter for StarTrails {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl StarTrails {
+    /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
+    fn frame(&mut self, dest: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         self.react(apps, t, now);
         let flash = (1.0 - apps.flash_age(now) / 0.8).max(0.0);
@@ -362,7 +381,7 @@ impl Painter for StarTrails {
         ];
         // (a canvas colour is whole bytes)
         let bg = self.bg.map(|v| (v * 255.0).round() / 255.0);
-        self.sprites.paint(gpu, target, Some(bg), &layers);
+        self.sprites.paint_to(dest, Some(bg), &layers);
 
         // the waiting app whose star the cursor is on
         let (x, y) = look.cursor?;

@@ -92,7 +92,7 @@ fn glyph(dx: f64, dy: f64, fy: f64) -> u8 {
 impl Strands {
     /// `count`: strand ids run below it; at most `most` are drawn at once
     pub fn new(gpu: &Gpu, to: Target, name: &str, count: usize, most: usize) -> Strands {
-        let grid = Grid::new(gpu, to, name, FINE, GLYPHS, Flags::default());
+        let grid = Grid::new(Some(gpu), to, name, FINE, GLYPHS, Flags::default());
         let d = grid.dims();
         let (cols, rows) = (grid.cols, grid.rows);
         let (cw_h, ch_h, aspect) = ((d.cw / d.h) as f64, (d.ch / d.h) as f64, (d.w / d.h) as f64);
