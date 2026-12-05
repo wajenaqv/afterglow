@@ -755,7 +755,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
     let mut hidden_at = vec![0.0f64; monitors.len()];
     let mut cursor: Option<(usize, f32, f32)> = None;
     let mut ctrl = false;
-    let mut resting: Option<(String, Instant)> = None;
+    let mut resting = Rest::default();
     let (mut next, mut report, mut frames, mut busy, mut cpu_then) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO, cpu_seconds());
     let mut msg = MSG::default();
     'run: loop {
@@ -856,15 +856,8 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
             present(m.hwnd, m.shown());
         }
         // the cursor resting on a waiting app marks it seen
-        match (over, &resting) {
-            (Some(source), Some((old, since))) if source == *old => {
-                if since.elapsed() >= REST {
-                    on_seen(&source);
-                    resting = None;
-                }
-            }
-            (Some(source), _) => resting = Some((source, Instant::now())),
-            (None, _) => resting = None,
+        if let Some(source) = resting.step(over, start.elapsed().as_secs_f64()) {
+            on_seen(&source);
         }
 
         busy += began.elapsed();
