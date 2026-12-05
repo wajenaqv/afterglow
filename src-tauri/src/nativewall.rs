@@ -54,12 +54,26 @@ mod imp {
     const MAX_FAILURES: usize = 3;
     /// The card the walls draw on has been logged (once per open)
     static LOGGED: AtomicBool = AtomicBool::new(false);
+    /// The walls have found no usable graphics card and draw on the CPU
+    /// (Rendering on automatic). Kept until AfterGlow restarts: a wallpaper
+    /// with no CPU version yet is then a web one, not a failure.
+    static NO_GPU: AtomicBool = AtomicBool::new(false);
 
     /// Draw `wall` natively? `query`: its options and the Rendering setting
-    /// (Settings → performance). "cpu" keeps the web wallpapers, which have a
-    /// CPU renderer, until the native one exists (WS1).
+    /// (Settings → performance).
     pub fn wanted(wall: &str, query: &str) -> bool {
         why_web(wall, query).is_none()
+    }
+
+    /// Can the native CPU renderer draw it? (Windows; the Mac has no CPU path)
+    fn cpu_can_draw(wall: &str, query: &str) -> bool {
+        #[cfg(windows)]
+        return afterglow_native::wall::cpu_can_draw(wall, &options(query));
+        #[cfg(not(windows))]
+        {
+            let _ = (wall, query);
+            false
+        }
     }
 
     /// Why `wall` is drawn as a web wallpaper (None: natively)
@@ -70,8 +84,12 @@ mod imp {
         if afterglow_native::scenes::by_name(wall).is_none() {
             return Some(format!("no native {wall}"));
         }
-        if query.split('&').any(|part| part == "render=cpu") {
-            return Some("Rendering is set to CPU".into());
+        // on the CPU, a wallpaper the native CPU renderer can't draw yet stays a web one (WS1 is adding them)
+        if query.split('&').any(|part| part == "render=cpu") && !cpu_can_draw(wall, query) {
+            return Some(format!("Rendering is set to CPU and {wall} has no native CPU version yet"));
+        }
+        if NO_GPU.load(Ordering::Relaxed) && !query.split('&').any(|part| part == "render=gpu") && !cpu_can_draw(wall, query) {
+            return Some(format!("no usable graphics card and {wall} has no native CPU version yet"));
         }
         OFF.lock().unwrap().as_ref().map(|why| format!("native drawing off: {why}"))
     }
@@ -85,7 +103,7 @@ mod imp {
             match walls.as_ref().map(|w| w.status()) {
                 Some(Status::Running(card)) => {
                     if !LOGGED.swap(true, Ordering::Relaxed) {
-                        crate::alog!("afterglow: native wall drawing on {card}");
+                        log_drawing(walls.as_ref(), &card);
                     }
                     None
                 }
@@ -114,6 +132,23 @@ mod imp {
         rebuild();
     }
 
+
+    /// Once the walls draw: on what, and why the CPU if it is
+    fn log_drawing(walls: Option<&Walls>, card: &str) {
+        #[cfg(windows)]
+        if let Some(d) = walls.and_then(|w| w.drawing()) {
+            if d.renderer == afterglow_native::wall::Renderer::Cpu {
+                // only the automatic fallback counts as "no GPU": Rendering = CPU is a choice
+                if !d.why.starts_with("Rendering is set to CPU") {
+                    NO_GPU.store(true, Ordering::Relaxed);
+                }
+                crate::alog!("afterglow: native wall drawing on the CPU ({})", d.why);
+                return;
+            }
+        }
+        let _ = walls;
+        crate::alog!("afterglow: native wall drawing on {card}");
+    }
 
     /// The wallpaper's options as its web page would get them ("tint=cool&size=2"), as a map
     fn options(query: &str) -> afterglow_native::scenes::Opts {

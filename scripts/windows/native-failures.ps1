@@ -6,6 +6,8 @@
 #
 #   powershell -File scripts\windows\native-failures.ps1 -Exe <test copy's afterglow.exe>
 #   ... -Cases panic,lost       some cases only
+#   ... -Wallpaper radar -Cpu    with a wallpaper that has a native CPU version:
+#                                no usable graphics card then means CPU drawing
 #
 # The test copy must be a release build with its own identifier, so it keeps
 # its own settings and log and never hands over to your AfterGlow:
@@ -20,7 +22,11 @@ param(
     [string]$Identifier = "com.wajenaqv.afterglow.nativetest",
     [int]$Port = 47833,
     [string[]]$Cases = @("none", "adapter", "software-only", "device", "layer", "window", "surface", "panic-start", "panic", "lost"),
-    [int]$Timeout = 40
+    [int]$Timeout = 40,
+    # the copy's saved wallpaper for this run (put back afterwards); jellyfish has no CPU version
+    [string]$Wallpaper = "",
+    # the wallpaper has a native CPU version (WS1): adapter, software-only, device and surface end in CPU drawing
+    [switch]$Cpu
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,6 +50,22 @@ $expect = @{
     "panic"         = @("native wall drawing on", "PANIC in thread afterglow walls", "drawing it again") + $repeats[3..4];
     "lost"          = $repeats;
 }
+if ($Cpu) {
+    $onCpu = @("native wall drawing on the CPU \(")
+    foreach ($case in "adapter", "software-only", "device", "surface") { $expect[$case] = $onCpu }
+}
+
+# The test copy's own settings (APPDATA as this shell sees it, like the log)
+$settings = Join-Path $env:APPDATA "$Identifier\settings.json"
+# Rendering on automatic for the run (a GPU chosen by hand never falls back to the CPU), and -Wallpaper
+$savedSettings = Get-Content $settings -Raw
+$json = $savedSettings | ConvertFrom-Json
+$json.renderer = "auto"
+if ($Wallpaper) {
+    $json.wallpaper = $Wallpaper
+}
+# no byte-order mark: settings.rs copes with one, but keep the file as the app writes it
+[System.IO.File]::WriteAllText($settings, ($json | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding $false))
 
 Add-Type -Namespace AfterGlowTest -Name Desk -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -109,6 +131,7 @@ foreach ($case in $Cases) {
     Start-Sleep -Seconds 1
     Restore-Desktop
 }
+if ($savedSettings) { [System.IO.File]::WriteAllText($settings, $savedSettings, (New-Object System.Text.UTF8Encoding $false)) }
 Remove-Item Env:AFTERGLOW_FAIL, Env:AFTERGLOW_NATIVE, Env:AFTERGLOW_PORT -ErrorAction SilentlyContinue
 
 $results | Format-Table -AutoSize case, ok, alive, matched, seconds, last
