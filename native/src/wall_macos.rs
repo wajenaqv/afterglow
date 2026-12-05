@@ -748,7 +748,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         monitors.push(Monitor { surface: part.surface, config, target, painter, picture: None, frame: part.frame, display: part.display });
     }
     let format = monitors.first().map_or(wgpu::TextureFormat::Bgra8Unorm, |m| m.target.format);
-    let mut overlay = Overlay::new(&Gpu { device: &device, queue: &queue }, format, monitors.len(), state, act, toggle);
+    let mut overlay = Overlay::new(Some(&Gpu { device: &device, queue: &queue }), format, monitors.len(), state, act, toggle);
     let tint_of = |opts: &Opts| opts.get("tint").cloned().unwrap_or_default();
     overlay.set_wall(scene.name, &tint_of(&opts));
     if options.stats {
@@ -842,7 +842,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(&m.frame) };
             let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
             // the corners move along even over a paused wallpaper
-            let changed = corners && overlay.frame(&gpu, i, view, here, ctrl, paused[i], now);
+            let changed = corners && overlay.frame(Some(&gpu), i, view, here, ctrl, paused[i], now);
             // a picture of the wallpaper is kept while it stands still under the corners, or is shifted
             let keep = corners && (paused[i] || overlay.oled());
             if !keep {
