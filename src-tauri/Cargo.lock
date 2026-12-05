@@ -39,6 +39,7 @@ dependencies = [
  "bytemuck",
  "fontdue",
  "image",
+ "objc2",
  "png",
  "pollster",
  "raw-window-handle",

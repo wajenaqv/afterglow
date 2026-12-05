@@ -1,6 +1,7 @@
 // Wallpapers drawn natively (the `native/` crate: wgpu, no webview) instead of
-// in host.html. Windows only for now, and only for the wallpapers that crate
-// has (afterglow_native::scenes::ALL), behind a switch while the rest are moved over:
+// in host.html, on Windows and macOS (native/src/wall.rs and wall_macos.rs: the
+// same API), and only for the wallpapers that crate has
+// (afterglow_native::scenes::ALL), behind a switch while the rest are moved over:
 //
 //   AFTERGLOW_NATIVE=1   draw those natively; every other wallpaper as before
 //
@@ -35,7 +36,7 @@ pub fn set_mode(on: bool) {
     MODE.store(on, Ordering::Relaxed);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod imp {
     use super::*;
     use afterglow_native::apps::Reaction;
@@ -210,14 +211,23 @@ mod imp {
         send(Msg::Paused(flags));
     }
 
+    /// macOS: show or hide each monitor's window (hidden under a fullscreen
+    /// app on a notched Mac: host.rs `fullscreen_loop`)
+    #[cfg(target_os = "macos")]
+    pub fn show(shown: Vec<bool>) {
+        if let Some(walls) = WALLS.lock().unwrap().as_ref() {
+            walls.show(&shown);
+        }
+    }
+
     pub fn scene(wall: &str, query: &str, fps: u32) {
         send(Msg::Scene(wall.to_string(), options(query)));
         send(Msg::Fps(fps.max(1)));
     }
 }
 
-// macOS: no native walls yet, so nothing ever asks for them
-#[cfg(not(windows))]
+// other systems: no native walls, so nothing ever asks for them
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     pub fn wanted(_wall: &str, _query: &str) -> bool {

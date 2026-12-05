@@ -480,8 +480,11 @@ fn cursor_loop(app: AppHandle) {
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
         let found = if desktop { walls.iter().find_map(|w| cursor_in(pos, w.x, w.y, w.w, w.h, w.scale).map(|at| (w, at))) } else { None };
         if crate::nativewall::mode() {
-            // native walls: which monitor, and where on it (CSS px)
-            let at = found.and_then(|(w, _)| w.screens.iter().enumerate().find_map(|(i, s)| cursor_in(pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32))));
+            // native walls: which monitor, and where on it (CSS px). Each
+            // monitor looked at on its own, not through the one entry's box
+            // round them all: on macOS that box mixes scales (see local_in),
+            // and a 1x screen beside a 2x MacBook was never found.
+            let at = walls.first().filter(|_| desktop).and_then(|w| w.screens.iter().enumerate().find_map(|(i, s)| cursor_in(pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32))));
             crate::nativewall::cursor(at, ctrl);
         }
         let here = found.map(|(w, _)| w);
@@ -764,6 +767,9 @@ fn cpu_percent() -> Option<f64> {
 #[cfg(target_os = "macos")]
 fn fullscreen_loop(app: AppHandle) {
     let mut shown: std::collections::HashMap<String, bool> = Default::default();
+    // native walls: what their windows were last told, under the wall's label
+    // (a new label after a rebuild or a wake: new windows, shown, told again)
+    let mut native_shown: Option<(String, Vec<bool>)> = None;
     let mut tick = 0u32;
     loop {
         thread::sleep(Duration::from_millis(250));
@@ -776,7 +782,19 @@ fn fullscreen_loop(app: AppHandle) {
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
         for wall in walls {
             let rects: Vec<(i32, i32, u32, u32, f64)> = wall.screens.iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
-            let visible = !platform::fullscreen_on(&rects).iter().any(|&f| f);
+            let full = platform::fullscreen_on(&rects);
+            if crate::nativewall::mode() {
+                // native walls: one entry, but a window per monitor, each hidden on its own
+                let each: Vec<bool> = full.iter().map(|&f| !f).collect();
+                // (a hidden one is told again each time: windows still opening miss it)
+                let hidden = each.iter().any(|&on| !on);
+                if hidden || native_shown.as_ref() != Some(&(wall.label.clone(), each.clone())) {
+                    crate::nativewall::show(each.clone());
+                    native_shown = Some((wall.label.clone(), each));
+                }
+                continue;
+            }
+            let visible = !full.iter().any(|&f| f);
             if shown.get(&wall.label) == Some(&visible) {
                 continue;
             }
