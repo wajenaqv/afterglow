@@ -27,3 +27,19 @@ Known gaps:
 3. "check repeatability" draws the defaults again and compares them with the manifest. "remake small copies" rebuilds `small/` from `full/`.
 
 The frozen clock and seeded random come from the dev server (`vite.config.js`, `referencesTool`), not from the wallpapers: their code is as 0.1.24 shipped it.
+
+## Picture tests (WS10-4)
+
+`bun run test:pictures` draws every still in `manifest.json` with the native renderer, headless, at the same size and moment, and checks it against the reference: total light within 3% and the 32x18 grid difference under 5% (`sum |a - b| / sum max(a, b)`, as `tools/references.js` compares). About 20 s on the owner's PC. Failures get the reference, the native picture and their difference side by side (top: pixels, when the full-size PNGs are there; bottom: the 32x18 boxes, always) in `native/target/pictures/index.html`, with `results.json` next to it.
+
+- `-- --full <dir>` (or `AFTERGLOW_REFS_FULL`): where `full/` is, for pixel differences. In a worktree, point it at the main checkout's `test-references/full`.
+- `-- --only <text>`: only the stills whose name has it.
+- `-- --renderer cpu`: the slot for WS1's native CPU renderer (not built yet). The 1920x1080 `cpu` references (the web's canvas renderer) are what it must match; a GPU run skips them.
+
+Test-only hooks (the app never uses them): the clock is frozen at the references' 10:08 on Saturday 5 December 2026 in Dubai (`clocktime::freeze`), and the big jelly gets the hue the web's still mode picks (`floor(at * 7.3)`), passed as `?hue`.
+
+Known gaps of the comparison:
+
+- Star trails and the black hole: their "gpu" references are the web's canvas pictures (see above). Both pass anyway.
+- The clock wallpaper's glyphs are random: the web drew them with `Math.random` (seeded), native with its own dice, in `HashMap` order (so not even the same twice). Same digits, layout and colours; the boxes differ by 30-45%.
+- Sakura's falling petals and some stars are random on both sides; very dark wallpapers (sakura, constellation) turn small differences into large shares.
