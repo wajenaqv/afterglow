@@ -193,7 +193,10 @@ fn screen_adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
 
 /// A graphics device for drawing wallpapers, able to draw to `surface` if one is given.
 pub fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
-    let adapter = screen_adapter(instance).unwrap_or_else(|| {
+    // AFTERGLOW_GPU=software: Windows own software card (WARP), to see how a PC without a graphics card fares
+    let software = std::env::var("AFTERGLOW_GPU").is_ok_and(|v| v == "software");
+    let soft = || pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12)).into_iter().find(|a| a.get_info().device_type == wgpu::DeviceType::Cpu);
+    let adapter = software.then(soft).flatten().or_else(|| screen_adapter(instance)).unwrap_or_else(|| {
         pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::None,
             compatible_surface: surface,
