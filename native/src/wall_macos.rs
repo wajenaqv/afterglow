@@ -9,9 +9,10 @@
 //! - AppKit windows can only be made, changed and closed on the main thread.
 //!   So `Walls::open` makes them there (straight away when called on the main
 //!   thread, otherwise it waits for the main thread), and the walls' thread
-//!   only draws. Closing goes back to the main thread too (`close_windows`).
-//!   The walls' thread itself never waits for the main thread, so the main
-//!   thread can wait for it (`close`) without the two waiting on each other.
+//!   only draws. When it ends it hands its windows back to the main thread to
+//!   be closed (`close_windows`), without waiting. The main thread never waits
+//!   for the walls' thread either (`close` there returns at once): the walls
+//!   call into the app (`Calls`), which may wait for the main thread.
 //! - The window rules are those of the web walls (src-tauri/src/platform/macos.rs
 //!   `attach`): the desktop level asked of macOS (`CGWindowLevelForKey`, it
 //!   moves between releases), every Space, stationary, out of Cmd+Tab, clicks
@@ -265,6 +266,8 @@ struct Made {
     frame: CGRect,
     /// its screen's display id (to see whether it sleeps)
     display: u32,
+    /// its screen's scale (backingScaleFactor)
+    scale: f64,
 }
 
 /// The height of the main screen, points: AppKit's y runs up from its bottom,
@@ -355,6 +358,7 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
 
         let screen: *mut AnyObject = msg_send![&*window, screen];
         let display = display_id(screen);
+        let scale: f64 = if screen.is_null() { s } else { msg_send![&*screen, backingScaleFactor] };
         let surface = if forced("surface") {
             Err("AFTERGLOW_FAIL".to_string())
         } else {
@@ -367,7 +371,7 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
         };
         let window = Window(window);
         match surface {
-            Ok(surface) => Ok(Made { window, surface, frame, display }),
+            Ok(surface) => Ok(Made { window, surface, frame, display, scale }),
             Err(e) => {
                 close_here(vec![window]);
                 Err(format!("a wallpaper window can't be drawn into: {e}"))
@@ -414,6 +418,14 @@ fn close_windows(windows: Vec<Window>) {
     }
 }
 
+/// Let go of our hold on windows from any thread: the last hold frees an
+/// NSWindow, which must happen on the main thread
+fn release_windows(windows: Vec<Window>) {
+    if !windows.is_empty() {
+        on_main_later(move || drop(windows));
+    }
+}
+
 // ---- the walls ----
 
 pub struct Walls {
@@ -447,12 +459,15 @@ impl Walls {
             Some(Err(e)) => return ended(e),
             None => return ended("making the windows panicked".into()),
         };
-        // the windows stay with this (main thread); the rest goes to the walls' thread
+        // The walls' thread draws into the windows and closes them when it
+        // ends; this keeps a hold on them too, to show and hide them (`show`).
         let mut windows = Vec::new();
+        let mut theirs = Vec::new();
         let mut parts = Vec::new();
         for m in made {
-            windows.push(m.window);
-            parts.push(Part { surface: m.surface, frame: m.frame, display: m.display });
+            windows.push(Window(m.window.0.clone()));
+            theirs.push(m.window);
+            parts.push(Part { surface: m.surface, frame: m.frame, display: m.display, scale: m.scale });
         }
         let status = Arc::new(Mutex::new(Status::Starting));
         let shared = status.clone();
@@ -460,6 +475,8 @@ impl Walls {
             // A panic anywhere in here (a wallpaper's bug) ends only this
             // thread, with its message as the reason: the app carries on.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, instance, parts)));
+            // (the surfaces are gone by now: they were run's)
+            close_windows(theirs);
             let reason = match result {
                 Ok(Ok(())) => String::new(),
                 Ok(Err(e)) => e,
@@ -471,8 +488,9 @@ impl Walls {
         });
         match started {
             Ok(thread) => Ok(Walls { tx, thread: Some(thread), status, windows }),
+            // (the surfaces and the thread's holds went with the closure that
+            // never ran; ours is the last, let go of on the main thread)
             Err(e) => {
-                // (the surfaces went with the closure that never ran)
                 close_windows(windows);
                 Err(format!("starting the walls' thread: {e}"))
             }
@@ -516,7 +534,8 @@ impl Walls {
         });
     }
 
-    /// Close the windows and wait for the thread to end
+    /// Close the windows: the thread ends and closes them. Off the main
+    /// thread this waits for that; on it, it doesn't (see the top of this file).
     pub fn close(self) {
         drop(self); // see Drop
     }
@@ -535,15 +554,17 @@ impl Walls {
 }
 
 impl Drop for Walls {
-    /// The thread ends first (it drops the surfaces), then the windows close
-    /// on the main thread. The thread never waits for the main thread, so
-    /// this may be called there.
+    /// Tell the thread to end (it drops the surfaces, then has the windows
+    /// closed on the main thread). Waited for, except on the main thread,
+    /// which must stay free for what the walls may be asking of the app.
     fn drop(&mut self) {
         let _ = self.tx.send(Msg::Quit);
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            if !is_main_thread() {
+                let _ = t.join();
+            }
         }
-        close_windows(std::mem::take(&mut self.windows));
+        release_windows(std::mem::take(&mut self.windows));
     }
 }
 
@@ -560,6 +581,7 @@ struct Part {
     surface: wgpu::Surface<'static>,
     frame: CGRect,
     display: u32,
+    scale: f64,
 }
 
 /// One monitor's window and what draws into it
@@ -692,8 +714,14 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     let mut opts = options.opts.clone();
     let mut monitors = Vec::new();
     for (part, m) in parts.into_iter().zip(&options.monitors) {
-        // the screen's real pixels (its points times its scale)
-        let (w, h) = (m.w.max(1), m.h.max(1));
+        // the screen's real pixels (its points times its scale). An ordinary
+        // window (the test program) is given in points: times its screen's scale
+        let (w, h, scale) = if options.behind_icons {
+            (m.w.max(1), m.h.max(1), m.scale.max(0.5))
+        } else {
+            let s = part.scale.max(0.5) as f32 / m.scale.max(0.5);
+            (((m.w as f32 * s).round() as u32).max(1), ((m.h as f32 * s).round() as u32).max(1), part.scale.max(0.5) as f32)
+        };
         let caps = part.surface.get_capabilities(&adapter);
         // plain bytes, not sRGB-encoded on write: the same numbers the web version puts on its canvas
         let Some(format) = caps.formats.iter().copied().find(|f| !f.is_srgb()).or(caps.formats.first().copied()) else {
@@ -710,7 +738,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         config.present_mode = wgpu::PresentMode::Fifo;
         config.desired_maximum_frame_latency = 1;
         part.surface.configure(&device, &config);
-        let target = Target { format, px_w: w, px_h: h, dpr: m.scale.max(0.5) };
+        let target = Target { format, px_w: w, px_h: h, dpr: scale };
         if forced("panic-start") {
             panic!("a wallpaper panicked while being made (AFTERGLOW_FAIL=panic-start)");
         }
