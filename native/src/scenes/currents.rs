@@ -10,7 +10,8 @@
 
 use super::strands::Strands;
 use super::techy::{self, Rgb, rgb64};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::apps::Fresh;
 use crate::gpu::Gpu;
 use crate::noise::{Seeded, sstep};
@@ -168,6 +169,12 @@ struct Currents {
 }
 
 pub fn currents(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make(Some(gpu), to, opts)
+}
+pub fn currents_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts))
+}
+fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let hues = match opts.get("tint").map(String::as_str) {
         Some("cool") => COOL,
         Some("warm") => WARM,
@@ -231,6 +238,16 @@ fn place(i: usize, aspect: f64) -> (f64, f64) {
 
 impl Painter for Currents {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Currents {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, real, aspect) = (look.t, look.now, self.strands.aspect);
         self.field.set(t * self.pace);
         let dt = self.last_t.map_or(0.0, |last| (t - last).clamp(0.0, 0.1));
@@ -309,7 +326,7 @@ impl Painter for Currents {
                 Some((v[0], v[1]))
             });
         }
-        self.strands.end(gpu, target, t as f32);
+        self.strands.end(out, t as f32);
         techy::over(look.cursor, self.strands.h, &look.apps.waiting, |l| place(l.i, aspect), 0.09).map(|l| l.source.clone())
     }
 }
