@@ -28,7 +28,7 @@ You can build a wallpaper with `bun run dev` alone: open `http://localhost:5173/
 - **Calm.** It sits behind someone's work all day. One subject on black, few colours, slow motion. If it catches your eye while you're reading, it's too busy.
 - **Made of characters.** Glowing text on a grid, in JetBrains Mono with ligatures off. Light fades into scattered specks, not hard outlines.
 - **Beautiful as a still.** It looks complete with no cursor and no messages. Hover effects are small extras, at most one.
-- **Clear of the icons.** If the scene sits to one side, keep the left fifth of the screen for desktop icons.
+- **Kind to the icons** (a suggestion, not a rule). If the scene sits to one side, leaving the left fifth of the screen quiet helps desktop icons stay readable.
 
 ### What it has to do
 
