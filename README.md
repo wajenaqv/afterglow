@@ -20,12 +20,12 @@
 
 ### Your desktop, quietly aware.
 
-**AfterGlow** puts living text-art behind your desktop icons, drawn entirely in glowing characters.
+**Something is waiting for you.** Your wallpaper knows.
 
-Then your apps nudge it.
+**AfterGlow** is a live ASCII wallpaper that notices your apps.
 
-- A message arrives → it lights up in that app's colour, then slowly fades. *That's the afterglow.*
-- Things pile up → the scene fills.
+- A message arrives → it lights up in that app's colour. *That's the afterglow.*
+- It stays lit until you've seen it → rest your cursor on it and it fades.
 - You start a game → it pauses.
 
 No popups. No badges. No sounds.<br>
