@@ -554,6 +554,7 @@ impl Walls {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, instance, parts)));
             // (the surfaces are gone by now: they were run's)
             close_windows(theirs);
+            crate::report::ended();
             let reason = match result {
                 Ok(Ok(())) => String::new(),
                 Ok(Err(e)) => e,
@@ -859,6 +860,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     if options.stats {
         println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
     }
+    crate::report::drawing(crate::report::Drawing { cpu: false, on: adapter.get_info().name, why: String::new(), monitors: monitors.len() });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(adapter.get_info().name);
 
     let start = Instant::now();

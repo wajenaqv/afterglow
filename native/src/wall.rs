@@ -197,6 +197,7 @@ impl Walls {
                 // The thread's windows go with it (Windows destroys a thread's
                 // windows when it ends).
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, &said)));
+                crate::report::ended();
                 let reason = match result {
                     Ok(Ok(())) => String::new(),
                     Ok(Err(e)) => e,
@@ -538,6 +539,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         }
         let card = adapter.get_info().name;
         *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new() });
+        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len() });
         *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
@@ -773,6 +775,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene), monitors.len(), memory_mb());
     }
     *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone() });
+    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len() });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
 
     let start = Instant::now();

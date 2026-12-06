@@ -119,6 +119,7 @@ pub fn run() {
             connectors::steam::set_steam,
             extras::save_png,
             extras::save_still,
+            extras::wall_drawing,
             previews::card_still,
             previews::card_live,
             previews::card_frame,

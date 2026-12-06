@@ -184,6 +184,8 @@ function standIn(cmd, a) {
         e(86400 * 2, "steam", "new", null, "pulse", "#66c0f4"),
       ];
     }
+    case "wall_drawing":
+      return { renderer: "gpu", on: "NVIDIA GeForce RTX 4070", why: "", monitors: 2 };
     case "power_state":
       return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24 };
     case "set_jobs":
