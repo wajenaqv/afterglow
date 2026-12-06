@@ -17,6 +17,7 @@
 //!
 //! `now` is in milliseconds from any fixed start (the web's performance.now()).
 
+use std::cell::Cell;
 use std::f64::consts::PI;
 
 const PLACES: [f64; 11] = [0.5, 0.36, 0.64, 0.22, 0.78, 0.43, 0.57, 0.29, 0.71, 0.15, 0.85];
@@ -28,6 +29,8 @@ const BUSY_MS: f64 = 1000.0 / 30.0;
 const CALM_MS: f64 = 1000.0 / 12.0;
 /// The glyphs look's font size, CSS px
 const GLYPH_PX: f32 = 11.0;
+/// Steps in the light pools' table (by distance squared)
+const LUT: usize = 2048;
 
 pub const LOOKS: &[&str] = &["thread", "glyphs", "embers", "tide"];
 
@@ -103,16 +106,34 @@ pub struct Lights {
     /// the system asks for less motion
     still: bool,
     glyphs: Option<Glyphs>,
+    /// What this frame drew, and the last frame (physical px, x0 y0 x1 y1):
+    /// only that much is cleared and handed to the window
+    drawn: Cell<[usize; 4]>,
+    last_box: [usize; 4],
+    dirty: [usize; 4],
+    size: (usize, usize),
+}
+
+const EMPTY: [usize; 4] = [usize::MAX, usize::MAX, 0, 0];
+
+fn union(a: [usize; 4], b: [usize; 4]) -> [usize; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
 impl Lights {
     pub fn new(still: bool) -> Lights {
-        Lights { cfg: Look::default(), lights: Vec::new(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None }
+        Lights { cfg: Look::default(), lights: Vec::new(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None, drawn: Cell::new(EMPTY), last_box: EMPTY, dirty: EMPTY, size: (0, 0) }
     }
 
     /// When the next frame is wanted, ms (None: nothing to draw until told something)
     pub fn due(&self) -> Option<f64> {
         self.next
+    }
+
+    /// The part of the picture the last frame changed (x0, y0, x1, y1 physical px), if any
+    pub fn dirty(&self) -> Option<[usize; 4]> {
+        let d = self.dirty;
+        (d[0] < d[2] && d[1] < d[3]).then_some(d)
     }
 
     /// Nothing drawn now, and nothing will be until told something: the window can hide
@@ -266,10 +287,25 @@ impl Lights {
         lights.retain(|l| !(l.gone && l.amp < 0.01));
         self.lights = lights;
 
-        c.px.fill(0);
+        // clear what the last frame drew (all of it, the first time)
+        if self.size != (c.w, c.h) {
+            c.px.fill(0);
+            self.size = (c.w, c.h);
+            self.last_box = [0, 0, c.w, c.h];
+        } else if self.last_box[0] < self.last_box[2] {
+            let [x0, y0, x1, y1] = self.last_box;
+            for row in y0..y1 {
+                c.px[(row * c.w + x0) * 4..(row * c.w + x1) * 4].fill(0);
+            }
+        }
+        self.drawn.set(EMPTY);
         // lights add up with each other; over the apps they tint, since a
         // see-through window can't add light to what's under it
         if self.cfg.look == "glyphs" {
+            // characters anywhere along the edge: the whole strip
+            if !list.is_empty() {
+                self.drawn.set([0, 0, c.w, c.h]);
+            }
             self.glyphs(&list, now, c);
         } else {
             for l in &list {
@@ -280,6 +316,10 @@ impl Lights {
                 }
             }
         }
+
+        let drawn = self.drawn.get();
+        self.dirty = union(self.last_box, drawn);
+        self.last_box = drawn;
 
         // nothing to see: stop until something changes
         if !self.on || (!self.cfg.shown && self.shown < 0.01) || (self.lights.is_empty() && self.cfg.items.is_empty()) {
@@ -331,42 +371,51 @@ impl Lights {
             *s = a * (-(r * r) / (width * width * 2.0)).exp() * (1.0 - r);
         }
         let colour = col.map(|k| k.round().clamp(0.0, 255.0));
+        // what one pixel adds (premultiplied BGRA), by its distance squared
+        // from the centre: a table, so no square root per pixel
+        let mut table = [[0u8; 4]; LUT];
+        for (j, add) in table.iter_mut().enumerate() {
+            let t = ((j as f64 + 0.5) / LUT as f64).sqrt() * 8.0;
+            let i = (t as usize).min(7);
+            let alpha = stops[i] + (stops[i + 1] - stops[i]) * (t - i as f64);
+            let byte = |v: f64| (v + 0.5).min(255.0) as u8;
+            *add = [byte(colour[2] * alpha), byte(colour[1] * alpha), byte(colour[0] * alpha), byte(255.0 * alpha)];
+        }
         let d = c.dpr;
-        // the box the gradient fills, physical px
-        let x0 = (((x - sx) * d).floor().max(0.0)) as usize;
-        let x1 = (((x + sx) * d).ceil().min(c.w as f64)).max(0.0) as usize;
+        let (ix, iy) = ((1.0 / (sx * d)) as f32, (1.0 / (sy * d)) as f32);
+        let (cx, cy) = ((x * d) as f32, (y * d) as f32);
         let y0 = (((y - sy) * d).floor().max(0.0)) as usize;
         let y1 = (((y + sy) * d).ceil().min(c.h as f64)).max(0.0) as usize;
-        let (ix, iy) = (1.0 / (sx * d), 1.0 / (sy * d));
-        let (cx, cy) = (x * d, y * d);
+        let mut spans = EMPTY;
         for py in y0..y1 {
-            let ly = (py as f64 + 0.5 - cy) * iy;
+            let ly = (py as f32 + 0.5 - cy) * iy;
             let ly2 = ly * ly;
             if ly2 >= 1.0 {
                 continue;
             }
+            // this row's span of the ellipse, physical px
+            let half = (1.0 - ly2).sqrt() / ix;
+            let x0 = (cx - half - 0.5).floor().max(0.0) as usize;
+            let x1 = ((cx + half + 0.5).ceil().max(0.0) as usize).min(c.w);
+            if x0 < x1 {
+                spans = union(spans, [x0, py, x1, py + 1]);
+            }
             let row = &mut c.px[py * c.w * 4..(py + 1) * c.w * 4];
             for px in x0..x1 {
-                let lx = (px as f64 + 0.5 - cx) * ix;
+                let lx = (px as f32 + 0.5 - cx) * ix;
                 let r2 = lx * lx + ly2;
                 if r2 >= 1.0 {
                     continue;
                 }
-                let t = r2.sqrt() * 8.0;
-                let i = (t as usize).min(7);
-                let f = t - i as f64;
-                let alpha = stops[i] + (stops[i + 1] - stops[i]) * f;
-                if alpha <= 0.0 {
-                    continue;
-                }
-                // premultiplied BGRA, added and clamped
+                // added and clamped (the canvas's "lighter")
+                let add = &table[(r2 * LUT as f32) as usize];
                 let p = &mut row[px * 4..px * 4 + 4];
-                let add = [colour[2] * alpha, colour[1] * alpha, colour[0] * alpha, 255.0 * alpha];
                 for k in 0..4 {
-                    p[k] = (p[k] as f64 + add[k] + 0.5).min(255.0) as u8;
+                    p[k] = p[k].saturating_add(add[k]);
                 }
             }
         }
+        self.drawn.set(union(self.drawn.get(), spans));
     }
 
     /// A field of characters along the edge, lit by the lights near them

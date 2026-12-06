@@ -127,6 +127,8 @@ Today Settings shows live previews, the corners page's picture and saved stills 
 
 The edge light (waiting apps as light at a screen edge while windows cover the desktop) is still a see-through webview window per monitor. Move it into `native/`: a click-through, see-through, topmost strip window per covered monitor, the four looks (thread, glyphs, embers, tide), made on demand and gone 15 s after nothing waits. On macOS this also removes the need for Tauri's `macos-private-api`.
 
+Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported from `edgelight.js`) and `native/src/strips.rs` (layered click-through windows drawn on the CPU, no graphics device: two strips cost ~3.5 MB private and under 1% of a core at rest). `bun tools/edge-compare.js` draws web and native at the same moments: 39 of 40 the same (glyphs at 1x over black: 5.4% box difference, light within 1.4%). `scripts/windows/edge-native.ps1` tries it in a test copy. `AFTERGLOW_NATIVE=0` brings back the webview strips. macOS (WS6-3) takes the same API in a `strips_macos.rs`.
+
 **Done when:** all four looks match the web ones on both platforms and no webview is created for them.
 
 ### 7. Leftovers from the port (S)

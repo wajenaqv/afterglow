@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, SIZE, WAIT_FAILED, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_FAILED, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, SelectObject,
 };
@@ -146,6 +146,8 @@ struct Strip {
     bits: *mut u8,
     lights: Lights,
     visible: bool,
+    /// not handed to the window yet
+    fresh: bool,
 }
 
 impl Strip {
@@ -180,7 +182,7 @@ impl Strip {
                 }
             };
             let old = SelectObject(dc, bitmap.into());
-            Ok(Strip { hwnd, rect, dc, bitmap, old, bits: bits as *mut u8, lights: Lights::new(still), visible: false })
+            Ok(Strip { hwnd, rect, dc, bitmap, old, bits: bits as *mut u8, lights: Lights::new(still), visible: false, fresh: true })
         }
     }
 
@@ -193,20 +195,39 @@ impl Strip {
         let (w, h, dpr) = (self.rect.w as usize, self.rect.h as usize, self.rect.scale as f64);
         let px = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h * 4) };
         let seen = self.lights.frame(now, &mut Canvas { px, w, h, dpr });
-        self.update();
+        if let Some(d) = self.lights.dirty() {
+            self.update(Some(d));
+        }
         if self.lights.faded() {
             self.show(false);
         }
         seen
     }
 
-    fn update(&self) {
+    /// Hands the picture to the window: only the part that changed (`dirty`,
+    /// x0 y0 x1 y1), or all of it (None, and always the first time)
+    fn update(&mut self, dirty: Option<[usize; 4]>) {
+        let dirty = if self.fresh { None } else { dirty };
+        self.fresh = false;
         unsafe {
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
             let at = POINT { x: self.rect.x, y: self.rect.y };
             let size = SIZE { cx: self.rect.w as i32, cy: self.rect.h as i32 };
             let from = POINT { x: 0, y: 0 };
-            let _ = UpdateLayeredWindow(self.hwnd, None, Some(&at), Some(&size), Some(self.dc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA);
+            let rect = dirty.map(|[x0, y0, x1, y1]| RECT { left: x0 as i32, top: y0 as i32, right: x1 as i32, bottom: y1 as i32 });
+            let info = UPDATELAYEREDWINDOWINFO {
+                cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+                hdcDst: HDC::default(),
+                pptDst: &at,
+                psize: &size,
+                hdcSrc: self.dc,
+                pptSrc: &from,
+                crKey: COLORREF(0),
+                pblend: &blend,
+                dwFlags: ULW_ALPHA,
+                prcDirty: rect.as_ref().map_or(std::ptr::null(), |r| r as *const RECT),
+            };
+            let _ = UpdateLayeredWindowIndirect(self.hwnd, &info);
         }
     }
 
@@ -285,7 +306,7 @@ fn run(rx: Receiver<Msg>, bell: &Bell, on_seen: OnSeen) {
                         } else {
                             // clear it, so it doesn't flash its last frame when shown again
                             s.pixels().fill(0);
-                            s.update();
+                            s.update(None);
                         }
                         s.show(show);
                     }
