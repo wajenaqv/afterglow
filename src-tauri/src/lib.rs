@@ -152,6 +152,7 @@ pub fn run() {
             nowplaying::start(app.handle());
             calendar::start(app.handle());
             updates::start(app.handle());
+            tray::repoint_autostart(app.handle());
             // the first start after installing: Settings opens on the setup
             if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
                 tray::show_settings_on(app.handle(), "welcome");
