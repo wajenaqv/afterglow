@@ -1,0 +1,116 @@
+//! "Reduce motion": the system's switch that browsers report as
+//! prefers-reduced-motion. While it's on, the walls hold the scene still (its
+//! time stays at the start), draw once a second so reactions still fade, and
+//! skip echoes, as the web wallpapers did.
+//!
+//! Windows: Settings → Accessibility → Visual effects → Animation effects off
+//! (SPI_GETCLIENTAREAANIMATION). macOS: Accessibility → Display → Reduce
+//! motion (NSWorkspace accessibilityDisplayShouldReduceMotion).
+//! AFTERGLOW_REDUCED=1/0 overrides it for tests.
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+/// How often the system is asked (it's a cheap call, but there's no need each frame)
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+thread_local! {
+    static CACHE: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
+}
+
+/// Is reduce motion on? Asked at most every 2 s per thread.
+pub fn reduced() -> bool {
+    CACHE.with(|c| {
+        if let Some((at, on)) = c.get() {
+            if at.elapsed() < LOOK_EVERY {
+                return on;
+            }
+        }
+        let on = match std::env::var("AFTERGLOW_REDUCED").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => system(),
+        };
+        c.set(Some((Instant::now(), on)));
+        on
+    })
+}
+
+#[cfg(windows)]
+fn system() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    use windows::core::BOOL;
+    let mut animate = BOOL(1);
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL into the pointer we pass
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut animate as *mut BOOL as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    ok.is_ok() && !animate.as_bool()
+}
+
+#[cfg(target_os = "macos")]
+fn system() -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // NSWorkspace's accessibility settings can be read from any thread
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        !workspace.is_null() && msg_send![&*workspace, accessibilityDisplayShouldReduceMotion]
+    })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system() -> bool {
+    false
+}
+
+/// The scene's time for this frame: held at the start while motion is reduced
+pub fn scene_time(now: f64) -> f64 {
+    if reduced() { 20.0 } else { now + 20.0 }
+}
+
+/// How long until the next frame: once a second while motion is reduced
+pub fn frame_step(step: Duration) -> Duration {
+    if reduced() { step.max(Duration::from_secs(1)) } else { step }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_still_and_slow_when_reduced() {
+        // the override is read once per thread for 2 s: set it before the first look
+        unsafe { std::env::set_var("AFTERGLOW_REDUCED", "1") };
+        assert!(reduced());
+        assert_eq!(scene_time(500.0), 20.0);
+        assert_eq!(frame_step(Duration::from_millis(33)), Duration::from_secs(1));
+        unsafe { std::env::remove_var("AFTERGLOW_REDUCED") };
+    }
+}
+
+/// The frame step for `fps` as a whole number of screen refreshes (at `hz`),
+/// so every frame shows for the same time: 30 fps on a 144 Hz screen is a
+/// frame every 5 refreshes (28.8 fps), not 4 and 5 by turns. Unknown `hz`
+/// (0): the plain step.
+pub fn whole_refreshes(fps: u32, hz: f64) -> Duration {
+    let target = 1.0 / fps.max(1) as f64;
+    if !(20.0..=1000.0).contains(&hz) {
+        return Duration::from_secs_f64(target);
+    }
+    let refresh = 1.0 / hz;
+    Duration::from_secs_f64((target / refresh).round().max(1.0) * refresh)
+}
+
+#[cfg(test)]
+mod pacing {
+    use super::*;
+
+    #[test]
+    fn steps_are_whole_refreshes() {
+        let ms = |d: Duration| (d.as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+        assert_eq!(ms(whole_refreshes(30, 60.0)), 33.33);
+        assert_eq!(ms(whole_refreshes(30, 144.0)), 34.72); // 5 refreshes
+        assert_eq!(ms(whole_refreshes(20, 144.0)), 48.61); // 7 refreshes
+        assert_eq!(ms(whole_refreshes(30, 360.0)), 33.33);
+        assert_eq!(ms(whole_refreshes(30, 0.0)), 33.33);
+    }
+}

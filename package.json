@@ -8,15 +8,18 @@
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "colours": "bun native/wallcolours.mjs",
+    "sheets": "cargo run --manifest-path native/Cargo.toml --profile pictures --bin sheets --",
     "test:pictures": "cargo run --manifest-path native/Cargo.toml --profile pictures --bin pictures --",
     "test:logic": "cargo test --manifest-path native/Cargo.toml --lib && cargo test --manifest-path native/Cargo.toml --profile pictures --test hover && cargo test --manifest-path src-tauri/Cargo.toml --lib",
+    "test:app": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/app-tests.ps1",
+    "test:perf": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/perf-suite.ps1",
     "test:reactions": "cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --test-threads 1 --nocapture"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",
     "@tauri-apps/cli": "^2",
     "figlet": "1.8.0",
-    "gifenc": "1.0.3",
     "vite": "^8.3.6"
   },
   "dependencies": {

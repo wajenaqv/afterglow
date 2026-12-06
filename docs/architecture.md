@@ -31,7 +31,7 @@ Reactions that arrive while nobody is watching are held and replayed. AfterGlow 
 
 ## Wallpapers
 
-- A wallpaper has a GPU renderer (WebGL2) and a CPU one (canvas 2D) that look the same, picked in Settings, with the CPU as the fallback. The clock's text styles and star trails are exceptions with one renderer. `tools/compare.html` shows both side by side.
+- A wallpaper has a GPU renderer (WebGL2) and a CPU one (canvas 2D) that look the same, picked in Settings, with the CPU as the fallback. The clock's text styles and star trails are exceptions with one renderer. `bun run sheets compare` shows the native ones side by side.
 - It stops requesting frames while paused (`common.js`), takes `?fps`, respects `prefers-reduced-motion` and looks complete without the cursor.
 - Windows behind the icons get no mouse events, so the app polls the cursor and forwards it.
 - Add one in `wallpapers/<id>.html`, `src/wallpapers/catalog.js`, `WALLPAPERS` in `settings.rs` and the inputs in `vite.config.js`.

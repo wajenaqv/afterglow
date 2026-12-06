@@ -117,9 +117,30 @@ pub struct Cpu {
     pub make: fn(Target, &Opts) -> Option<Box<dyn Painter>>,
     /// its frame rate on the CPU (lower than on the graphics card)
     pub fps: u32,
+    /// slowed down on the CPU (DEC-2): a heavy wallpaper gets a lower frame
+    /// rate, or less detail, to keep it near 15% of a core at 1080p
+    pub slowed: bool,
+    /// when the looks differ (the black hole's views): the rate for these options
+    pub by_look: Option<fn(&Opts) -> CpuRate>,
+}
+
+/// How fast a wallpaper draws on the CPU, and whether that is slowed down
+/// from what it would be (DEC-2), for Settings to say so on its card
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpuRate {
+    pub fps: u32,
+    pub slowed: bool,
 }
 
 impl Scene {
+    /// Its frame rate on the CPU for these options (never more than on the
+    /// graphics card); None when it has no CPU version
+    pub fn cpu_rate(&self, opts: &Opts) -> Option<CpuRate> {
+        let c = self.cpu?;
+        let rate = c.by_look.map_or(CpuRate { fps: c.fps, slowed: c.slowed }, |f| f(opts));
+        Some(CpuRate { fps: rate.fps.min(self.fps), ..rate })
+    }
+
     /// A CPU painter for these options, if there is one
     pub fn make_cpu(&self, to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
         (self.cpu?.make)(to, opts)
@@ -127,31 +148,31 @@ impl Scene {
 }
 
 pub const ALL: &[Scene] = &[
-    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: Some(Cpu { make: jellyfish::jellyfish_cpu, fps: 15 }) },
-    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: Some(Cpu { make: jellyfish::big_jellyfish_cpu, fps: 15 }) },
-    Scene { name: "satin", fps: 20, make: sheen::satin, cpu: Some(Cpu { make: sheen::satin_cpu, fps: 10 }) },
-    Scene { name: "marble", fps: 20, make: sheen::marble, cpu: Some(Cpu { make: sheen::marble_cpu, fps: 10 }) },
-    Scene { name: "planet", fps: 20, make: sheen::planet, cpu: Some(Cpu { make: sheen::planet_cpu, fps: 10 }) },
-    Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: Some(Cpu { make: glow::shimmer_cpu, fps: 10 }) },
-    Scene { name: "pond", fps: 20, make: glow::pond, cpu: Some(Cpu { make: glow::pond_cpu, fps: 10 }) },
-    Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: Some(Cpu { make: glow::cloudsea_cpu, fps: 10 }) },
-    Scene { name: "paws", fps: 15, make: paws::paws, cpu: Some(Cpu { make: paws::paws_cpu, fps: 15 }) },
-    Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15 }) },
-    Scene { name: "impossible", fps: 20, make: impossible::impossible, cpu: Some(Cpu { make: impossible::impossible_cpu, fps: 15 }) },
-    Scene { name: "silicon", fps: 20, make: silicon::stacked_chips, cpu: Some(Cpu { make: silicon::stacked_chips_cpu, fps: 15 }) },
-    Scene { name: "silicon-processor", fps: 20, make: silicon::processor_chip, cpu: Some(Cpu { make: silicon::processor_chip_cpu, fps: 15 }) },
-    Scene { name: "silicon-dark", fps: 20, make: silicon::in_the_dark, cpu: Some(Cpu { make: silicon::in_the_dark_cpu, fps: 15 }) },
-    Scene { name: "circuit", fps: 20, make: circuit::circuit, cpu: Some(Cpu { make: circuit::circuit_cpu, fps: 15 }) },
-    Scene { name: "currents", fps: 20, make: currents::currents, cpu: Some(Cpu { make: currents::currents_cpu, fps: 15 }) },
-    Scene { name: "magnet", fps: 20, make: magnet::magnet, cpu: Some(Cpu { make: magnet::magnet_cpu, fps: 15 }) },
-    Scene { name: "sakura", fps: 20, make: sakura::sakura, cpu: Some(Cpu { make: sakura::sakura_cpu, fps: 15 }) },
-    Scene { name: "constellation", fps: 15, make: constellation::constellation, cpu: Some(Cpu { make: constellation::constellation_cpu, fps: 15 }) },
-    Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15 }) },
-    Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15 }) },
-    Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15 }) },
-    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: Some(Cpu { make: attractor::attractor_cpu, fps: 10 }) },
-    Scene { name: "silk", fps: 20, make: silk::silk, cpu: Some(Cpu { make: silk::silk_cpu, fps: 10 }) },
-    Scene { name: "drape", fps: 20, make: silk::drape, cpu: Some(Cpu { make: silk::drape_cpu, fps: 10 }) },
+    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: Some(Cpu { make: jellyfish::jellyfish_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: Some(Cpu { make: jellyfish::big_jellyfish_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "satin", fps: 20, make: sheen::satin, cpu: Some(Cpu { make: sheen::satin_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "marble", fps: 20, make: sheen::marble, cpu: Some(Cpu { make: sheen::marble_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "planet", fps: 20, make: sheen::planet, cpu: Some(Cpu { make: sheen::planet_cpu, fps: 10, slowed: false, by_look: None }) },
+    Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: Some(Cpu { make: glow::shimmer_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "pond", fps: 20, make: glow::pond, cpu: Some(Cpu { make: glow::pond_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: Some(Cpu { make: glow::cloudsea_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "paws", fps: 15, make: paws::paws, cpu: Some(Cpu { make: paws::paws_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "impossible", fps: 20, make: impossible::impossible, cpu: Some(Cpu { make: impossible::impossible_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "silicon", fps: 20, make: silicon::stacked_chips, cpu: Some(Cpu { make: silicon::stacked_chips_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "silicon-processor", fps: 20, make: silicon::processor_chip, cpu: Some(Cpu { make: silicon::processor_chip_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "silicon-dark", fps: 20, make: silicon::in_the_dark, cpu: Some(Cpu { make: silicon::in_the_dark_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "circuit", fps: 20, make: circuit::circuit, cpu: Some(Cpu { make: circuit::circuit_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "currents", fps: 20, make: currents::currents, cpu: Some(Cpu { make: currents::currents_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "magnet", fps: 20, make: magnet::magnet, cpu: Some(Cpu { make: magnet::magnet_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "sakura", fps: 20, make: sakura::sakura, cpu: Some(Cpu { make: sakura::sakura_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "constellation", fps: 15, make: constellation::constellation, cpu: Some(Cpu { make: constellation::constellation_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15, slowed: false, by_look: Some(black_hole_cpu_rate) }) },
+    Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: Some(Cpu { make: attractor::attractor_cpu, fps: 10, slowed: true, by_look: None }) },
+    Scene { name: "silk", fps: 20, make: silk::silk, cpu: Some(Cpu { make: silk::silk_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "drape", fps: 20, make: silk::drape, cpu: Some(Cpu { make: silk::drape_cpu, fps: 6, slowed: true, by_look: None }) },
 ];
 
 pub fn by_name(name: &str) -> Option<&'static Scene> {
@@ -166,6 +187,16 @@ fn black_hole(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 /// The same on the CPU: trails and sweep as added-up lines (blackholetrails/cpu.rs), gargantua as characters
 fn black_hole_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua_cpu(to, opts) } else { blackholetrails::trails_cpu(to, opts) }
+}
+
+/// The black hole's CPU rate by view: gargantua (characters) is light; trails
+/// and sweep (lines) are slowed and draw less (blackholetrails.rs `View::cpu_*`)
+fn black_hole_cpu_rate(opts: &Opts) -> CpuRate {
+    match opts.get("view").map(String::as_str) {
+        Some("gargantua") => CpuRate { fps: 15, slowed: false },
+        Some("sweep") => CpuRate { fps: 6, slowed: true },
+        _ => CpuRate { fps: 5, slowed: true },
+    }
 }
 
 #[cfg(test)]

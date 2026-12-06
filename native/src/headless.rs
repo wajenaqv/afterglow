@@ -9,6 +9,7 @@ use crate::gpu::Gpu;
 /// non-sRGB format, so the numbers are the same)
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+#[derive(Clone)]
 pub struct Headless {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -34,10 +35,15 @@ impl Headless {
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
-        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("afterglow headless"), ..Default::default() }))
             .map_err(|e| format!("the graphics device couldn't be made: {e}"))?;
-        Ok(Headless { device, queue, name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu })
+        Ok(Headless::of(&adapter, &device, &queue))
+    }
+
+    /// A device made elsewhere (the walls'), shared
+    pub fn of(adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) -> Headless {
+        let info = adapter.get_info();
+        Headless { device: device.clone(), queue: queue.clone(), name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu }
     }
 
     pub fn gpu(&self) -> Gpu<'_> {
@@ -192,18 +198,6 @@ mod tests {
         // portrait: 18 x 32 boxes
         assert_eq!(measure(&vec![0u8; 36 * 64 * 4], 36, 64).gw, 18);
     }
-}
-
-/// The same still drawn by the CPU renderer (no graphics card needed), as
-/// red, green, blue, alpha bytes; None when these options have no CPU version
-#[allow(clippy::too_many_arguments)]
-pub fn still_cpu(scene: &crate::scenes::Scene, opts: &crate::scenes::Opts, px_w: u32, px_h: u32, dpr: f32, t: f64, apps: &crate::apps::Apps, now: f64) -> Option<Vec<u8>> {
-    let mut opts = opts.clone();
-    opts.insert("still".into(), "1".into());
-    let mut painter = scene.make_cpu(crate::scenes::Target { format: FORMAT, px_w, px_h, dpr }, &opts)?;
-    let mut frame = crate::cpu::Frame::new(px_w as usize, px_h as usize);
-    painter.paint_cpu(&mut frame, &crate::scenes::Look { t, now, apps, cursor: None });
-    Some(frame.rgba())
 }
 
 /// One frame of a wallpaper at scene time `t`, as the web's still mode draws

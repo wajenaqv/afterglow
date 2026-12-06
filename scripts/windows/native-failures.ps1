@@ -7,7 +7,8 @@
 #   powershell -File scripts\windows\native-failures.ps1 -Exe <test copy's afterglow.exe>
 #   ... -Cases panic,lost       some cases only
 #   ... -Wallpaper radar -Cpu    with a wallpaper that has a native CPU version:
-#                                no usable graphics card then means CPU drawing
+#                                no usable graphics card then means CPU drawing,
+#                                and so does the device lost twice in a minute
 #
 # The test copy must be a release build with its own identifier, so it keeps
 # its own settings and log and never hands over to your AfterGlow:
@@ -21,7 +22,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Identifier = "com.wajenaqv.afterglow.nativetest",
     [int]$Port = 47833,
-    [string[]]$Cases = @("none", "adapter", "software-only", "device", "layer", "window", "surface", "panic-start", "panic", "lost"),
+    [string[]]$Cases = @("none", "adapter", "software-only", "device", "layer", "window", "surface", "panic-start", "panic", "lost", "explorer"),
     [int]$Timeout = 40,
     # the copy's saved wallpaper for this run (put back afterwards); jellyfish has no CPU version
     [string]$Wallpaper = "",
@@ -33,7 +34,7 @@ $ErrorActionPreference = "Stop"
 # The log is always in com.wajenaqv.afterglow, whatever the identifier
 # (logfile.rs folder()). Started from the Claude app, APPDATA writes land in its
 # package copy of Roaming, and reads from the same shell follow them.
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 
 # What each case must end in, as log lines (regexes) in order
 $starting = @("native wall stopped \(.*while starting\)|native wall couldn't start", "drawn as a web wallpaper \(native drawing off")
@@ -49,10 +50,14 @@ $expect = @{
     "panic-start"   = @("PANIC in thread afterglow walls") + $starting;
     "panic"         = @("native wall drawing on", "PANIC in thread afterglow walls", "drawing it again") + $repeats[3..4];
     "lost"          = $repeats;
+    # Explorer restarting (forced: the walls act as if their windows went): never a failure, drawn again once the desktop is there
+    "explorer"      = @("native wall drawing on", "drawing again once the desktop is back", "the desktop is back: drawing the walls again", "drawn natively", "drawing again once the desktop is back");
 }
 if ($Cpu) {
     $onCpu = @("native wall drawing on the CPU \(")
     foreach ($case in "adapter", "software-only", "device", "surface") { $expect[$case] = $onCpu }
+    # the device lost: made again once, lost again, then the CPU draws (WS2-5)
+    $expect["lost"] = @("native wall drawing on", "drawing it again", "native wall drawing on", "drawing it again", "native wall drawing on the CPU \(the graphics device was lost twice in a minute\)")
 }
 
 # The test copy's own settings (APPDATA as this shell sees it, like the log)

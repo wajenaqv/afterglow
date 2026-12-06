@@ -274,6 +274,32 @@ mod tests {
         assert!(!super::is_twelve("H 'h' mm")); // French: "14 h 05"
     }
 
+    /// Core Text draws without a screen (CI's Mac has none): characters from
+    /// other scripts come out covered, white on black, inside the box
+    #[test]
+    fn core_text_draws() {
+        for c in ["中", "✓", "é", "ع"] {
+            let (cover, advance) = super::draw_text(c, 400, 32.0, 1.0, 40.0, 48, 64);
+            assert_eq!(cover.len(), 48 * 64);
+            let lit = cover.iter().filter(|&&v| v > 0).count();
+            assert!(lit > 0 && advance > 0.0, "{c} wasn't drawn: advance {advance}, {lit} lit");
+            // nothing below the baseline's room for these (40 px down, 64 high)
+            assert!(cover[63 * 48..].iter().all(|&v| v == 0), "{c} reaches the bottom row");
+        }
+        // heavier weights are no narrower; nothing is empty
+        let widths: Vec<f32> = [400, 600, 700].iter().map(|&w| super::text_width("3:34", w, 100.0)).collect();
+        assert!(widths[0] > 100.0 && widths[0] <= widths[1] && widths[1] <= widths[2], "{widths:?}");
+        assert_eq!(super::text_width("", 400, 100.0), 0.0);
+    }
+
+    #[test]
+    fn local_time_is_sane() {
+        let (year, month, day, weekday, hour, minute, second, ms) = super::local_time();
+        assert!(year >= 2026 && (1..=12).contains(&month) && (1..=31).contains(&day) && weekday < 7);
+        assert!(hour < 24 && minute < 60 && second < 61 && ms < 1000);
+        assert!(!super::time_zone().is_empty());
+    }
+
     /// This Mac's values: `cargo test --lib live_mac_text -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -283,12 +309,9 @@ mod tests {
         for weight in [400, 600, 700] {
             println!("width of 3:34 at 100 px, weight {weight}: {}", super::text_width("3:34", weight, 100.0));
         }
-        // a character JetBrains Mono lacks, drawn by the system: some cover, and an advance
         for c in ["中", "✓", "é"] {
             let (cover, advance) = super::draw_text(c, 400, 32.0, 1.0, 40.0, 48, 64);
-            let lit = cover.iter().filter(|&&v| v > 0).count();
-            println!("{c}: advance {advance:.1}, {lit} pixels covered");
-            assert!(lit > 0 && advance > 0.0, "{c} wasn't drawn");
+            println!("{c}: advance {advance:.1}, {} pixels covered", cover.iter().filter(|&&v| v > 0).count());
         }
     }
 }

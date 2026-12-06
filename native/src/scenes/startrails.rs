@@ -99,14 +99,14 @@ fn ridge(keys: &[(f64, f64)], amp: f64, seed: i32, cols: usize, h: f64, ch: f64)
 }
 
 pub fn startrails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    startrails_on(Some(gpu), to, opts)
+    Box::new(startrails_on(Some(gpu), to, opts))
 }
 /// The same drawn on the CPU
 pub fn startrails_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    Some(startrails_on(None, to, opts))
+    Some(Box::new(startrails_on(None, to, opts)))
 }
 
-fn startrails_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
+fn startrails_on(gpu: Device, to: Target, opts: &Opts) -> StarTrails {
     // palettes.js STARTRAILS: the stars (none: each its own temperature), rock, haze, the sky
     let (star, rock, haze, bg): (Option<Rgb>, Rgb, Rgb, Rgb) = match opts.get("tint").map(String::as_str) {
         Some("warm") => (Some([1.0, 0.9, 0.78]), [0.46, 0.4, 0.36], [0.6, 0.5, 0.42], [0.02, 0.014, 0.012]),
@@ -200,7 +200,7 @@ fn startrails_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (far_rock, far_chars) = (flat.len() as u32, chars.len() as u32);
     range(&mut flat, &mut chars, &near, rock, 1.0);
 
-    Box::new(StarTrails {
+    StarTrails {
         bg,
         pole_col: mixc(star.unwrap_or([0.95, 0.96, 1.0]), [1.0, 1.0, 1.0], 0.3),
         pole,
@@ -217,7 +217,7 @@ fn startrails_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
         fresh: Fresh::default(),
         lit: Vec::new(),
         lanterns: Vec::new(),
-    })
+    }
 }
 
 impl StarTrails {
@@ -258,6 +258,17 @@ impl StarTrails {
                 && let Some(star) = self.free_trail(t, hash((w.born.to_bits() % 100_003) as i32, 6 + w.i as i32, 0))
             {
                 self.lanterns.push((w.source.clone(), star));
+            }
+        }
+        // a star that has turned off the screen (over the top, or past a side)
+        // can't be rested on: its app moves to a free star in view
+        for k in 0..self.lanterns.len() {
+            let (x, y) = self.star_at(&self.stars[self.lanterns[k].1], t);
+            if y > 0.02 && x > 0.0 && x < self.aspect {
+                continue;
+            }
+            if let Some(star) = self.free_trail(t, hash(self.lanterns[k].1 as i32, 7, (t * 10.0) as i32)) {
+                self.lanterns[k].1 = star;
             }
         }
     }
@@ -393,5 +404,38 @@ impl StarTrails {
                 (x - sx).hypot(y - sy) < 0.035
             })
             .map(|l| l.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apps::Reaction;
+
+    /// A waiting app's star is always in view, so the cursor can rest on it:
+    /// over a whole turn of the sky, when its star goes over the top it moves (WS7-4)
+    #[test]
+    fn a_waiting_apps_star_stays_in_view() {
+        let to = Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w: 320, px_h: 180, dpr: 1.0 };
+        let mut s = startrails_on(None, to, &Opts::new());
+        let mut apps = Apps::default();
+        apps.on(Reaction::Lanterns(vec![("gmail".into(), [255, 0, 0]), ("slack".into(), [0, 255, 0])]), 0.0);
+        let (mut moved, mut last) = (0, Vec::new());
+        // a turn of the sky is 2 pi / RATE (about five minutes), at 1 s steps
+        for k in 0..(TAU / RATE) as i32 + 60 {
+            let now = k as f64;
+            s.react(&apps, now + 40.0, now);
+            assert_eq!(s.lanterns.len(), 2);
+            for l in &s.lanterns {
+                let (x, y) = s.star_at(&s.stars[l.1], now + 40.0);
+                assert!(y > 0.0 && x > 0.0 && x < s.aspect, "{}'s star at ({x:.2}, {y:.2}), out of view at {now} s", l.0);
+            }
+            let stars: Vec<usize> = s.lanterns.iter().map(|l| l.1).collect();
+            if !last.is_empty() && stars != last {
+                moved += 1;
+            }
+            last = stars;
+        }
+        assert!(moved > 0, "no star ever turned off the screen: the test sees nothing");
     }
 }

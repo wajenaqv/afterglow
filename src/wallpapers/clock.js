@@ -46,7 +46,7 @@ import { brandColours, paintGrid, parseHex, rowColour as colourOfRow } from "./c
 const GLOW = ["tube", "jelly", "eclipse"];
 const CRT = ["radar", "scope", "light", "heywajih", "phosphor", ...GLOW];
 const RENAMED = { phosphor: "tube", light: "jelly" };
-// ?all (tools/clocks.html) shows the switched-off ones too
+// ?all (was tools/clocks.html; now bun run sheets clocks) shows the switched-off ones too
 const OFFERED = params.has("all") ? [...STYLES, ...CRT] : WALL_STYLES;
 const asked = params.get("style");
 const STYLE = OFFERED.includes(asked) ? asked : (RENAMED[asked] ?? "heywajih");

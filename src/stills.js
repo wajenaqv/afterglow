@@ -3,9 +3,11 @@
 // page with its own graphics context, in this window), so a card shows a
 // still, and only the card under the cursor runs live (owner, 2026-12-03).
 //
-// A still is made once per wallpaper, options and renderer, in a hidden frame
-// with ?still (the same as "save a still", at card size), one at a time, the
-// cards on screen first. They are kept in IndexedDB between openings of the
+// A still is made once per wallpaper, options and renderer: natively when the
+// app can (previews.rs card_still, on the walls' graphics device), else in a
+// hidden frame with ?still (the same as "save a still", at card size); one at
+// a time, and only for cards on screen (WS5-3): the rest wait until they're
+// scrolled to (resume). They are kept in IndexedDB between openings of the
 // Settings window (which is made new each time), one per wallpaper; a new
 // build makes them again (__BUILD_ID__, vite.config.js), since wallpapers change.
 
@@ -82,8 +84,8 @@ export function startStills({ render, visible }) {
     busy = true;
     try {
       while (queue.size && visible()) {
-        const list = [...queue];
-        const card = list.find(onScreen) ?? list[0];
+        const card = [...queue].find(onScreen);
+        if (!card) break; // the rest when they're scrolled to
         queue.delete(card);
         await make(card);
       }
@@ -98,7 +100,7 @@ export function startStills({ render, visible }) {
       queue.add(card);
       run();
     },
-    /** the grid may be showing now: carry on */
+    /** the grid may be showing now, or was scrolled: carry on */
     resume: run,
   };
 }

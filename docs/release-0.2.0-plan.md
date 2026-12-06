@@ -85,7 +85,7 @@ The web CPU renderers in `src/wallpapers/*.js` are the reference for each port: 
 
 ### 3. Native by default on Windows (M)
 
-- Remove `AFTERGLOW_NATIVE`; the app always uses `native/`.
+- Remove `AFTERGLOW_NATIVE`; the app always uses `native/`. Done 2026-12-06: native is the default on Windows; `AFTERGLOW_NATIVE=0` forces the web wallpapers, and macOS still needs `=1` until WS4 has run on a Mac.
 - Monitor scales other than 100%, and mixed scales: text sizes, overlay positions, cursor mapping, the black hole's lines.
 - Monitors plugged in, unplugged, rotated, resolution changed while running.
 - Sleep and wake of the wall windows when covered, fullscreen games (Overwatch, CS2), battery, tray pause, OLED care's shift and cover seen live, rotation, the card's rest-to-pause run to the end.
@@ -119,13 +119,15 @@ Today Settings shows live previews, the corners page's picture and saved stills 
 - The corners page: the native picture of the showing wallpaper with the real overlay drawn on it, and clicks mapped back to corners.
 - Clock style tiles and the first-run wallpaper step: from the same preview source.
 - Save a still: rendered natively at the screen's physical size, with or without the overlay.
-- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures).
+- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures): `bun run sheets` (native/src/bin/sheets.rs, WS5-7).
 
 **Done when:** `src/wallpapers/` is no longer loaded anywhere in the app, and every Settings page that showed a wallpaper still does.
 
 ### 6. Edge strips, native (M)
 
 The edge light (waiting apps as light at a screen edge while windows cover the desktop) is still a see-through webview window per monitor. Move it into `native/`: a click-through, see-through, topmost strip window per covered monitor, the four looks (thread, glyphs, embers, tide), made on demand and gone 15 s after nothing waits. On macOS this also removes the need for Tauri's `macos-private-api`.
+
+Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported from `edgelight.js`) and `native/src/strips.rs` (layered click-through windows drawn on the CPU, no graphics device: two strips cost ~3.5 MB private and under 1% of a core at rest). `bun tools/edge-compare.js` draws web and native at the same moments: 39 of 40 the same (glyphs at 1x over black: 5.4% box difference, light within 1.4%). `scripts/windows/edge-native.ps1` tries it in a test copy. `AFTERGLOW_NATIVE=0` brings back the webview strips. macOS (WS6-3) takes the same API in a `strips_macos.rs`.
 
 **Done when:** all four looks match the web ones on both platforms and no webview is created for them.
 
@@ -143,7 +145,7 @@ The edge light (waiting apps as light at a screen edge while windows cover the d
 
 - Delete from the app: `wallpapers/*.html`, `src/wallpapers/` scene and renderer code, `host.js`, the wallpaper windows' webview path in `host.rs`, the WebGL settings.
 - Keep what Settings itself needs.
-- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them.
+- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them. Done 2026-12-06 (WS8-2): `bun run colours` makes it, and CI fails (`bun run colours -- --check`) while it is out of date, so palettes.js owns them for now. Removing the web engine must keep `palettes.js` and `clockcolours.js` (Settings' clock page uses them too); moving the colours into Rust for good is a later choice.
 - Update CLAUDE.md's "Rules for wallpapers": a new wallpaper needs a native GPU and a native CPU renderer that match.
 
 **Done when:** a release build contains no wallpaper JavaScript. The installer will likely grow, not shrink: the wallpaper JS is about 1.3 MB in `dist/`, and wgpu alone makes the native test program 6.5 MB. The gain is memory and CPU, not download size.
@@ -152,9 +154,9 @@ The edge light (waiting apps as light at a screen edge while windows cover the d
 
 - CI already builds `native/` on Windows and macOS (`src-tauri` depends on it). New: run its tests, and the GPU/CPU compare on a Windows runner without a GPU (which also tests the CPU path on every push).
 - Version 0.2.0 in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
-- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap.
+- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap. Settings part (WS9-2, 2026-12-06): every wallpaper, option, clock style and renderer 0.1.24 offered loads and reaches the native wallpaper (tests in settings.rs); 59 of 193 choices still have no native CPU version, so Rendering = CPU needs the web engine for them until WS1 covers them.
 - Release notes, README numbers, the website's claims (memory, CPU) from real measurements.
-- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it.
+- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it. Steps in `docs/way-back-to-0.1.24.md` (WS9-4, 2026-12-06); `scripts/windows/way-back.ps1` passes on Windows (0.1.24 -> 0.2.0 -> 0.1.24 -> 0.2.0 test copies, every setting kept). Not tried: the installer downgrade itself, the Mac.
 
 ### 10. Testing (L)
 

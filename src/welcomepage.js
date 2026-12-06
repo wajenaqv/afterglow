@@ -28,7 +28,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** choose(id): main.js's, shows a wallpaper; settings(): main.js's settings;
  * done(): after finishing (reloads the pages). Returns { show() } */
-export function startWelcome({ invoke, choose, settings, done }) {
+export function startWelcome({ invoke, pics = null, query = () => "", choose, settings, done }) {
   const page = $("#page-welcome");
   const body = $("#wl-body");
   const S = { step: 0, listener: null, listenedAt: 0, heard: "", corners: { clock: true, list: true, quiet: true }, ctrl: false, login: true };
@@ -41,6 +41,7 @@ export function startWelcome({ invoke, choose, settings, done }) {
     $("#wl-next").textContent = S.step === 0 ? "start" : S.step === STEPS.length - 1 ? "done" : S.step === 2 && !S.listener?.on ? "not now" : "next";
     $("#cmd").textContent = `setup ${STEPS[S.step].replace(" ", "-")}`;
     clearInterval(poll);
+    pics?.stop(); // a live tile goes with the step
     if (S.step === 0) body.innerHTML = welcome();
     if (S.step === 1) wallpaper();
     if (S.step === 2) apps();
@@ -53,15 +54,47 @@ export function startWelcome({ invoke, choose, settings, done }) {
     <p class="wl-lede">A live wallpaper that lights up when something's waiting for you. A minute to set up; you can change everything later in Settings.</p>
     <ul class="wl-list"><li>pick a wallpaper</li><li>let your apps light it up</li><li>put the clock and quiet in your corners</li></ul>`;
 
-  // ---- wallpaper: live previews only while this step shows ----
+  // ---- wallpaper: a still per tile, the one under the cursor live (WS5-5,
+  // DEC-3), drawn by the app (livepics.js). A tile the app can't draw
+  // natively shows its web wallpaper live, as before. Only while this step shows.
   function wallpaper() {
     const showing = settings().wallpaper;
     body.innerHTML = `<h2>Pick a wallpaper</h2>
       <p class="wl-lede">It shows on every monitor as soon as you pick it. There are ${WALLPAPERS.length} in Settings; here are a few to start.</p>
       <div class="wl-tiles">${STARTERS.map((id) => {
         const w = WALLPAPERS.find((x) => x.id === id);
-        return `<button type="button" class="wl-tile" data-wall="${id}" aria-pressed="${id === showing}"><iframe tabindex="-1" aria-hidden="true" src="/wallpapers/${id}.html?preview&hover=0"></iframe><span class="wl-name"><span>${esc(w?.name.toLowerCase() ?? id)}</span><span class="wl-on">${id === showing ? "● showing" : ""}</span></span></button>`;
+        return `<button type="button" class="wl-tile" data-wall="${id}" aria-pressed="${id === showing}"><span class="wl-pic"><img alt="" /><canvas></canvas></span><span class="wl-name"><span>${esc(w?.name.toLowerCase() ?? id)}</span><span class="wl-on">${id === showing ? "● showing" : ""}</span></span></button>`;
       }).join("")}</div>`;
+    for (const tile of $$(".wl-tile", body)) {
+      const pic = $(".wl-pic", tile);
+      const w = Math.max(16, Math.min(960, Math.round(pic.getBoundingClientRect().width * devicePixelRatio)));
+      const h = Math.round((w * 10) / 16);
+      const web = () => {
+        pic.innerHTML = `<iframe tabindex="-1" aria-hidden="true" src="/wallpapers/${tile.dataset.wall}.html?preview&hover=0"></iframe>`;
+      };
+      if (!pics) {
+        web();
+        continue;
+      }
+      pics
+        .still(tile.dataset.wall, query(), w, h)
+        .then((blob) => {
+          const img = $("img", pic);
+          if (img) img.src = URL.createObjectURL(blob);
+        })
+        .catch(web);
+      const canvas = $("canvas", pic);
+      canvas.width = w;
+      canvas.height = h;
+      tile.addEventListener("pointerenter", () => {
+        if ($("canvas", pic)) pics.live(canvas, tile.dataset.wall, query(), () => tile.classList.add("live"));
+      });
+      tile.addEventListener("pointerleave", () => {
+        if (!tile.classList.contains("live") && !$("canvas", pic)) return;
+        tile.classList.remove("live");
+        pics.stop();
+      });
+    }
   }
 
   // ---- your apps: the notification listener, and a real message to check ----
@@ -195,6 +228,7 @@ export function startWelcome({ invoke, choose, settings, done }) {
     },
     leave() {
       clearInterval(poll);
+      pics?.stop();
       body.innerHTML = ""; // the live previews go with it
     },
   };

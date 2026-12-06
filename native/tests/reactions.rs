@@ -157,6 +157,13 @@ fn echo_swells_a_waiting_apps_light() {
         let (before, top) = (diff(&with[0], &without[0]), diff(&with[1], &without[1]));
         println!("{:18} echo: before it {:.3}, at its top {:.3} (lighter by {:.3})", scene.name, before.size, top.size, top.light);
         let floor = SEEN.max(before.size * 3.0);
+        // magnet opts out, as on the web (magnet.js trackApps echo: false): a waiting app is a charge
+        if scene.name == "magnet" {
+            if top.size >= floor {
+                p.add(scene.name, format!("echoes ({:.3}), but magnet opts out of echo", top.size));
+            }
+            continue;
+        }
         if top.size < floor {
             p.add(scene.name, format!("no change at the top of an echo ({:.3}, lighter by {:.3}; before it {:.3})", top.size, top.light, before.size));
         }
