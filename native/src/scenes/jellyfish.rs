@@ -383,7 +383,7 @@ fn make(gpu: Device, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
     for j in &mut jellies {
         j.samples = template(j, size);
     }
-    let font = FontSize { rows: 105.0, min: 6.0, max: 12.0, line: 1.02 };
+    let font = FontSize { rows: 105.0, min: 6.0, max: 12.0, line: 1.02 }.free_in_still(opts);
     let glyphs = ".'`:|!:;.:-=+*oO#%@░▒▓";
     let draws = match gpu {
         Some(gpu) => Draws::Gpu(Box::new(gpu_side(gpu, to, dims, glyphs, &jellies, &snow))),
