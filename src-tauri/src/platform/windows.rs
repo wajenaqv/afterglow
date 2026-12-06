@@ -62,10 +62,197 @@ unsafe extern "system" fn find_worker(top: HWND, out: LPARAM) -> BOOL {
     true.into()
 }
 
-/// Re-applies the current desktop wallpaper so Explorer repaints it; without
-/// this the last AfterGlow frame stays on the desktop after quitting.
-/// (Same image, not saved to the user's settings.)
+// ---- the system wallpaper while AfterGlow runs (syswall.rs) ----
+//
+// Each monitor gets a still of the wallpaper showing through Windows' own
+// per-monitor wallpaper interface (IDesktopWallpaper, the one Settings uses),
+// so Explorer has it to show whenever our walls are closed. The user's own
+// pictures, per monitor, and how they're fitted go to `desktop-backup.json`
+// in the config folder first and come back on quit. A slideshow or Windows
+// spotlight is left alone (putting one back by hand would lose it). Windows'
+// lock screen has its own picture and isn't touched.
+//
+// The backup stays until it has been put back, so after a crash the next
+// start keeps it rather than backing up our still. A picture the user picks
+// in Settings while AfterGlow runs becomes the new backup the next time the
+// wallpaper changes.
+
+static DESKTOP_DIR: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// At start: where the backup lives (see above)
+pub fn init_desktop(dir: &std::path::Path) {
+    *DESKTOP_DIR.lock().unwrap() = Some(dir.to_path_buf());
+}
+
+fn desktop_wallpaper() -> Option<windows::Win32::UI::Shell::IDesktopWallpaper> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+    unsafe {
+        // (already set up on the main thread: that answer is fine too)
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        match CoCreateInstance(&windows::Win32::UI::Shell::DesktopWallpaper, None, CLSCTX_ALL) {
+            Ok(dw) => Some(dw),
+            Err(e) => {
+                crate::alog!("afterglow: system wallpaper: Windows' wallpaper interface isn't there ({e})");
+                None
+            }
+        }
+    }
+}
+
+/// A string Windows allocated for us, read and freed
+fn take_string(p: windows::core::PWSTR) -> String {
+    unsafe {
+        let s = p.to_string().unwrap_or_default();
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const c_void));
+        s
+    }
+}
+
+/// The monitors Windows has a wallpaper for: (its id, its rectangle in
+/// physical px); monitors that aren't attached have no rectangle and are left out
+fn wallpaper_monitors(dw: &windows::Win32::UI::Shell::IDesktopWallpaper) -> Vec<(String, RECT)> {
+    let mut out = Vec::new();
+    unsafe {
+        let n = dw.GetMonitorDevicePathCount().unwrap_or(0);
+        for i in 0..n {
+            let Ok(id) = dw.GetMonitorDevicePathAt(i) else { continue };
+            let id = take_string(id);
+            let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+            if let Ok(r) = dw.GetMonitorRECT(PCWSTR(wide.as_ptr())) {
+                if r.right > r.left && r.bottom > r.top {
+                    out.push((id, r));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Windows 11's kind of background: 0 picture, 1 solid colour, 2 slideshow,
+/// 3 Windows spotlight (as Settings writes it)
+fn background_type() -> Option<u32> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut value: u32 = 0;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers"),
+            w!("BackgroundType"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+        .is_ok()
+        .then_some(value)
+    }
+}
+
+/// Is this path one of our pictures (in the config folder)?
+fn is_ours(path: &str, dir: &std::path::Path) -> bool {
+    !path.is_empty() && path.to_lowercase().starts_with(&dir.to_string_lossy().to_lowercase())
+}
+
+/// Back up the user's own wallpaper (when it shows) and give each monitor
+/// the picture made for its size (or the first).
+pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::PathBuf)]) {
+    use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DWPOS_FILL};
+    if pictures.is_empty() {
+        return;
+    }
+    let Some(dw) = desktop_wallpaper() else { return };
+    let monitors = wallpaper_monitors(&dw);
+    if monitors.is_empty() {
+        return;
+    }
+    let backup = dir.join("desktop-backup.json");
+    unsafe {
+        let current: Vec<(String, String)> = monitors.iter().map(|(id, _)| (id.clone(), dw.GetWallpaper(PCWSTR(wide(id).as_ptr())).map(take_string).unwrap_or_default())).collect();
+        let any_ours = current.iter().any(|(_, p)| is_ours(p, dir));
+        // the user's own shows (or nothing was backed up yet): back it up
+        if !any_ours || !backup.exists() {
+            let kind = background_type().unwrap_or(0);
+            let slideshow = dw.GetStatus().is_ok_and(|s| s.0 & DSS_SLIDESHOW.0 != 0);
+            if !any_ours && (kind > 1 || slideshow) {
+                crate::alog!("afterglow: system wallpaper: the desktop is a slideshow or Windows spotlight; left alone");
+                return;
+            }
+            let saved = serde_json::json!({
+                "kind": kind,
+                "position": dw.GetPosition().map(|p| p.0).unwrap_or(DWPOS_FILL.0),
+                "monitors": current.iter().filter(|(_, p)| !is_ours(p, dir)).map(|(id, p)| serde_json::json!({ "id": id, "path": p })).collect::<Vec<_>>(),
+            });
+            if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&backup, saved.to_string())) {
+                crate::alog!("afterglow: system wallpaper: could not back up the wallpaper ({e}); left alone");
+                return;
+            }
+        }
+        let _ = dw.SetPosition(DWPOS_FILL);
+        for (id, r) in &monitors {
+            let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+            let picture = &pictures.iter().find(|p| p.0 == w && p.1 == h).unwrap_or(&pictures[0]).2;
+            if let Err(e) = dw.SetWallpaper(PCWSTR(wide(id).as_ptr()), PCWSTR(wide(&picture.to_string_lossy()).as_ptr())) {
+                crate::alog!("afterglow: system wallpaper: could not set it on a monitor ({e})");
+            }
+        }
+    }
+}
+
+/// On quit, or when AfterGlow should leave it alone: the user's own
+/// wallpaper back from the backup; with none, the current one painted again
+/// (otherwise the last AfterGlow frame stays on the desktop after quitting).
 pub fn restore_desktop() {
+    let dir = DESKTOP_DIR.lock().unwrap().clone();
+    let backup = dir.as_ref().map(|d| d.join("desktop-backup.json"));
+    let saved = backup.as_ref().and_then(|b| std::fs::read_to_string(b).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    match saved {
+        Some(saved) if put_back(&saved) => {
+            if let Some(b) = backup {
+                let _ = std::fs::remove_file(b);
+            }
+        }
+        _ => repaint_desktop(),
+    }
+}
+
+/// The backed-up pictures and fit, back on their monitors
+fn put_back(saved: &serde_json::Value) -> bool {
+    use windows::Win32::UI::Shell::DESKTOP_WALLPAPER_POSITION;
+    use windows::Win32::UI::WindowsAndMessaging::{SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
+    let Some(dw) = desktop_wallpaper() else { return false };
+    let paths: Vec<(String, String)> = saved["monitors"].as_array().map(|a| a.iter().map(|m| (m["id"].as_str().unwrap_or_default().to_string(), m["path"].as_str().unwrap_or_default().to_string())).collect()).unwrap_or_default();
+    unsafe {
+        if let Some(p) = saved["position"].as_i64() {
+            let _ = dw.SetPosition(DESKTOP_WALLPAPER_POSITION(p as i32));
+        }
+        let first = paths.first().map(|p| p.1.clone()).unwrap_or_default();
+        if paths.iter().all(|p| p.1 == first) {
+            // one picture everywhere (or none: a solid colour): the way
+            // Settings sets it, saved
+            let mut path = wide(&first);
+            if let Err(e) = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(path.as_mut_ptr() as *mut c_void), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) {
+                crate::alog!("afterglow: system wallpaper: could not put yours back ({e})");
+                return false;
+            }
+        } else {
+            let attached: Vec<String> = wallpaper_monitors(&dw).into_iter().map(|m| m.0).collect();
+            for (id, path) in paths.iter().filter(|p| attached.contains(&p.0)) {
+                let _ = dw.SetWallpaper(PCWSTR(wide(id).as_ptr()), PCWSTR(wide(path).as_ptr()));
+            }
+        }
+    }
+    crate::alog!("afterglow: system wallpaper: yours put back");
+    true
+}
+
+/// Re-applies the current desktop wallpaper so Explorer repaints it.
+/// (Same image, not saved to the user's settings.)
+fn repaint_desktop() {
     unsafe {
         let mut path = [0u16; 260];
         if SystemParametersInfoW(

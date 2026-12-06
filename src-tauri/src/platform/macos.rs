@@ -45,11 +45,13 @@ pub fn watch_menus(f: fn(bool)) {
     }
 }
 
-// ---- a black system wallpaper while AfterGlow runs ----
+// ---- the system wallpaper while AfterGlow runs (syswall.rs) ----
 //
-// Mission Control and the Space-switch slide draw macOS's own copy of the
-// system wallpaper, never desktop-level windows like ours. So while AfterGlow
-// runs, the system wallpaper is plain black, matching the scenes' black.
+// Mission Control, the Space-switch slide and the lock screen draw macOS's
+// own system wallpaper, never desktop-level windows like ours. So while
+// AfterGlow runs, the system wallpaper is a still of the wallpaper showing
+// (or plain black, by choice): the lock screen then shows AfterGlow's
+// picture, not black.
 //
 // Restoring: the public API (desktopImageURLForScreen:) can't describe the
 // dynamic / Aerial wallpapers of macOS 14+ (it gives a still placeholder), so
@@ -57,16 +59,23 @@ pub fn watch_menus(f: fn(bool)) {
 // store (~/Library/Application Support/com.apple.wallpaper/Store/Index.plist,
 // undocumented) is copied aside first and put back on quit, then
 // WallpaperAgent is restarted to read it. Tested on macOS 26.6; if a future
-// macOS moves the store, black_desktop does nothing rather than risk losing
+// macOS moves the store, set_desktop does nothing rather than risk losing
 // the user's wallpaper.
 //
 // The backup stays in AfterGlow's config folder until quit, so after a crash
-// the next launch keeps the original backup instead of backing up "black".
+// the next launch keeps the original backup instead of backing up our still.
 // (A wallpaper picked in System Settings while AfterGlow runs is replaced by
 // the backup on quit.)
 
 static BACKUP: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-const BLACK_PNG: &[u8] = include_bytes!("../../assets/black.png");
+/// The pictures to show, each for screens of its size in pixels
+static PICTURES: std::sync::Mutex<Vec<(u32, u32, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// At start: where the backup lives, so one left by a crash is put back on
+/// quit even when nothing is set this time
+pub fn init_desktop(dir: &std::path::Path) {
+    let _ = BACKUP.set(dir.join("wallpaper-store-backup.plist"));
+}
 
 fn wallpaper_store() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -74,9 +83,13 @@ fn wallpaper_store() -> Option<std::path::PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Back up the system wallpaper (once) and set every display to black.
+/// Back up the system wallpaper (once) and show `pictures` on every display:
+/// each display gets the one made for its size in pixels (or the first).
 /// `dir` is AfterGlow's config folder. Main thread only (NSWorkspace).
-pub fn black_desktop(dir: &std::path::Path) {
+pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::PathBuf)]) {
+    if pictures.is_empty() {
+        return;
+    }
     let Some(store) = wallpaper_store() else {
         crate::alog!("afterglow: no wallpaper store found; leaving the system wallpaper alone");
         return;
@@ -89,46 +102,41 @@ pub fn black_desktop(dir: &std::path::Path) {
         }
     }
     let _ = BACKUP.set(backup);
-    let black = dir.join("black.png");
-    if std::fs::write(&black, BLACK_PNG).is_err() {
-        return;
-    }
-    let _ = BLACK.set(black);
-    set_black(false);
+    *PICTURES.lock().unwrap() = pictures.iter().map(|(w, h, p)| (*w, *h, p.to_string_lossy().into_owned())).collect();
+    set_pictures(false);
 }
-
-static BLACK: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// setDesktopImageURL only changes the Space you're on, so the host calls
-/// this about once a second (main thread): a Space that isn't black yet
-/// becomes black when you first switch to it. (All Spaces are in the one
-/// store, so the backup restores them all.)
-pub fn keep_desktop_black() {
-    if BLACK.get().is_some() {
-        set_black(true);
-    }
+/// this about once a second (main thread): a Space that doesn't show our
+/// picture yet gets it when you first switch to it. (All Spaces are in the
+/// one store, so the backup restores them all.)
+pub fn keep_desktop() {
+    set_pictures(true);
 }
 
-/// Set the black picture on every display; with `only_if_needed`, only
-/// where the current picture is something else. Main thread only.
-fn set_black(only_if_needed: bool) {
+/// Set each display's picture; with `only_if_needed`, only where the
+/// current picture is something else. Main thread only.
+fn set_pictures(only_if_needed: bool) {
     use objc2::class;
-    let Some(black) = BLACK.get() else { return };
-    let black_str = black.to_string_lossy().into_owned();
+    let pictures = PICTURES.lock().unwrap().clone();
+    if pictures.is_empty() {
+        return;
+    }
     unsafe {
-        let path = std::ffi::CString::new(black_str.as_bytes()).unwrap();
-        let ns_path: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: path.as_ptr()];
-        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: ns_path];
         let options: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
         let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
         let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
-        if url.is_null() || options.is_null() || workspace.is_null() || screens.is_null() {
+        if options.is_null() || workspace.is_null() || screens.is_null() {
             return;
         }
         let (workspace, screens) = (&*workspace, &*screens);
         let n: usize = msg_send![screens, count];
         for i in 0..n {
             let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+            let frame: CGRect = msg_send![&*screen, frame];
+            let scale: f64 = msg_send![&*screen, backingScaleFactor];
+            let (w, h) = ((frame.size.width * scale).round() as u32, (frame.size.height * scale).round() as u32);
+            let mine = &pictures.iter().find(|p| p.0 == w && p.1 == h).unwrap_or(&pictures[0]).2;
             if only_if_needed {
                 // the current picture's file path, compared with ours
                 let current: *mut AnyObject = msg_send![workspace, desktopImageURLForScreen: screen];
@@ -136,24 +144,35 @@ fn set_black(only_if_needed: bool) {
                     let p: *mut AnyObject = msg_send![&*current, path];
                     if !p.is_null() {
                         let c: *const c_char = msg_send![&*p, UTF8String];
-                        if !c.is_null() && std::ffi::CStr::from_ptr(c).to_string_lossy() == black_str {
+                        if !c.is_null() && std::ffi::CStr::from_ptr(c).to_string_lossy() == *mine {
                             continue;
                         }
                     }
                 }
             }
+            let Ok(path) = std::ffi::CString::new(mine.as_bytes()) else { continue };
+            let ns_path: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: path.as_ptr()];
+            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: ns_path];
+            if url.is_null() {
+                continue;
+            }
             let mut error: *mut AnyObject = std::ptr::null_mut();
             let ok: bool = msg_send![workspace, setDesktopImageURL: url, forScreen: screen, options: options, error: &mut error];
             if !ok {
-                crate::alog!("afterglow: could not set a black wallpaper on display {i}");
+                crate::alog!("afterglow: could not set the system wallpaper on display {i}");
             }
         }
     }
 }
 
-/// On quit: put the user's wallpaper back (see black_desktop).
+/// On quit, or when AfterGlow should leave it alone: put the user's
+/// wallpaper back (see set_desktop).
 pub fn restore_desktop() {
+    PICTURES.lock().unwrap().clear();
     let (Some(backup), Some(store)) = (BACKUP.get(), wallpaper_store()) else { return };
+    if !backup.exists() {
+        return;
+    }
     match std::fs::copy(backup, &store) {
         Ok(_) => {
             // WallpaperAgent only reads the store when it starts; launchd

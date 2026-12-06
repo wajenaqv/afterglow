@@ -40,6 +40,7 @@ mod nowplaying;
 mod platform;
 mod previews;
 mod settings;
+mod syswall;
 mod signals;
 mod tray;
 mod updates;
@@ -135,6 +136,7 @@ pub fn run() {
             nowplaying::set_now_playing,
             nowplaying::now_playing_toggle,
             settings::set_theme,
+            syswall::set_system_wallpaper,
             settings::set_oled,
             settings::set_echo,
             updates::update_state,
@@ -154,6 +156,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+            syswall::init(app.handle());
             host::start(app.handle())?;
             tray::build(app.handle())?;
             awake::start(app.handle());

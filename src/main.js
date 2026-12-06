@@ -93,6 +93,9 @@ function standIn(cmd, a) {
     case "set_theme":
       s.theme = a.theme;
       return save();
+    case "set_system_wallpaper":
+      s.system_wallpaper = a.mode;
+      return save();
     case "set_echo":
       s.echo = a.on;
       return save();
@@ -788,6 +791,25 @@ themeButtons.forEach((b) =>
   }),
 );
 
+// ---- the system wallpaper while AfterGlow runs (syswall.rs) ----
+const syswallButtons = $("#syswall button");
+function showSyswall(mode) {
+  syswallButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === mode)));
+}
+syswallButtons.forEach((b) =>
+  b.addEventListener("click", async () => {
+    const before = syswallButtons.find((x) => x.getAttribute("aria-pressed") === "true")?.dataset.v ?? "still";
+    showSyswall(b.dataset.v);
+    try {
+      await invoke("set_system_wallpaper", { mode: b.dataset.v });
+      $("#general-note").textContent = "";
+    } catch (e) {
+      showSyswall(before);
+      $("#general-note").textContent = String(e);
+    }
+  }),
+);
+
 // =========================== load ===========================
 // Fill every page from what's saved. Again when the window comes back to
 // the front, so changes made in the tray menu show here too.
@@ -802,6 +824,7 @@ async function load() {
   paintPerfHints();
   showRotation(saved.rotate);
   showTheme(saved.theme ?? "dark");
+  showSyswall(saved.system_wallpaper ?? "still");
   clockPage.show(saved.clock);
   oledBox.checked = saved.oled ?? false;
   echoBox.checked = saved.echo ?? false;

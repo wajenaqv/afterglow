@@ -1,6 +1,9 @@
 // The per-OS part of the wallpaper host. Each OS file provides:
+//   init_desktop(dir)            at start: where the wallpaper backup lives
+//   set_desktop(dir, pictures)   the system wallpaper while AfterGlow runs
+//                                (syswall.rs), the user's own backed up first
 //   restore_desktop()            on quit (or when the walls can't draw):
-//                                repaint the normal wallpaper
+//                                the user's own wallpaper back, repainted
 //   fullscreen_app_in_front()    a fullscreen app, game or presentation is up
 //   on_battery()                 running on battery power
 //   has_battery()                this computer has a battery at all
@@ -40,6 +43,8 @@ pub use self::media_macos::*;
 // Anything else (Linux): no desktop integration yet, windows stay normal
 #[cfg(not(any(windows, target_os = "macos")))]
 mod other {
+    pub fn init_desktop(_dir: &std::path::Path) {}
+    pub fn set_desktop(_dir: &std::path::Path, _pictures: &[(u32, u32, std::path::PathBuf)]) {}
     pub fn restore_desktop() {}
     pub fn fullscreen_app_in_front() -> bool {
         false

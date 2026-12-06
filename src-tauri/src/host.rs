@@ -134,9 +134,16 @@ fn menu_tracking(open: bool) {
     });
 }
 
-pub fn stop(_app: &AppHandle) {
+pub fn stop(app: &AppHandle) {
     crate::nativewall::close();
     platform::restore_desktop();
+    crate::syswall::forget_all(app);
+}
+
+/// Each monitor's size in physical px and its scale (syswall.rs draws a
+/// still for each size)
+pub(crate) fn screen_sizes(app: &AppHandle) -> Vec<(u32, u32, f64)> {
+    app.state::<Host>().screens.lock().unwrap().iter().map(|s| (s.w, s.h, s.scale)).collect()
 }
 
 /// The cursor: physical px on Windows; points on macOS, which lays its
@@ -244,12 +251,9 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
     open_native(app);
-    // macOS: a black system wallpaper for Mission Control / Space switches,
-    // also on displays plugged in later (this runs on every rebuild)
-    #[cfg(target_os = "macos")]
-    if let Ok(dir) = app.path().app_config_dir() {
-        platform::black_desktop(&dir);
-    }
+    // the system wallpaper: a still of this one, also on displays plugged in
+    // later (this runs on every rebuild)
+    crate::syswall::apply(app);
     Ok(())
 }
 
@@ -378,6 +382,8 @@ pub fn show_wallpaper(app: &AppHandle) {
         let fps = app.state::<Host>().settings.lock().unwrap().fps;
         if !crate::nativewall::scene(&showing.wall, &showing.query, fps) {
             rebuild(app);
+        } else {
+            crate::syswall::apply(app);
         }
     } else {
         let why = crate::nativewall::why_not(&showing.wall, &showing.query).unwrap_or_default();
@@ -611,7 +617,7 @@ fn fullscreen_loop(app: AppHandle) {
         tick += 1;
         // (not while the menu is open: the check waits on the window server)
         if tick % 4 == 0 && !app.state::<Host>().menu_busy.load(Ordering::SeqCst) {
-            let _ = app.run_on_main_thread(platform::keep_desktop_black);
+            let _ = app.run_on_main_thread(platform::keep_desktop);
         }
         let walls = app.state::<Host>().walls.lock().unwrap().clone();
         for wall in walls {

@@ -157,7 +157,7 @@ pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Result<(Vec<u8>, String), String> {
     use afterglow_native::offscreen::{self, Drawn, Offscreen};
     let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
     // on the walls' graphics device (or the CPU) if it can; else a device for this one still
@@ -170,7 +170,7 @@ fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Res
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn draw_still(_id: &str, _query: &str, _w: u32, _h: u32, _scale: f32, _at: f64) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn draw_still(_id: &str, _query: &str, _w: u32, _h: u32, _scale: f32, _at: f64) -> Result<(Vec<u8>, String), String> {
     Err("no native wallpapers on this system".into())
 }
 

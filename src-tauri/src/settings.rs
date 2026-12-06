@@ -96,6 +96,9 @@ pub struct Settings {
     /// New installs start dark; a settings file from before themes stays green
     #[serde(default = "theme_before_themes")]
     pub theme: String,
+    /// The system's own wallpaper while AfterGlow runs: "still" (of the wallpaper
+    /// showing), "black" or "mine" (syswall.rs)
+    pub system_wallpaper: String,
 }
 
 /// The frame rates on offer (Settings → performance)
@@ -153,6 +156,7 @@ impl Default for Settings {
             jobs: Default::default(),
             check_updates: true,
             theme: "dark".into(),
+            system_wallpaper: "still".into(),
         }
     }
 }
@@ -235,6 +239,9 @@ fn tidy(mut s: Settings) -> Settings {
     }
     if !RENDERERS.contains(&s.renderer.as_str()) {
         s.renderer = "auto".into();
+    }
+    if !crate::syswall::MODES.contains(&s.system_wallpaper.as_str()) {
+        s.system_wallpaper = "still".into();
     }
     if !THEMES.contains(&s.theme.as_str()) {
         s.theme = "dark".into();
