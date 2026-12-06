@@ -56,6 +56,8 @@ pub struct Apps {
     /// now and then, so its colour is noticed. Planned echoes: source, when, how strong
     echo_on: bool,
     echoes: Vec<(String, f64, f64)>,
+    /// reduce motion is on: no echoes (light only, but still motion)
+    pub quiet: bool,
 }
 
 /// An echo: brighter by this much at its top, and a quarter whiter
@@ -174,7 +176,7 @@ impl Apps {
     }
     /// How far into an echo a waiting app is, 0..1
     pub fn echo(&self, source: &str, now: f64) -> f32 {
-        if !self.echo_on {
+        if !self.echo_on || self.quiet {
             return 0.0;
         }
         match self.echoes.iter().find(|e| e.0 == source && now >= e.1 && now < e.1 + ECHO_LEN) {

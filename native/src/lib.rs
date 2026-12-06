@@ -13,6 +13,7 @@
 pub mod apps;
 pub mod cpu;
 pub mod headless;
+pub mod motion;
 pub mod noise;
 pub mod gpu;
 pub mod scenes;
