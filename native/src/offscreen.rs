@@ -270,7 +270,10 @@ mod tests {
         let (a, b) = (headless::measure(&gpu.rgba, w, h), headless::measure(&cpu.rgba, w, h));
         assert!((a.light / b.light - 1.0).abs() < 0.03, "light {} vs {}", a.light, b.light);
         // a wallpaper without a CPU version is drawn on the graphics card even when CPU is asked for
-        assert!(matches!(off.still("satin", &opts(&[("render", "cpu")]), 64, 64, 1.0, 30.0).unwrap().on, Drawn::Gpu(_)));
+        // (whichever has none yet: WS1 keeps adding them)
+        if let Some(name) = crate::scenes::ALL.iter().map(|s| s.name).find(|n| !cpu_can_draw(n, &Opts::new())) {
+            assert!(matches!(off.still(name, &opts(&[("render", "cpu")]), 64, 64, 1.0, 30.0).unwrap().on, Drawn::Gpu(_)));
+        }
         let mut p = off.preview("satin", &Opts::new(), 192, 108, 1.0).unwrap();
         let (mut one, mut two) = (Vec::new(), Vec::new());
         p.frame(&mut off, 30.0, &mut one);
