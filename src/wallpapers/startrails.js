@@ -205,6 +205,16 @@ onReaction((r) => {
     lanterns = next;
   }
 });
+// A waiting app whose star has turned off the screen (over the top, or past a
+// side) can't be rested on: it moves to a free star in view
+function keepLanternsInView(t) {
+  for (const l of lanterns) {
+    const [x, y] = starAt(STARS[l.star], t);
+    if (y > 0.02 && x > 0 && x < A) continue;
+    const pool = usableTrails(t).filter(({ i }) => !lanterns.some((o) => o.star === i) && !lit.some((p) => p.star === i));
+    if (pool.length) l.star = pool[Math.floor(Math.random() * pool.length)].i;
+  }
+}
 function watchHover(t) {
   if (!HOVER || !pointer.on || !lanterns.length) return void (overSince = null);
   const X = pointer.x / H, Y = pointer.y / H;
@@ -432,6 +442,7 @@ function render(now) {
   nowT = t;
   const flash = Math.max(0, 1 - (t - flashAt) / 0.8);
   lit = lit.filter((p) => t - p.t0 < p.tau * 6);
+  keepLanternsInView(t);
   watchHover(t);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = rgb(PAL.bg);
