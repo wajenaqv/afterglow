@@ -201,19 +201,38 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
             }
             continue;
         }
-        let (m, mut bitmap) = font.rasterize(chr, px);
-        // its ink evened out against Chrome's, glyph by glyph (ink.rs)
-        if let Some(kg) = crate::ink::correction(font_bytes, px, chr) {
-            for v in &mut bitmap {
-                *v = crate::ink::apply(*v, kg);
+        // (left, top, width, height, coverage): where the bitmap sits in the slot
+        let (left, top, bw, bh, bitmap) = match crate::ink::correction(font_bytes, px, chr) {
+            // its ink evened out against Chrome's, glyph by glyph (ink.rs): shifted, then curved
+            Some(fix) => {
+                // a cell shows only its first cw x ch pixels: shift only if that keeps as much ink in sight
+                let (cell_w, cell_h) = ((d.cw * d.dpr).round() as i32, (d.ch * d.dpr).round() as i32);
+                let seen = |(l, t, w, _, b): &(i32, i32, usize, usize, Vec<u8>)| -> f32 {
+                    let (mut all, mut shown) = (0.0, 0.0);
+                    for (i, &v) in b.iter().enumerate() {
+                        let (x, y) = (l + (i % w) as i32, baseline + t + (i / w) as i32);
+                        all += v as f32;
+                        if x >= 0 && x < cell_w && y >= 0 && y < cell_h {
+                            shown += v as f32;
+                        }
+                    }
+                    if all > 0.0 { shown / all } else { 1.0 }
+                };
+                let moved = crate::ink::shifted(&font, chr, px, fix.dx);
+                let plain = crate::ink::shifted(&font, chr, px, 0);
+                let ((l, t, w, h, b), k, g) = if fix.dx == 0 || seen(&moved) >= seen(&plain) - 0.001 { (moved, fix.k, fix.g) } else { (plain, fix.k0, fix.g0) };
+                (l, baseline + t, w, h, b.iter().map(|&v| crate::ink::apply(v, k, g)).collect())
             }
-        }
-        let top = baseline - m.ymin - m.height as i32;
-        for y in 0..m.height {
-            for x in 0..m.width {
-                let (ax, ay) = (x as i32 + m.xmin, y as i32 + top);
+            None => {
+                let (m, b) = font.rasterize(chr, px);
+                (m.xmin, baseline - m.ymin - m.height as i32, m.width, m.height, b)
+            }
+        };
+        for y in 0..bh {
+            for x in 0..bw {
+                let (ax, ay) = (x as i32 + left, y as i32 + top);
                 if ax >= 0 && (ax as usize) < slot_w && ay >= 0 && (ay as usize) < slot_h {
-                    pixels[ay as usize * aw + slot * slot_w + ax as usize] = bitmap[y * m.width + x];
+                    pixels[ay as usize * aw + slot * slot_w + ax as usize] = bitmap[y * bw + x];
                 }
             }
         }
