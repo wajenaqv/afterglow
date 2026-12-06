@@ -11,10 +11,9 @@
 //!
 //! Lengths in screen heights; the order strands are added decides who gets the room.
 
-use super::Target;
+use super::{Device, Out, Target};
 use super::impossible::FINE;
 use super::night::{Flags, Grid};
-use crate::gpu::Gpu;
 use crate::noise::{hash, sstep};
 
 /// thin strokes by direction, then by light
@@ -91,8 +90,9 @@ fn glyph(dx: f64, dy: f64, fy: f64) -> u8 {
 
 impl Strands {
     /// `count`: strand ids run below it; at most `most` are drawn at once
-    pub fn new(gpu: &Gpu, to: Target, name: &str, count: usize, most: usize) -> Strands {
-        let grid = Grid::new(Some(gpu), to, name, FINE, GLYPHS, Flags::default());
+    /// `gpu`: None draws on the CPU
+    pub fn new(gpu: Device, to: Target, name: &str, count: usize, most: usize) -> Strands {
+        let grid = Grid::new(gpu, to, name, FINE, GLYPHS, Flags::default());
         let d = grid.dims();
         let (cols, rows) = (grid.cols, grid.rows);
         let (cw_h, ch_h, aspect) = ((d.cw / d.h) as f64, (d.ch / d.h) as f64, (d.w / d.h) as f64);
@@ -320,7 +320,7 @@ impl Strands {
         }
     }
 
-    pub fn end(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f32) {
+    pub fn end(&mut self, out: &mut Out, t: f32) {
         self.fresh = false;
         self.grid.clear();
         // only the cells drawn last time need clearing
@@ -332,6 +332,6 @@ impl Strands {
             self.draw_strand(n);
         }
         self.ink();
-        self.grid.draw(gpu, target, t);
+        self.grid.draw_to(out, t);
     }
 }
