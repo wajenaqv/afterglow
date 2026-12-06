@@ -16,6 +16,7 @@
 //   endpoint.rs  the local endpoint for signals (POST 127.0.0.1:47811/signal)
 //   connectors/  watchers that turn other apps' activity into signals
 //   extras.rs    wallpaper rotation and saving a still as a PNG
+//   previews.rs  Settings' wallpaper cards drawn natively (stills, the one under the cursor live)
 //   updates.rs   in-app updates: daily check, the tray line, restart to update
 //   platform/    the per-OS part of putting a window behind the desktop icons
 //   logfile.rs   the log (afterglow.log in the settings folder) and the alog! macro
@@ -37,6 +38,7 @@ mod nativewall;
 mod jobs;
 mod nowplaying;
 mod platform;
+mod previews;
 mod settings;
 mod signals;
 mod tray;
@@ -117,6 +119,11 @@ pub fn run() {
             connectors::steam::set_steam,
             extras::save_png,
             extras::save_still,
+            previews::card_still,
+            previews::card_live,
+            previews::card_frame,
+            previews::card_live_stop,
+            previews::clock_styles,
             extras::open_stills_folder,
             extras::open_link,
             extras::set_clock,

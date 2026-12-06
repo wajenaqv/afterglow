@@ -174,7 +174,8 @@ pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String
 fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Result<(Vec<u8>, String), String> {
     use afterglow_native::offscreen::{self, Drawn, Offscreen};
     let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let shot = Offscreen::new().still(id, &opts, w, h, scale, at)?;
+    // on the walls' graphics device (or the CPU) if it can; else a device for this one still
+    let shot = Offscreen::on_walls().still(id, &opts, w, h, scale, at).or_else(|_| Offscreen::new().still(id, &opts, w, h, scale, at))?;
     let on = match shot.on {
         Drawn::Gpu(card) => card,
         Drawn::Cpu => "CPU".into(),
