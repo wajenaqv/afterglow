@@ -405,7 +405,7 @@ pub fn sakura_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
 
 fn sakura_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // finer than the default: the blossoms read as texture, not as letters
-    let font = FontSize { rows: 150.0, min: 5.0, max: 10.0, line: 1.02 };
+    let font = FontSize { rows: 150.0, min: 5.0, max: 10.0, line: 1.02 }.free_in_still(opts);
     let grid = Grid::new(gpu, to, "sakura", font, ".:-=+*'`,~()oO\\|/v", Flags::default());
     let d = grid.dims();
     let aspect = (d.w / d.h) as f64;

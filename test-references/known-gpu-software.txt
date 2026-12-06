@@ -3,7 +3,6 @@
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 with AFTERGLOW_GPU=software on the owner's PC from results.json.
 attractor__default__1080x1920__gpu__t40  # light x1.036, grid 3.5%: portrait layout differs from the web
-big-jellyfish__default__1080x1920__gpu__t40  # light x1.000, grid 14.9%: portrait layout differs from the web
 big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: this tint brighter than the web
 blackhole__default__1080x1920__gpu__t40  # light x1.047, grid 4.8%: portrait layout differs from the web
 blackhole__default__1920x1080__gpu__t137  # light x1.053, grid 5.4%: trails about 5% brighter on the software adapter
@@ -46,10 +45,8 @@ drape__tint=green__1920x1080__gpu__t40  # light x1.031, grid 3.5%: about 3.5% br
 drape__tint=grey__1920x1080__gpu__t40  # light x1.037, grid 4.5%: about 3.5% brighter than the web
 drape__tint=warm__1920x1080__gpu__t40  # light x1.034, grid 3.3%: about 3.5% brighter than the web
 impossible__object=stairs__1920x1080__gpu__t40  # light x0.960, grid 4.3%: stairs about 4% darker than the web
-jellyfish__default__1080x1920__gpu__t40  # light x1.019, grid 12.4%: portrait layout differs from the web
 marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: this tint brighter than the web
 marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web
-paws__default__1080x1920__gpu__t40  # light x1.039, grid 7.0%: portrait layout differs from the web
 radar__crt=0__1920x1080__gpu__t40  # light x1.031, grid 3.8%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t137  # light x1.041, grid 4.4%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t40  # light x1.031, grid 3.7%: 3-4% brighter than the web

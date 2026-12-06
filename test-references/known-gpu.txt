@@ -9,7 +9,6 @@ attractor__tint=cool__1920x1080__gpu__t40  # light x1.044, grid 4.3%: about 4% b
 attractor__tint=green__1920x1080__gpu__t40  # light x1.042, grid 4.1%: about 4% brighter than the web
 attractor__tint=grey__1920x1080__gpu__t40  # light x1.044, grid 4.2%: about 4% brighter than the web
 attractor__tint=warm__1920x1080__gpu__t40  # light x1.046, grid 4.5%: about 4% brighter than the web
-big-jellyfish__default__1080x1920__gpu__t40  # light x1.000, grid 14.9%: portrait layout differs from the web
 big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: this tint brighter than the web
 circuit__default__1080x1920__gpu__t40  # light x1.032, grid 4.1%: portrait layout differs from the web
 clock__default__1080x1920__gpu__t40  # light x1.131, grid 32.7%: random glyphs: native draws its dice in HashMap order
@@ -43,10 +42,8 @@ drape__tint=green__1920x1080__gpu__t40  # light x1.032, grid 3.5%: about 3.5% br
 drape__tint=grey__1920x1080__gpu__t40  # light x1.038, grid 4.4%: about 3.5% brighter than the web
 drape__tint=warm__1920x1080__gpu__t40  # light x1.034, grid 3.4%: about 3.5% brighter than the web
 impossible__object=stairs__1920x1080__gpu__t40  # light x0.959, grid 4.4%: stairs about 4% darker than the web
-jellyfish__default__1080x1920__gpu__t40  # light x1.020, grid 12.4%: portrait layout differs from the web
 marble__tint=green__1920x1080__gpu__t40  # light x1.042, grid 4.4%: this tint brighter than the web
 marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web
-paws__default__1080x1920__gpu__t40  # light x1.038, grid 7.0%: portrait layout differs from the web
 radar__default__1920x1080__gpu__t137  # light x1.039, grid 4.4%: 3-4% brighter than the web
 radar__tint=ice__1920x1080__gpu__t40  # light x1.032, grid 4.1%: 3-4% brighter than the web
 radar__tint=white__1920x1080__gpu__t40  # light x1.036, grid 4.4%: 3-4% brighter than the web

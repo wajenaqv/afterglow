@@ -19,7 +19,7 @@
 //
 // One piece of maths, twice: `compute` (JS, the CPU renderer) and LIGHT_FS (GLSL,
 // the GPU renderer) are the same, line for line. Keep them in step, and compare
-// ?render=cpu with ?render=gpu after any change (tools/compare.html).
+// ?render=cpu with ?render=gpu after any change (bun run sheets compare).
 //
 // Reactions (signals.rs): a waiting app is a floating light: a glowing point in
 // its colour riding the water, with a short streak of glitter in that colour

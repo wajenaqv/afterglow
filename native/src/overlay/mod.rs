@@ -195,6 +195,8 @@ impl Shared {
 struct Spot {
     clock: cornerclock::CornerClock,
     corner: corners::Corner,
+    /// every corner at once (show_all)
+    board: corners::Board,
     card: card::Card,
     /// OLED care's black cover: how dark, and since when the monitor is paused
     dark: f32,
@@ -216,6 +218,8 @@ pub struct Overlay {
     /// what the app last said (for the marks), and when to look again
     state: Option<Value>,
     look_at: f64,
+    /// Settings' corners page arranging: every corner's content at once, still
+    show_all: bool,
 }
 
 /// OLED care: the picture wanders this far, slowly (oled.js)
@@ -251,8 +255,8 @@ impl Overlay {
             oled: false,
             rest: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), card: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
-        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6 }
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
+        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false }
     }
 
     /// Something of the app's changed (the events host.js listens for)
@@ -312,6 +316,20 @@ impl Overlay {
             }
             _ => {}
         }
+    }
+
+    /// Show what every corner holds at once, still, and no corner reacts to
+    /// the cursor (Settings' corners page while arranging, WS5-4)
+    pub fn show_all(&mut self, on: bool) {
+        self.show_all = on;
+        self.spots.iter_mut().for_each(|sp| sp.corner.configure());
+    }
+
+    /// What the corners know (the app's hover_state), given rather than asked
+    /// for (Settings' corners page gives its own sample when there's nothing)
+    pub fn set_state(&mut self, v: Value) {
+        self.state = Some(v);
+        self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
     }
 
     /// Another wallpaper (or palette) is showing
@@ -408,7 +426,9 @@ impl Overlay {
 
         let colours = s.wall_colours(sp.hue);
         changed |= sp.clock.frame(&mut tools, s, view, cursor, paused, now, dt, colours);
-        let asks = sp.corner.frame(&mut tools, s, view, cursor, ctrl, paused, now, dt, colours, self.state.as_ref());
+        let (all, state) = (self.show_all, self.state.as_ref());
+        let asks = sp.corner.frame(&mut tools, s, view, if all { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
+        changed |= if all { sp.board.frame(&mut tools, s, view, colours, state) } else { sp.board.clear() };
         changed |= asks.changed;
         for a in asks.ask {
             let _ = self.ask.send(match a {
@@ -440,6 +460,7 @@ impl Overlay {
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
             sp.corner.items(&mut items);
+            sp.board.items(&mut items);
         }
         if sp.dark > 0.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
@@ -489,6 +510,7 @@ impl Overlay {
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
             sp.corner.items(&mut items);
+            sp.board.items(&mut items);
         }
         if sp.dark > 0.0 && sp.dark < 1.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });

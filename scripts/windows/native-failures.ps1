@@ -7,7 +7,8 @@
 #   powershell -File scripts\windows\native-failures.ps1 -Exe <test copy's afterglow.exe>
 #   ... -Cases panic,lost       some cases only
 #   ... -Wallpaper radar -Cpu    with a wallpaper that has a native CPU version:
-#                                no usable graphics card then means CPU drawing
+#                                no usable graphics card then means CPU drawing,
+#                                and so does the device lost twice in a minute
 #
 # The test copy must be a release build with its own identifier, so it keeps
 # its own settings and log and never hands over to your AfterGlow:
@@ -55,6 +56,8 @@ $expect = @{
 if ($Cpu) {
     $onCpu = @("native wall drawing on the CPU \(")
     foreach ($case in "adapter", "software-only", "device", "surface") { $expect[$case] = $onCpu }
+    # the device lost: made again once, lost again, then the CPU draws (WS2-5)
+    $expect["lost"] = @("native wall drawing on", "drawing it again", "native wall drawing on", "drawing it again", "native wall drawing on the CPU \(the graphics device was lost twice in a minute\)")
 }
 
 # The test copy's own settings (APPDATA as this shell sees it, like the log)

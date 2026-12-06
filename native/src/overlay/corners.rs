@@ -635,6 +635,69 @@ impl Corner {
     }
 }
 
+/// Settings' corners page while arranging (WS5-4): what every corner holds,
+/// all at once and still: the waiting list and the meetings as lists, an
+/// action as its label (the web page's .cn-still)
+#[derive(Default)]
+pub struct Board {
+    shown: Vec<(Placed, Haze, (f32, f32))>,
+    key: String,
+}
+
+impl Board {
+    /// Make the pictures again if what they say changed. True when they did.
+    pub fn frame(&mut self, t: &mut Tools, s: &Shared, view: View, wall: [Rgb; 2], state: Option<&Value>) -> bool {
+        let none = Value::Null;
+        let st = state.unwrap_or(&none);
+        let (h, ink, d) = (&s.hover, inks(s, wall), view.d);
+        let mut parts = Vec::new();
+        for (corner, action) in h.corners.iter().filter(|(c, _)| !s.taken(c)) {
+            let listed = matches!(action.as_str(), "list" | "calendar");
+            let pieces = if listed {
+                let lines = if action == "calendar" { calendar_lines(st, s, &ink) } else { list_lines(st, s, &ink) };
+                if h.fade { faded(lines, &ink) } else { lines }
+            } else {
+                let label = label_for(action, st).map_or_else(|| action.clone(), String::from);
+                vec![vec![(format!("[ {label} ]"), ink.fg, 1.0, Some((ink.glow, ink.glow_a)))]]
+            };
+            parts.push((corner.clone(), listed, pieces));
+        }
+        let key = format!("{parts:?}{d}{}", h.haze);
+        if key == self.key {
+            return false;
+        }
+        self.key = key;
+        self.shown = parts
+            .into_iter()
+            .map(|(corner, listed, pieces)| {
+                let (px, line) = if listed { (13.0 * d, 19.5 * d) } else { (13.0 * d, 15.6 * d) };
+                let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d, false);
+                let (w, hgt) = (written.w, written.h);
+                let at = (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d });
+                let mut haze = Haze::default();
+                if let Some((alpha, blur)) = haze_of(&h.haze) {
+                    haze.fit(t, w, hgt, 28.0 * d, 22.0 * d, 36.0 * d, blur * d, alpha);
+                }
+                (Placed::new(t, written), haze, at)
+            })
+            .collect();
+        true
+    }
+
+    /// Nothing shown any more. True when something was.
+    pub fn clear(&mut self) -> bool {
+        self.key.clear();
+        !std::mem::take(&mut self.shown).is_empty()
+    }
+
+    pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>) {
+        for (pic, haze, at) in &self.shown {
+            items.extend(haze.item(at.0, at.1, pic.w, pic.h, 1.0));
+            items.push(pic.item(at.0, at.1, 1.0));
+        }
+    }
+}
+
 /// The haze setting: black's alpha and its blur, CSS px (none: no patch)
 fn haze_of(name: &str) -> Option<(f32, f32)> {
     match name {

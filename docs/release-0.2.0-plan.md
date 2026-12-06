@@ -119,7 +119,7 @@ Today Settings shows live previews, the corners page's picture and saved stills 
 - The corners page: the native picture of the showing wallpaper with the real overlay drawn on it, and clicks mapped back to corners.
 - Clock style tiles and the first-run wallpaper step: from the same preview source.
 - Save a still: rendered natively at the screen's physical size, with or without the overlay.
-- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures).
+- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures): `bun run sheets` (native/src/bin/sheets.rs, WS5-7).
 
 **Done when:** `src/wallpapers/` is no longer loaded anywhere in the app, and every Settings page that showed a wallpaper still does.
 
@@ -166,6 +166,17 @@ Today: about 60 Rust unit tests in `src-tauri`, one in `native/`, a few live tes
 2. **Logic tests for native.** No pictures: waiting apps (places kept, seen, leaving, flash, carried over a wallpaper switch), each scene's hover test (`over`: a cursor resting on a waiting app's spot for 0.8 s of simulated time calls `on_seen`), overlay layout (clock and corners per corner, size and monitor scale), cursor mapping between monitors and scales, settings migration from 0.1.24 files, renderer choice (WS2-1) with faked adapters.
 3. **Reference pictures from 0.1.24.** Before anything else changes: stills of every wallpaper and option (tints, looks, views, boards) from the web version at fixed moments, sizes 1920x1080 and 1080x1920 and a 2x screen, plus the overlay (clock styles, corners, card). Stored with their light measurements. This is what "the same look as 0.1.24" is checked against after the web engine is gone.
 4. **Picture tests.** The native renderer draws the same stills headless (`--still` grows into a test runner) and they are compared with the references and GPU against CPU: total light within 3%, mean difference over 32x18 under 5%. A failure writes the pictures side by side and the difference to a report.
+   WS10-4 notes, the GPU failures sorted (2026-12-06, on rust-improvements c6172c1). There were 65 of 238 at first. Fixed: portrait jellyfish, big jellyfish and paws, because the web's stills size their characters freely (`H / 105`, no 12 px cap) and native kept the cap. `FontSize::free_in_still` now does the same for jellyfish, paws and sakura, which leaves 62.
+   - **Changes the owner approved since 0.1.24 (stale references):** none of them show in these stills. Since v0.1.24 the web code changed only in impossible's waiting lights (DEC-1, which needs waiting apps), star trails (WS7-4, which passes) and comments.
+   - **Random on both sides (WS10 decides):** the 14 clock stills of the default look, tints, hours and fill: the glyph dice are a README known gap. Grid 31-45%, but the light is also 9-14% brighter, so something real may be under the noise. Sakura ×8: the petals, grid 15-20%, light +5-7%. Constellation t137, pair, sitting and yarn: random stars on a dark scene, grid 5-7%, light within 1.5%. These need seeded dice on both sides, or a looser check for these wallpapers. That is a WS10 call.
+   - **Real differences still to fix:**
+     - Clock text styles: bars, extruded, flip-dot, hatch (light 0.83), radar (1.22), rain, slant, text (0.88), words.
+     - The points family is evenly brighter with the same shapes, which points at the shared glyph pass (ink power) rather than the scenes: attractor ×7 at +3.4-4.6%, silk ×6 at +3.0-3.8%, drape ×6 at +3.2-3.8%.
+     - Silicon, dark and processor with `crt=0` are 4-6.5% darker: the filled characters without scanlines.
+     - Marble tint green +4.2% and grey +5.2%.
+     - Big jellyfish grey +8.4%.
+     - Impossible stairs is 4.1% darker.
+   - **Limits possibly too tight:** radar t137, ice and white (+3.2-3.9%, grid about 4%) and circuit portrait (+3.2%) are the same pictures, just slightly brighter. A 4% light limit would pass them, along with most of silk and drape, but it would also hide the points-family offset. Loosen only after that offset is understood (WS10).
 5. **Reaction tests.** Scripted timelines on a test clock: a message, a waiting app, a flash, echo and count at set moments; frames checked for the reaction's colour in the right place and fading over the afterglow.
 6. **App tests.** A test copy of the release build (own identifier and `AFTERGLOW_PORT`) driven from a script: start, switch through every wallpaper, signals and jobs over the endpoint, tray pause, sleep and wake, settings changes, quit; checked through the log and the endpoint (no screenshots needed). Includes the forced failures from WS2-4 and the double launch. Windows first, then macOS.
 7. **Performance and memory.** `native/bench.ps1` and `scripts/windows/measure-memory.ps1` become one suite: five wallpapers, both paths, private memory, RAM, graphics memory, CPU, card load, written to a CSV and compared with 0.1.24's numbers and the last run; a rise over 10% is flagged. Needs a real graphics card, so it runs on the owner's PC before each milestone, not in CI.

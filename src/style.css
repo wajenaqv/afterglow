@@ -301,6 +301,19 @@ input[type="color"] {
   height: 100%;
   object-fit: cover;
 }
+/* the card under the cursor drawn natively (main.js nativeLive), over its still */
+.preview canvas.live-frame {
+  z-index: 1; /* over the card's (blank) frame */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.card.live .preview canvas.live-frame {
+  opacity: 1;
+}
 .preview img:not([src]) {
   visibility: hidden; /* no broken-image mark while it's being made */
 }
@@ -1483,6 +1496,17 @@ label:has(> input[type="radio"]):hover {
   background: #000;
   outline: 1px solid color-mix(in srgb, var(--dim) 40%, transparent);
 }
+/* the showing wallpaper drawn by the app (cornerspage.js, livepics.js), under the corners */
+#corners-screen canvas.cn-wall {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#corners-screen canvas.cn-wall[hidden] {
+  display: none;
+}
 #corners-screen iframe,
 #corners-screen .face {
   position: absolute;
@@ -2264,13 +2288,35 @@ button.wl-tile[aria-pressed="true"] {
   border: 1px solid var(--on);
   box-shadow: 0 0 12px rgba(var(--lit), 0.2);
 }
-.wl-tile iframe {
+.wl-pic {
+  position: relative;
   display: block;
   width: 100%;
   aspect-ratio: 16 / 10;
-  border: 0;
   background: #000;
+  overflow: hidden;
+}
+/* the tile's still, its live frames over it once they come (livepics.js), or the web wallpaper */
+.wl-pic img,
+.wl-pic canvas,
+.wl-pic iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
   pointer-events: none;
+}
+.wl-pic img:not([src]) {
+  visibility: hidden;
+}
+.wl-pic canvas {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.wl-tile.live .wl-pic canvas {
+  opacity: 1;
 }
 .wl-name {
   display: flex;

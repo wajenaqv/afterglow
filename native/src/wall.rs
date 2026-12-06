@@ -121,6 +121,25 @@ pub struct Drawing {
     pub why: String,
 }
 
+/// When the graphics device was lost lately (driver update or crash, card
+/// removed). Each loss ends the walls and the app makes them, and so the
+/// device, again; once it has been lost twice in a minute the next walls draw
+/// on the CPU instead, if the wallpaper can be (WS2-5). Settings and the log
+/// say why (`Drawing::why`).
+static LOSSES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+const LOST_TWICE: &str = "the graphics device was lost twice in a minute";
+
+fn device_lost() {
+    LOSSES.lock().unwrap_or_else(|p| p.into_inner()).push(Instant::now());
+}
+
+/// Lost twice within the last minute?
+fn lost_lately() -> bool {
+    let mut losses = LOSSES.lock().unwrap_or_else(|p| p.into_inner());
+    losses.retain(|t| t.elapsed() < Duration::from_secs(60));
+    losses.len() >= 2
+}
+
 /// Can this wallpaper, with these options, be drawn on the CPU? (The app asks
 /// before choosing native walls when Rendering is set to CPU.)
 pub fn cpu_can_draw(scene: &str, opts: &Opts) -> bool {
@@ -162,7 +181,8 @@ fn refresh_hz() -> f64 {
 ///   surface        a window can't be drawn into
 ///   panic-start    a wallpaper panics while it's being made
 ///   panic          a wallpaper panics 3 s into drawing
-///   lost           the graphics device is lost 3 s into drawing
+///   lost           the graphics device is lost 3 s into drawing (twice in a
+///                  minute: the CPU draws, if the wallpaper has a CPU version)
 pub fn forced(what: &str) -> bool {
     static LIST: OnceLock<Vec<String>> = OnceLock::new();
     LIST.get_or_init(|| std::env::var("AFTERGLOW_FAIL").unwrap_or_default().split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect())
@@ -197,6 +217,7 @@ impl Walls {
                 // The thread's windows go with it (Windows destroys a thread's
                 // windows when it ends).
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, &said)));
+                crate::report::ended();
                 let reason = match result {
                     Ok(Ok(())) => String::new(),
                     Ok(Err(e)) => e,
@@ -326,16 +347,6 @@ pub fn memory_mb() -> (f64, f64) {
     }
 }
 
-/// Leaving this wallpaper, make the walls again (a fresh graphics device)
-/// rather than switching in place (Msg::Scene): the driver keeps what a heavy
-/// wallpaper allocated for as long as the device lives, so every wallpaper
-/// after the black hole stayed at its memory. Measured with `memmark` at
-/// 3840x2160 on an RTX 5070: satin 205 MB private, after the black hole 408,
-/// on a fresh device 224 (WS7-5).
-pub fn fresh_device_after(scene: &str) -> bool {
-    scene == "blackhole"
-}
-
 pub fn instance() -> wgpu::Instance {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     // Direct3D 12; WGPU_BACKEND=vulkan|dx12|gl to try another
@@ -463,6 +474,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, "Rendering is set to CPU".into());
         }
+        // a graphics device that keeps getting lost: the CPU draws (Rendering on automatic only)
+        if wanted == Renderer::Auto && can_cpu && lost_lately() {
+            return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, LOST_TWICE.into());
+        }
 
         let instance = instance();
         // Each window gets a surface (wgpu draws straight into the window: a
@@ -499,6 +514,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 return Err(e);
             }
         };
+        // Settings' pictures draw on this device while the walls have it (no second one)
+        let _shared = crate::offscreen::ShareWalls::new(crate::headless::Headless::of(&adapter, &device, &queue));
         // the device lost (driver update or crash, card removed): the walls end and the app decides what next
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
@@ -546,6 +563,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         }
         let card = adapter.get_info().name;
         *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new() });
+        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len() });
         *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
@@ -621,6 +639,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 return Err(DESKTOP_RESTARTED.into());
             }
             if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
+                device_lost();
                 // the windows go when the thread ends
                 return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
             }
@@ -781,6 +800,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene), monitors.len(), memory_mb());
     }
     *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone() });
+    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len() });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
 
     let start = Instant::now();

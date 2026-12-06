@@ -9,6 +9,7 @@ use crate::gpu::Gpu;
 /// non-sRGB format, so the numbers are the same)
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+#[derive(Clone)]
 pub struct Headless {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -34,10 +35,15 @@ impl Headless {
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
-        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("afterglow headless"), ..Default::default() }))
             .map_err(|e| format!("the graphics device couldn't be made: {e}"))?;
-        Ok(Headless { device, queue, name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu })
+        Ok(Headless::of(&adapter, &device, &queue))
+    }
+
+    /// A device made elsewhere (the walls'), shared
+    pub fn of(adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) -> Headless {
+        let info = adapter.get_info();
+        Headless { device: device.clone(), queue: queue.clone(), name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu }
     }
 
     pub fn gpu(&self) -> Gpu<'_> {
@@ -206,16 +212,4 @@ pub fn still(h: &Headless, scene: &crate::scenes::Scene, opts: &crate::scenes::O
     let picture = h.picture(px_w, px_h);
     painter.paint(&gpu, &picture.view, &crate::scenes::Look { t, now, apps, cursor: None });
     h.read(&picture)
-}
-
-/// The same still drawn by the wallpaper's CPU renderer (WS1), no graphics
-/// card needed. None when it has no CPU version for these options yet.
-pub fn still_cpu(scene: &crate::scenes::Scene, opts: &crate::scenes::Opts, px_w: u32, px_h: u32, dpr: f32, t: f64, apps: &crate::apps::Apps, now: f64) -> Option<Vec<u8>> {
-    let mut opts = opts.clone();
-    opts.insert("still".into(), "1".into());
-    // the format only matters to the graphics card (a CPU frame is always 0x00RRGGBB)
-    let mut painter = scene.make_cpu(crate::scenes::Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w, px_h, dpr }, &opts)?;
-    let mut frame = crate::cpu::Frame::new(px_w as usize, px_h as usize);
-    painter.paint_cpu(&mut frame, &crate::scenes::Look { t, now, apps, cursor: None });
-    Some(frame.rgba())
 }

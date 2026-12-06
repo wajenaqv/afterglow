@@ -1,10 +1,12 @@
 // Edge: what's waiting, as light at a screen edge while app windows hide the
 // desktop (and its lanterns). One thin, see-through, click-through window per
 // covered monitor, along the chosen edge of its work area, so never over the
-// taskbar or Dock. On Windows the strips are native (afterglow_native::strips,
-// drawn by native/src/edge.rs, no webview; AFTERGLOW_NATIVE=0 goes back to
-// the web ones); elsewhere a webview each (wallpapers/edge.html,
-// src/wallpapers/edge.js). This file decides when and where for both.
+// taskbar or Dock. On Windows and macOS the strips are native
+// (afterglow_native::strips, drawn by native/src/edge.rs, no webview; on
+// Windows AFTERGLOW_NATIVE=0 goes back to the web ones); elsewhere a webview
+// each (wallpapers/edge.html, src/wallpapers/edge.js). A Mac has no web
+// strips: a see-through webview needs Tauri's macos-private-api, which
+// AfterGlow no longer uses. This file decides when and where for both.
 //
 // The windows only exist while they're needed: made when something waits on
 // a covered monitor, gone LINGER after nothing does (and with the last one,
@@ -118,7 +120,7 @@ fn strip_of(area: Rect, scale: f64, side: &str) -> Rect {
 struct Strip {
     /// edge-<id>
     label: String,
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     id: u32,
     rect: Rect,
     scale: f64,
@@ -148,15 +150,15 @@ pub struct Edges {
     /// Who the tray tooltip names
     named: Mutex<Vec<String>>,
     wake: (Mutex<bool>, Condvar),
-    /// The native strips' thread, while any strip exists (Windows)
-    #[cfg(windows)]
+    /// The native strips' thread, while any strip exists (Windows, macOS)
+    #[cfg(any(windows, target_os = "macos"))]
     native: Mutex<Option<afterglow_native::strips::Strips>>,
 }
 
-/// Native strips (Windows, unless AFTERGLOW_NATIVE=0) or webviews
-#[cfg(windows)]
+/// Native strips (macOS always; Windows unless AFTERGLOW_NATIVE=0) or webviews
+#[cfg(any(windows, target_os = "macos"))]
 fn native() -> bool {
-    cfg!(windows) && std::env::var("AFTERGLOW_NATIVE").as_deref() != Ok("0")
+    cfg!(target_os = "macos") || std::env::var("AFTERGLOW_NATIVE").as_deref() != Ok("0")
 }
 
 pub fn start(app: &AppHandle) {
@@ -187,7 +189,7 @@ pub fn pop(app: &AppHandle, source: &str) {
     if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) {
         return;
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if native() {
         if let Some(strips) = app.state::<Edges>().native.lock().unwrap().as_ref() {
             strips.pop(source);
@@ -275,7 +277,7 @@ fn tick(app: &AppHandle) {
         }
         strips.clone()
     };
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if native() {
         let fullscreen = (!make.is_empty() || !turn.is_empty()) && platform::fullscreen_app_in_front();
         native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
@@ -317,7 +319,7 @@ fn tick(app: &AppHandle) {
 /// The same as the webview path below, with native strips: close, make, show
 /// or hide at once, then tell each what to draw. Called from the edge thread
 /// (the strips have a thread of their own; nothing here needs the main one).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Lantern], cfg: &Edge) {
     use afterglow_native::{edge as lights, strips as native};
     let edges = app.state::<Edges>();
@@ -383,9 +385,11 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
 }
 
 fn build(app: &AppHandle, s: &Strip) -> Result<(), String> {
-    let window = WebviewWindowBuilder::new(app, &s.label, WebviewUrl::App("wallpapers/edge.html".into()))
-        .title("AfterGlow edge")
-        .transparent(true)
+    let builder = WebviewWindowBuilder::new(app, &s.label, WebviewUrl::App("wallpapers/edge.html".into())).title("AfterGlow edge");
+    // (a Mac never gets here: its strips are native, and see-through needs the private API)
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.transparent(true);
+    let window = builder
         .decorations(false)
         .resizable(false)
         .skip_taskbar(true)
@@ -418,7 +422,7 @@ pub fn cursor(app: &AppHandle, at: (f64, f64)) {
             continue;
         }
         let local = host::cursor_in(at, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale).map(|(x, y)| [x, y]);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if native() {
             if let Some(n) = app.state::<Edges>().native.lock().unwrap().as_ref() {
                 n.cursor(s.id, local.map(|[x, y]| (x as f32, y as f32)));
