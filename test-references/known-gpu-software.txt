@@ -45,8 +45,8 @@ drape__tint=green__1920x1080__gpu__t40  # light x1.031, grid 3.5%: about 3.5% br
 drape__tint=grey__1920x1080__gpu__t40  # light x1.037, grid 4.5%: about 3.5% brighter than the web
 drape__tint=warm__1920x1080__gpu__t40  # light x1.034, grid 3.3%: about 3.5% brighter than the web
 impossible__object=stairs__1920x1080__gpu__t40  # light x0.960, grid 4.3%: glyph ink, not the shape: every face box is x0.93-0.97 the web's and the lights x1.0; faces, groove and gradients are the web's; the other objects are x0.977-0.988 (WS1)
-marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: this tint brighter than the web
-marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web
+marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: glyph ink, not colour: Chrome grid-fits JetBrains Mono, native draws it unhinted with one ink curve; at white ink - | = come out x1.10-1.18 the web's, so the near-white tints of this stroke set run bright (WS1, measured in headless Edge)
+marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: glyph ink, not colour: Chrome grid-fits JetBrains Mono, native draws it unhinted with one ink curve; at white ink - | = come out x1.10-1.18 the web's, so the near-white tints of this stroke set run bright (WS1, measured in headless Edge)
 radar__crt=0__1920x1080__gpu__t40  # light x1.031, grid 3.8%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t137  # light x1.041, grid 4.4%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t40  # light x1.031, grid 3.7%: 3-4% brighter than the web
