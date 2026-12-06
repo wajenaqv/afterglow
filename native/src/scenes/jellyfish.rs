@@ -330,7 +330,9 @@ fn make(gpu: Device, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
             j
         })
         .collect();
-    let mut dice = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
+    // the dice: clock-seeded live; fixed for stills and tests (`still`, or `seed=n`), so two runs match
+    let fixed = opts.get("seed").and_then(|s| s.parse::<u64>().ok()).or(opts.contains_key("still").then_some(1));
+    let mut dice = fixed.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)) | 1;
     if hero {
         // One big jelly, standing still in the frame: only its pulse and the ripples
         // down its arms and tentacles. Portrait: centred, bell in the upper third.

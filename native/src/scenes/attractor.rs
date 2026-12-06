@@ -64,7 +64,7 @@ fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
         Some("c") => Ink { w: 0.125, k: 1.4, e: 0.8, g: 1.25, speck: 0.07, white: 0.75 },
         _ => Ink { w: 0.125, k: 0.0, e: 0.6, g: 1.2, speck: 0.07, white: 0.75 },
     };
-    let points = Points::new(gpu, to, "attractor", false, include_str!("attractor.wgsl"), vertex, ink, 40);
+    let points = Points::new(gpu, to, "attractor", false, include_str!("attractor.wgsl"), vertex, ink, 40).carrying(carry);
     Box::new(Attractor { points, a, b, gone: Vec::new(), known: Vec::new() })
 }
 
@@ -234,6 +234,51 @@ fn vertex(first: u32, x: &[[f32; 4]], out: &mut Block) {
     }
     let (rot, at) = (x[2], x[3]);
     for l in 0..LANES {
+        out.x[l] = at[0] + (px[l] * rot[0] - py[l] * rot[1]) * at[2];
+        out.y[l] = at[1] + (px[l] * rot[1] + py[l] * rot[0]) * at[3];
+    }
+}
+
+/// The veil on the CPU with its points kept between frames (DEC-2, `Carry`):
+/// a point already on the veil goes through the map once a frame, as the
+/// shape slowly drifts, instead of the 15 to 22 times from its start that
+/// `vertex` takes. The veil is the same: the points stay on it either way, and
+/// each is coloured by its last step. `fresh` (the first frame, every still):
+/// worked out in full, exactly as `vertex` does.
+fn carry(first: u32, x: &[[f32; 4]], kept: &mut [[f32; 4]; LANES], fresh: bool, out: &mut Block) {
+    if fresh {
+        vertex(first, x, out);
+        // vertex() doesn't hand back where each point was: work them out again
+        // (once, on the first frame only)
+        let m = x[1];
+        let amap = |px: f32, py: f32| (sin(m[0] * py) + m[2] * cos(m[0] * px), sin(m[1] * px) + m[3] * cos(m[1] * py));
+        for (l, k) in kept.iter_mut().enumerate() {
+            let id = first as i32 + l as i32;
+            let (mut px, mut py) = (hash3(id, 1, 0) * 2.0 - 1.0, hash3(id, 2, 0) * 2.0 - 1.0);
+            let (mut wx, mut wy) = (px, py);
+            for _ in 0..15 + id % 8 {
+                (wx, wy) = (px, py);
+                (px, py) = amap(px, py);
+            }
+            *k = [px, py, wx, wy];
+        }
+        return;
+    }
+    let m = x[1];
+    let (mut px, mut py, mut wx, mut wy) = ([0f32; LANES], [0f32; LANES], [0f32; LANES], [0f32; LANES]);
+    for l in 0..LANES {
+        // one more step: where it was is the last step's end
+        let [x0, y0, _, _] = kept[l];
+        (wx[l], wy[l]) = (x0, y0);
+        (px[l], py[l]) = (sin(m[0] * y0) + m[2] * cos(m[0] * x0), sin(m[1] * x0) + m[3] * cos(m[1] * y0));
+        kept[l] = [px[l], py[l], wx[l], wy[l]];
+    }
+    let (gain, a, b, rot, at) = (x[2][3], x[4], x[5], x[2], x[3]);
+    for l in 0..LANES {
+        let h = 0.5 + 0.5 * sin(1.1 * (px[l] - wx[l]) + 0.7 * (py[l] - wy[l]) + 0.03 * x[2][2]);
+        out.r[l] = (a[0] + (b[0] - a[0]) * h) * gain;
+        out.g[l] = (a[1] + (b[1] - a[1]) * h) * gain;
+        out.b[l] = (a[2] + (b[2] - a[2]) * h) * gain;
         out.x[l] = at[0] + (px[l] * rot[0] - py[l] * rot[1]) * at[2];
         out.y[l] = at[1] + (px[l] * rot[1] + py[l] * rot[0]) * at[3];
     }

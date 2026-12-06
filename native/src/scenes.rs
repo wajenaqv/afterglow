@@ -170,7 +170,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15, slowed: false, by_look: Some(black_hole_cpu_rate) }) },
     Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15, slowed: false, by_look: None }) },
-    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: Some(Cpu { make: attractor::attractor_cpu, fps: 10, slowed: true, by_look: None }) },
+    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: Some(Cpu { make: attractor::attractor_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "silk", fps: 20, make: silk::silk, cpu: Some(Cpu { make: silk::silk_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "drape", fps: 20, make: silk::drape, cpu: Some(Cpu { make: silk::drape_cpu, fps: 6, slowed: true, by_look: None }) },
 ];
@@ -194,8 +194,8 @@ fn black_hole_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
 fn black_hole_cpu_rate(opts: &Opts) -> CpuRate {
     match opts.get("view").map(String::as_str) {
         Some("gargantua") => CpuRate { fps: 15, slowed: false },
-        Some("sweep") => CpuRate { fps: 6, slowed: true },
-        _ => CpuRate { fps: 5, slowed: true },
+        Some("sweep") => CpuRate { fps: 10, slowed: true },
+        _ => CpuRate { fps: 10, slowed: true },
     }
 }
 

@@ -77,7 +77,6 @@ fn a_message_glows_in_its_colour_and_fades_over_its_afterglow() {
 fn a_waiting_app_lights_its_place_and_fades_when_seen() {
     let Some(h) = device() else { return };
     let mut p = Problems::new(&[
-        ("jellyfish", "the change's middle is far from the spot the cursor marks it seen (not looked at yet: the lantern rides a jelly that also moves others?)"),
         ("currents", "a sixth of the light still there 6 s after it was seen (not looked at yet)"),
         ("magnet", "a waiting app moves the whole field, which keeps changing after it is seen"),
     ]);

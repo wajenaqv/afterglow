@@ -261,7 +261,8 @@ fn judge(r: &mut Row, pixels: &[u8], reference: &Measure, on_gpu: Option<&Measur
         notes.push(gap.to_string());
     }
     if let Some(g) = on_gpu {
-        let (ratio, diff) = compare(&native, g);
+        // two native pictures: neither is rounded (see `compare_unrounded`)
+        let (ratio, diff) = compare_unrounded(&native, g);
         let same = close(ratio, diff);
         let gpu_misses = !close(compare(g, reference).0, compare(g, reference).1);
         r.ok = same && (r.ok || gpu_misses);
@@ -285,6 +286,18 @@ fn judge(r: &mut Row, pixels: &[u8], reference: &Measure, on_gpu: Option<&Measur
 
 /// (native light / reference light, grid difference): tools/references.js `compare`
 fn compare(a: &Measure, b: &Measure) -> (f64, f64) {
+    compare_by(a, b, true)
+}
+
+/// The same for two native pictures (the CPU's and the GPU's): rounding only
+/// one side to 0.1 would count up to 0.05 a box as a difference, which on a
+/// nearly black wallpaper (constellation: light 0.16 of 255) is several per cent
+fn compare_unrounded(a: &Measure, b: &Measure) -> (f64, f64) {
+    compare_by(a, b, false)
+}
+
+/// `round`: round `a` to 0.1 first, as the references are
+fn compare_by(a: &Measure, b: &Measure, round: bool) -> (f64, f64) {
     let ratio = if b.light > 0.0 { a.light / b.light } else if a.light > 0.0 { f64::INFINITY } else { 1.0 };
     if a.rgb.len() != b.rgb.len() {
         return (ratio, 1.0);
@@ -292,7 +305,7 @@ fn compare(a: &Measure, b: &Measure) -> (f64, f64) {
     let (mut d, mut m) = (0.0, 0.0);
     for (x, y) in a.rgb.iter().zip(&b.rgb) {
         // the references are rounded to 0.1
-        let x = (x * 10.0).round() / 10.0;
+        let x = if round { (x * 10.0).round() / 10.0 } else { *x };
         d += (x - y).abs();
         m += x.max(*y);
     }

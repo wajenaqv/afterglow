@@ -4,13 +4,14 @@
 //! The shaders draw a glyph's coverage raised to a power that goes from
 //! INK[0] for black ink to INK[1] for white ink (common.wgsl `glyphCover`:
 //! Chrome draws bright text heavier). Raising every pixel to a power is slow,
-//! so here the ink's brightness is taken in 16 steps (the web's `makeMasks`
-//! trick) and each step's curve is a table, or a ready mask per glyph.
+//! so here the ink's brightness is taken in 64 steps (the web's `makeMasks`
+//! trick, finer: 16 left the CPU's glyphs 0.5% brighter than the card's) and
+//! each step's curve is a table, or a ready mask per glyph.
 
 use crate::gpu::AtlasPixels;
 
 /// How many ink weights: an ink's brightness is rounded to one of these
-pub const LEVELS: usize = 16;
+pub const LEVELS: usize = 64;
 
 /// An ink's brightness (the shaders' luminance), colour 0..1
 #[inline]

@@ -14,7 +14,8 @@ pub struct Drawing {
     /// the graphics card's name, or "CPU"
     pub on: String,
     /// why the CPU draws ("Rendering is set to CPU", or why the graphics
-    /// card couldn't); "" on the graphics card
+    /// card couldn't), and if the wallpaper is slowed there, so (`SLOWED`):
+    /// "Rendering is set to CPU; slowed on the CPU to 6 fps"; "" on the graphics card
     pub why: String,
     /// how many monitors these walls draw
     pub monitors: usize,
@@ -30,8 +31,23 @@ thread_local! {
     static MINE: Cell<u64> = const { Cell::new(0) };
 }
 
+/// What `why` gains when the wallpaper is slowed on the CPU (DEC-2)
+pub const SLOWED: &str = "; slowed on the CPU to ";
+
+/// `why` with the slowdown named, or without one if `r` isn't slowed
+fn with_rate(why: &str, r: Option<crate::scenes::CpuRate>) -> String {
+    let base = why.split(SLOWED).next().unwrap_or_default();
+    match r {
+        Some(r) if r.slowed => format!("{base}{SLOWED}{} fps", r.fps),
+        _ => base.to_string(),
+    }
+}
+
 /// The walls on this thread draw like this
-pub fn drawing(d: Drawing) {
+pub fn drawing(mut d: Drawing) {
+    if d.cpu {
+        d.why = with_rate(&d.why, d.cpu_rate);
+    }
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     MINE.with(|m| m.set(id));
     *NOW.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, d));
@@ -44,6 +60,9 @@ pub fn rate(r: Option<crate::scenes::CpuRate>) {
         && *i == id
     {
         d.cpu_rate = r;
+        if d.cpu {
+            d.why = with_rate(&d.why, r);
+        }
     }
 }
 
@@ -86,6 +105,14 @@ mod tests {
         .join()
         .unwrap();
         old.join().unwrap();
-        assert_eq!(now(), Some(cpu));
+        assert_eq!(now(), Some(Drawing { why: "Rendering is set to CPU; slowed on the CPU to 6 fps".into(), ..cpu }));
+    }
+
+    #[test]
+    fn a_new_rate_renames_the_slowdown() {
+        use crate::scenes::CpuRate;
+        let why = with_rate("Rendering is set to CPU", Some(CpuRate { fps: 6, slowed: true }));
+        assert_eq!(with_rate(&why, Some(CpuRate { fps: 10, slowed: true })), "Rendering is set to CPU; slowed on the CPU to 10 fps");
+        assert_eq!(with_rate(&why, Some(CpuRate { fps: 15, slowed: false })), "Rendering is set to CPU");
     }
 }

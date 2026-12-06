@@ -379,6 +379,14 @@ fn still_cpu(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &O
         apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, now - 2.0);
     }
     let mut frame = Frame::new(w as usize, h as usize);
+    // --run-in s: first draw the s seconds before t at the CPU frame rate, as
+    // the wallpaper does live (what a painter keeps between frames shows)
+    let args: Vec<String> = std::env::args().collect();
+    let run_in = args.iter().position(|a| a == "--run-in").and_then(|i| args.get(i + 1)?.parse::<f64>().ok()).unwrap_or(0.0);
+    let fps = scene.cpu_rate(&opts).map_or(15, |r| r.fps) as f64;
+    for k in (1..=(run_in * fps) as u32).rev() {
+        painter.paint_cpu(&mut frame, &Look { t: t as f64 - k as f64 / fps, now, apps: &apps, cursor: None });
+    }
     painter.paint_cpu(&mut frame, &Look { t: t as f64, now, apps: &apps, cursor: None });
     if std::env::args().any(|a| a == "--corners") {
         corners_cpu(&mut frame, scene, &opts);

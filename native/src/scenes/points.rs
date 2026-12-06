@@ -62,6 +62,19 @@ pub struct Block {
 /// the next LANES - 1 into the block
 pub type Vertex = fn(u32, &[[f32; 4]], &mut Block);
 
+/// A `Vertex` for the CPU that keeps each point between frames (DEC-2: the
+/// attractor carries its points, one step of the map a frame, instead of
+/// working each out again from its start). `state` holds the LANES points'
+/// four numbers from the last frame; `fresh`: there are none yet (the first
+/// frame, and so every still): work them out in full.
+pub type Carry = fn(u32, &[[f32; 4]], &mut [[f32; 4]; LANES], bool, &mut Block);
+
+/// A `Carry` for the first draw, and its points' numbers kept between frames
+struct Carried {
+    vs: Carry,
+    state: Vec<[f32; 4]>,
+}
+
 pub struct Points {
     pub dims: Dims,
     draws: Draws,
@@ -74,7 +87,7 @@ enum Draws {
     Gpu(Box<GpuPoints>),
     /// `vs` places the points, `cells` holds each thread's light (one copy of
     /// the cells after another), `grid` the characters
-    Cpu { vs: Vertex, cells: Vec<[f32; 3]>, grid: Grid },
+    Cpu { vs: Vertex, cells: Vec<[f32; 3]>, grid: Grid, carry: Option<Carried> },
 }
 
 /// The graphics card's side: the points' pipeline and the texture their light adds up in
@@ -97,10 +110,19 @@ impl Points {
             Some(gpu) => Draws::Gpu(Box::new(GpuPoints::new(gpu, to, name, flags, vs, dims, most))),
             None => {
                 let grid = Grid::new(None, to, name, FINE, GLYPHS, flags);
-                Draws::Cpu { vs: vs_cpu, cells: Vec::new(), grid }
+                Draws::Cpu { vs: vs_cpu, cells: Vec::new(), grid, carry: None }
             }
         };
         Points { dims, draws, ink, most }
+    }
+
+    /// On the CPU, draw the first draw's points with `vs`, which keeps them
+    /// between frames (see `Carry`); on the graphics card nothing changes
+    pub fn carrying(mut self, vs: Carry) -> Points {
+        if let Draws::Cpu { carry, .. } = &mut self.draws {
+            *carry = Some(Carried { vs, state: Vec::new() });
+        }
+        self
     }
 
     /// A cell's width and height in screen heights
@@ -120,9 +142,9 @@ impl Points {
                     g.draw(gpu, target, t, first, draws, self.ink);
                 }
             }
-            Draws::Cpu { vs, cells, grid } => {
+            Draws::Cpu { vs, cells, grid, carry } => {
                 if matches!(out, Out::Cpu(_)) {
-                    add_up(*vs, cells, first, draws);
+                    add_up(*vs, carry.as_mut(), cells, first, draws);
                     ink(self.ink, &cells[..(d.cols * d.rows) as usize], grid);
                     grid.draw_to(out, t);
                 }
@@ -221,7 +243,7 @@ impl GpuPoints {
 /// a point lands in the cell it falls in; off the picture it is dropped). The
 /// points are shared out between threads, each adding into its own copy of the
 /// cells; then the copies are added into the first.
-fn add_up(vs: Vertex, cells: &mut Vec<[f32; 3]>, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)]) {
+fn add_up(vs: Vertex, carry: Option<&mut Carried>, cells: &mut Vec<[f32; 3]>, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)]) {
     let [cw, ch, cols, rows] = first;
     let n = (cols * rows) as usize;
     let parts = threads();
@@ -229,17 +251,50 @@ fn add_up(vs: Vertex, cells: &mut Vec<[f32; 3]>, first: [f32; 4], draws: &[(u32,
     cells.resize(n * parts, [0.0; 3]);
     // each draw's numbers as the shader sees them: x[0] in front
     let xs: Vec<Vec<[f32; 4]>> = draws.iter().map(|(_, x)| [vec![first], x.clone()].concat()).collect();
+    // the first draw's kept points, each thread's share on its own (in a
+    // Mutex only so the threads can each take theirs: no two want the same)
+    let share = |count: usize, part: usize| (count * part / parts, count * (part + 1) / parts);
+    let (carry_vs, fresh, kept) = match (carry, draws.first()) {
+        (Some(c), Some(&(count, _))) => {
+            let fresh = c.state.len() != count as usize;
+            if fresh {
+                c.state = vec![[0.0; 4]; count as usize];
+            }
+            let mut pieces = Vec::new();
+            let mut rest = c.state.as_mut_slice();
+            for part in 0..parts {
+                let (from, to) = share(count as usize, part);
+                let (mine, others) = rest.split_at_mut(to - from);
+                pieces.push(std::sync::Mutex::new(mine));
+                rest = others;
+            }
+            (Some(c.vs), fresh, pieces)
+        }
+        _ => (None, false, Vec::new()),
+    };
+    let kept = &kept;
     // one "row" of n cells per thread
     in_bands(cells, n, |first_part, band| {
         for (k, mine) in band.chunks_mut(n).enumerate() {
             let part = first_part + k;
-            for ((count, _), x) in draws.iter().zip(&xs) {
+            for (d, ((count, _), x)) in draws.iter().zip(&xs).enumerate() {
                 // this thread's share of the draw's points
                 let count = *count as usize;
-                let (from, to) = (count * part / parts, count * (part + 1) / parts);
+                let (from, to) = share(count, part);
+                let mut state = (d == 0).then_some(carry_vs).flatten().map(|cv| (cv, kept[part].lock().unwrap_or_else(|e| e.into_inner())));
                 let mut b = Block::default();
                 for vi in (from..to).step_by(LANES) {
-                    vs(vi as u32, x, &mut b);
+                    match &mut state {
+                        Some((cv, points)) => {
+                            // this block's kept points (the last block may be short)
+                            let here = LANES.min(to - vi);
+                            let mut block = [[0f32; 4]; LANES];
+                            block[..here].copy_from_slice(&points[vi - from..vi - from + here]);
+                            cv(vi as u32, x, &mut block, fresh, &mut b);
+                            points[vi - from..vi - from + here].copy_from_slice(&block[..here]);
+                        }
+                        None => vs(vi as u32, x, &mut b),
+                    }
                     // (the last block may run past this share's end: those points are someone else's)
                     for l in 0..LANES.min(to - vi) {
                         // (for a place at or past 0, cutting to a whole number is floor)

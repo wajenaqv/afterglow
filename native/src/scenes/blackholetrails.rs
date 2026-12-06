@@ -45,9 +45,14 @@ struct View {
     spread: f64,
     gain: f64,
     crop: bool,
+    /// on the CPU (DEC-2): draw every this many orbits, each this much brighter to
+    /// keep the light (measured: a little over n, as the picture overlaps fewer
+    /// lines where they cross)
+    cpu_every: usize,
+    cpu_light: f32,
 }
-const TRAILS: View = View { elev: 9.0, size: 0.12, rout: 36.0, cy: 0.5, roll: 0.0, count: 1700, spread: 1.25, gain: 1.9, crop: false };
-const SWEEP: View = View { elev: 14.0, size: 0.095, rout: 95.0, cy: 0.44, roll: -0.16, count: 2600, spread: 1.45, gain: 1.6, crop: true };
+const TRAILS: View = View { elev: 9.0, size: 0.12, rout: 36.0, cy: 0.5, roll: 0.0, count: 1700, spread: 1.25, gain: 1.9, crop: false, cpu_every: 1, cpu_light: 1.0 };
+const SWEEP: View = View { elev: 14.0, size: 0.095, rout: 95.0, cy: 0.44, roll: -0.16, count: 2600, spread: 1.45, gain: 1.6, crop: true, cpu_every: 2, cpu_light: 2.13 };
 
 const R_IN: f64 = 6.0;
 const SPEED: f64 = 0.35; // rad/s at the inner edge
@@ -57,6 +62,9 @@ const SEGS: u32 = 320; // line segments per orbit
 const GLOW: f32 = 0.5;
 /// the glow's source is drawn a quarter the size, so its lines are four pixels wide
 const GLOW_SOURCE: f32 = 0.25;
+/// On the CPU the glow is left out (DEC-2: it costs a third of the frame) and the
+/// lines are this much brighter instead, so the picture keeps its light (measured)
+const CPU_NO_GLOW: f64 = 1.31;
 /// a waiting app's place on the disk, by its number
 const SLOTS: [f64; 6] = [0.12, 0.3, 0.2, 0.42, 0.26, 0.36];
 
@@ -223,6 +231,8 @@ struct Trails {
     far: Vec<(f64, f64)>,
     ring_col: Rgb,
     glow: bool,
+    /// on the CPU, animating: no glow (brighter lines instead) and, on sweep, fewer orbits (DEC-2)
+    lighter: bool,
     draws: Draws,
     // reactions
     angles: [Option<f64>; 8],
@@ -356,14 +366,26 @@ fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     }
     let far: Vec<(f64, f64)> = (0..=96).filter_map(|i| place.project(&lens, R_IN * 1.01, 0.03 + i as f64 / 96.0 * (PI - 0.06))).map(|p| (p.0, p.1)).collect();
 
+    // the CPU draws less while it animates (DEC-2); a still (one frame) draws it all
+    let lighter = gpu.is_none() && !opts.contains_key("still");
     let draws = match gpu {
         Some(gpu) => Draws::Gpu(Box::new(gpu_side(gpu, to, w, h, &lens, &orbits, &stars, &dark))),
-        None => Draws::Cpu(Box::new(cpu::Pictures::new(to, w, h, orbits, &stars, &dark))),
+        None => {
+            // fewer orbits on the CPU (sweep): every n-th, a bit more than n times as bright
+            let (n, light) = if lighter { (view.cpu_every, view.cpu_light) } else { (1, 1.0) };
+            let fewer = orbits.iter().step_by(n).map(|o| {
+                let mut o = *o;
+                o[2] *= light;
+                o
+            });
+            Draws::Cpu(Box::new(cpu::Pictures::new(to, w, h, fewer.collect(), &stars, &dark)))
+        }
     };
     Box::new(Trails {
         view,
         ring_col: mixc(heat(0.95), [1.0, 1.0, 1.0], 0.3),
         glow: opts.get("glow").is_none_or(|g| g != "0"),
+        lighter,
         lens,
         place,
         dpr: to.dpr,
@@ -667,7 +689,11 @@ impl Trails {
         let pl = &self.place;
         match (&mut self.draws, out) {
             (Draws::Gpu(g), Out::Gpu(gpu, target)) => g.draw(gpu, target, pl, t, gain, self.glow, self.dpr, &over),
-            (Draws::Cpu(c), Out::Cpu(frame)) => c.draw(frame, &self.lens, pl, t, gain, self.glow, &over),
+            (Draws::Cpu(c), Out::Cpu(frame)) => {
+                // animating on the CPU: no glow, brighter lines in its place (if the glow is on)
+                let (gain, glow) = if self.lighter && self.glow { (gain * CPU_NO_GLOW, false) } else { (gain, self.glow) };
+                c.draw(frame, &self.lens, pl, t, gain, glow, &over)
+            }
             _ => {}
         }
 
