@@ -50,7 +50,7 @@ jobs:
 
       # layer 4 on the GPU renderer (the software adapter)
       - name: picture tests (GPU, software adapter)
-        run: cargo run --manifest-path native/Cargo.toml --profile pictures --locked --bin pictures -- --known test-references/known-gpu-software.txt --lenient --out native/target/pictures-gpu
+        run: cargo run --manifest-path native/Cargo.toml --profile pictures --locked --bin pictures -- --renderer gpu --known test-references/known-gpu-software.txt --lenient --out native/target/pictures-gpu
 
       # layer 5
       - name: reaction tests

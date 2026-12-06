@@ -7,11 +7,11 @@ every wallpaper without a graphics card.
 
 Everything in [milestone A's gate](milestone-a.md), and:
 
-- [ ] Layer 4, picture tests on the CPU: `bun run test:pictures -- --renderer cpu --full <test-references/full>`: no still lacks a CPU version ("skipped: no CPU version yet" is 0), and CPU against GPU within the limits (light 3%, grid 5%) or listed
+- [ ] Layer 4, picture tests on the CPU: `bun run test:pictures -- --renderer cpu --full <test-references/full>`: every still has a CPU version ("N stills of wallpapers without a CPU version yet" is 0), and each CPU still looks as its GPU picture (light 3%, grid 5%) or is listed
 - [ ] Layer 4 in CI: the CPU run against `test-references/known-cpu.txt` passes
 - [ ] Layer 5, reaction tests: `bun run test:reactions` passes (known failures listed)
-- [ ] Layer 6 on the CPU: `scripts\windows\app-tests.ps1 -Exe <test copy> -Renderer cpu` passes
-- [ ] Layer 7 on the CPU: `scripts\windows\perf-suite.ps1 -Exe <test copy> -Paths cpu`: within the budget (a typical wallpaper under 10% of a core at 1080p, the heaviest under 25%), no rise over 10%
+- [ ] Layer 6 on the CPU: `bun run test:app -- -Exe <test copy> -Identifier <its identifier> -Renderer cpu` passes
+- [ ] Layer 7 on the CPU: `bun run test:perf -- -Exe <test copy> -Identifier <its identifier> -Paths cpu`: within the budget (a typical wallpaper under 10% of a core at 1080p, the heaviest under 25%), no rise over 10%
 
 ## Checklist: by eye
 

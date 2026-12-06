@@ -279,10 +279,6 @@ fn cpu_still(scene: &scenes::Scene, opts: &Opts, w: u32, h: u32, at: f64, apps: 
     }).collect())
 }
 
-/// Within the limits?
-fn close(ratio: f64, diff: f64) -> bool {
-    (ratio - 1.0).abs() <= LIGHT_WITHIN && diff < GRID_UNDER
-}
 
 /// Measure `pixels`, hold them to the reference, print the line and keep a
 /// picture of a failure. On the CPU path (`on_gpu`: the GPU picture of the
@@ -290,10 +286,25 @@ fn close(ratio: f64, diff: f64) -> bool {
 /// reference the GPU misses too is the GPU's to meet (its own row says so),
 /// so then looking as the GPU's is enough.
 fn judge(r: &mut Row, pixels: &[u8], reference: &Measure, on_gpu: Option<&Measure>, full: Option<&Path>, out: &Path, keep: bool) {
-    let native = headless::measure(pixels, r.size.0, r.size.1);
+    let fine = headless::measure(pixels, r.size.0, r.size.1);
+    let fine_reference = reference;
+    // a look drawn from random dice: where each character, petal or star falls
+    // differs from the web's, so the boxes are compared coarser (the light isn't)
+    let random = random_look(&r.wallpaper, &r.variant);
+    let grid_under = random.unwrap_or(GRID_UNDER);
+    let close = |ratio: f64, diff: f64| (ratio - 1.0).abs() <= LIGHT_WITHIN && diff < grid_under;
+    let (native, reference, on_gpu) = if random.is_some() {
+        (coarse(&fine), coarse(reference), on_gpu.map(coarse))
+    } else {
+        (fine.clone(), reference.clone(), on_gpu.cloned())
+    };
+    let (reference, on_gpu) = (&reference, on_gpu.as_ref());
     (r.ratio, r.diff) = compare(&native, reference);
     r.ok = close(r.ratio, r.diff);
     let mut notes = Vec::new();
+    if random.is_some() {
+        notes.push(format!("random: {} x {} boxes, grid under {:.0}%", native.gw, native.gh, grid_under * 100.0));
+    }
     if let Some(gap) = known_gap(&r.wallpaper, &r.render) {
         notes.push(gap.to_string());
     }
@@ -312,13 +323,49 @@ fn judge(r: &mut Row, pixels: &[u8], reference: &Measure, on_gpu: Option<&Measur
     let shown = if r.renderer == Renderer::Cpu { format!("{} (CPU)", r.name) } else { r.name.clone() };
     if !r.ok || keep {
         let file = format!("{}{}.png", r.name, if r.renderer == Renderer::Cpu { "-cpu" } else { "" });
-        let side = side_by_side(pixels, r.size, &native, reference, full.map(|d| d.join(format!("{}.png", r.name))).as_deref());
+        let side = side_by_side(pixels, r.size, &fine, fine_reference, full.map(|d| d.join(format!("{}.png", r.name))).as_deref());
         if let Err(e) = headless::save_png(&out.join(&file), side.0, side.1, &side.2) {
             eprintln!("  {e}");
         }
         r.picture = Some(file);
     }
     println!("  {} {shown}: light x{:.3}, grid {:.1}%{}", if r.ok { "ok  " } else if r.known { "known" } else { "FAIL" }, r.ratio, r.diff * 100.0, if r.note.is_empty() { String::new() } else { format!(" ({})", r.note) });
+}
+
+/// Looks drawn from random dice on both sides, whose pictures can't match box
+/// for box (the web's seeded Math.random and native's own dice differ): the
+/// clock's default look (with its tints, hours and fill; not the other styles),
+/// sakura's falling petals and constellation's stars. Their grid limit, on the
+/// coarse boxes: 5% as usual, but 10% for the clock, whose random characters
+/// each carry a different amount of ink (two native drawings of the same time,
+/// CPU and GPU, are 5-9% apart even on the coarse boxes). None: not random.
+fn random_look(wallpaper: &str, variant: &str) -> Option<f64> {
+    match wallpaper {
+        "clock" if !variant.starts_with("style=") => Some(0.10),
+        "sakura" | "constellation" => Some(GRID_UNDER),
+        _ => None,
+    }
+}
+
+/// The boxes merged 4 x 3 (3 x 4 on portrait): 8 x 6 boxes of 32 x 18, each
+/// big enough to hold many of the random pieces. A merged box holds the sum of
+/// its boxes, each rounded to 0.1 first as the references are: the grid
+/// difference is a share, so sums give the same answer as means, and
+/// `compare` rounding a sum to 0.1 costs nothing (a mean of a dark picture's
+/// boxes is ~0.3, where that rounding alone would be 15%).
+fn coarse(m: &Measure) -> Measure {
+    let (kx, ky) = if m.gw >= m.gh { (4, 3) } else { (3, 4) };
+    let (gw, gh) = (m.gw / kx, m.gh / ky);
+    let mut rgb = vec![0.0; gw * gh * 3];
+    for y in 0..gh * ky {
+        for x in 0..gw * kx {
+            for c in 0..3 {
+                let v = m.rgb.get((y * m.gw + x) * 3 + c).copied().unwrap_or(0.0);
+                rgb[((y / ky) * gw + x / kx) * 3 + c] += (v * 10.0).round() / 10.0;
+            }
+        }
+    }
+    Measure { light: m.light, gw, gh, rgb }
 }
 
 /// (native light / reference light, grid difference): tools/references.js `compare`

@@ -5,12 +5,12 @@ No paid licences: Windows is unsigned, macOS is self-signed (or ad hoc) and not 
 ## Each release
 
 1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (the same number in all three; `src-tauri/Cargo.lock` follows), and rewrite "What's new" at the top of `.github/release-notes.md`.
-2. Commit, then tag and push:
+2. Commit and push it to its branch, and wait for the tests workflow (`.github/workflows/tests.yml`) to pass on that commit. Then tag and push:
    ```sh
    git tag v0.1.0
    git push origin v0.1.0
    ```
-3. `.github/workflows/release.yml` creates a **draft** release and uploads:
+3. `.github/workflows/release.yml` first checks that the tests passed on the tagged commit (its `tested` job waits for a run still going; with no passing run it stops before building anything). Then it creates a **draft** release and uploads:
    - `AfterGlow_<version>_x64-setup.exe` (Windows)
    - `AfterGlow_<version>_universal.dmg` (macOS, Apple Silicon + Intel)
 4. Download both, try them, then press **Publish** on the draft. The release text comes from `.github/release-notes.md`.
