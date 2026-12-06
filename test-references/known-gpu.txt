@@ -9,7 +9,7 @@ attractor__tint=cool__1920x1080__gpu__t40  # light x1.044, grid 4.3%: about 4% b
 attractor__tint=green__1920x1080__gpu__t40  # light x1.042, grid 4.1%: about 4% brighter than the web
 attractor__tint=grey__1920x1080__gpu__t40  # light x1.044, grid 4.2%: about 4% brighter than the web
 attractor__tint=warm__1920x1080__gpu__t40  # light x1.046, grid 4.5%: about 4% brighter than the web
-big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: this tint brighter than the web
+big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: glyph ink, not colour: grey's jellies are near white, where native's unhinted glyphs with one ink curve differ from Chrome's grid-fitted ones per glyph (x0.87-1.19); the other tints are x0.98 (WS1)
 circuit__default__1080x1920__gpu__t40  # light x1.032, grid 4.1%: portrait layout differs from the web
 clock__default__1080x1920__gpu__t40  # light x1.131, grid 32.7%: random glyphs: native draws its dice in HashMap order
 clock__default__1920x1080__gpu__t137  # light x1.128, grid 32.2%: random glyphs: native draws its dice in HashMap order

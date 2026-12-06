@@ -3,7 +3,7 @@
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 with AFTERGLOW_GPU=software on the owner's PC from results.json.
 attractor__default__1080x1920__gpu__t40  # light x1.036, grid 3.5%: portrait layout differs from the web
-big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: this tint brighter than the web
+big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: glyph ink, not colour: grey's jellies are near white, where native's unhinted glyphs with one ink curve differ from Chrome's grid-fitted ones per glyph (x0.87-1.19); the other tints are x0.98 (WS1)
 blackhole__default__1080x1920__gpu__t40  # light x1.047, grid 4.8%: portrait layout differs from the web
 blackhole__default__1920x1080__gpu__t137  # light x1.053, grid 5.4%: trails about 5% brighter on the software adapter
 blackhole__default__1920x1080__gpu__t40  # light x1.052, grid 5.3%: trails about 5% brighter on the software adapter
