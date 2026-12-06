@@ -4,6 +4,7 @@
 //!   gpu       what the renderers share: cells, the glyph atlas, full-screen passes
 //!   scenes    the wallpapers, by renderer family
 //!   apps      waiting apps, messages and the flash, shared by every wallpaper
+//!   offscreen any wallpaper drawn off screen at any size (Settings: stills, previews)
 //!   overlay   what sits in a monitor's corners over any wallpaper: the clock, the
 //!             hover corners, the now-playing card, OLED care
 //!   wall      the windows behind the desktop icons and their thread (wall.rs on
@@ -13,6 +14,7 @@
 pub mod apps;
 pub mod cpu;
 pub mod headless;
+pub mod offscreen;
 pub mod noise;
 pub mod gpu;
 pub mod scenes;

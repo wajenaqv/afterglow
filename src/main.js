@@ -646,6 +646,17 @@ async function saveStill(id, button, note = stillNote) {
   button.disabled = true;
   button.textContent = "rendering…";
   try {
+    // drawn natively at the screen's physical size (extras.rs save_still); the
+    // page renders it itself (below) when the wallpaper is a web one here
+    if (IN_APP) {
+      const render = settings.renderer && settings.renderer !== "auto" ? `render=${settings.renderer}` : "";
+      const query = [queryFor(options), render].filter(Boolean).join("&");
+      const still = await invoke("save_still", { id, query, at: Math.round(40 + Math.random() * 4000) });
+      if (still.path) {
+        note.textContent = `saved ${still.path}`;
+        return;
+      }
+    }
     const { blob, w, h } = await renderStill(id, options);
     const name = ["afterglow", id, options.tint, `${w}x${h}`, Date.now().toString(36)].filter(Boolean).join("-");
     if (IN_APP) {
@@ -660,9 +671,10 @@ async function saveStill(id, button, note = stillNote) {
     }
   } catch (e) {
     note.textContent = `couldn't save a still: ${e.message ?? e}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = "save a still";
   }
-  button.disabled = false;
-  button.textContent = "save a still";
 }
 $("#open-stills").addEventListener("click", () => invoke("open_stills_folder").catch((e) => (stillNote.textContent = String(e))));
 
