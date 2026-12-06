@@ -384,7 +384,7 @@ fn behind_head(s: Streak, omega: f32, t: f32, a: f32) -> f32 {
 }
 
 fn streak_light(s: Streak, d: f32) -> f32 {
-    s[2] * (1.0 - d / s[1]).powf(1.8)
+    s[2] * (1.0 - d / s[1]).max(0.0).powf(1.8)
 }
 
 /// The lit segments of some orbits (trails.wgsl vs_streak, a segment at a time)

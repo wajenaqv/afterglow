@@ -65,7 +65,9 @@ fn behindHead(T: vec3f, omega: f32, a: f32) -> f32 {
   return select(d, -1.0, d > T.y);
 }
 fn light(T: vec3f, d: f32) -> f32 {
-  return T.z * pow(1.0 - d / T.y, 1.8);
+  // max: at a streak's tail d / T.y can round to just over 1, and pow of a
+  // negative is NaN, which Metal showed as bright white dashes
+  return T.z * pow(max(1.0 - d / T.y, 0.0), 1.8);
 }
 // a vertex at angle a, d behind the head of streak T: where it is and its light
 fn point(T: vec3f, r: f32, a: f32, d0: f32) -> vec4f {
