@@ -1,9 +1,11 @@
 // Wallpapers drawn natively (the `native/` crate: wgpu, no webview) instead of
 // in host.html, on Windows and macOS (native/src/wall.rs and wall_macos.rs: the
 // same API), and only for the wallpapers that crate has
-// (afterglow_native::scenes::ALL), behind a switch while the rest are moved over:
+// (afterglow_native::scenes::ALL). On by default on Windows; on macOS only with
+// the switch until it has been run on a Mac (WS4):
 //
-//   AFTERGLOW_NATIVE=1   draw those natively; every other wallpaper as before
+//   AFTERGLOW_NATIVE=1   draw natively (macOS: needed; Windows: the default)
+//   AFTERGLOW_NATIVE=0   always the web wallpapers (to compare, or a way out)
 //
 // host.rs decides when (build_walls, sleep/wake, pause, the cursor) and calls
 // in here; this file only passes things on to the walls' own thread.
@@ -54,6 +56,11 @@ mod imp {
     const MAX_FAILURES: usize = 3;
     /// The card the walls draw on has been logged (once per open)
     static LOGGED: AtomicBool = AtomicBool::new(false);
+    /// The wallpaper the walls show now
+    static SHOWING: Mutex<String> = Mutex::new(String::new());
+    /// Explorer restarted and took the walls' windows with it: draw them again
+    /// once its new desktop is there (not a failure)
+    static DESKTOP_GONE: AtomicBool = AtomicBool::new(false);
     /// The walls have found no usable graphics card and draw on the CPU
     /// (Rendering on automatic). Kept until AfterGlow restarts: a wallpaper
     /// with no CPU version yet is then a web one, not a failure.
@@ -76,9 +83,18 @@ mod imp {
         }
     }
 
+    /// Native drawing on at all: AFTERGLOW_NATIVE=1/0 decides, else on for Windows only
+    fn switched_on() -> bool {
+        match std::env::var("AFTERGLOW_NATIVE").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => cfg!(windows),
+        }
+    }
+
     /// Why `wall` is drawn as a web wallpaper (None: natively)
     pub fn why_web(wall: &str, query: &str) -> Option<String> {
-        if !std::env::var("AFTERGLOW_NATIVE").is_ok_and(|v| v == "1") {
+        if !switched_on() {
             return Some("native drawing not switched on".into());
         }
         if afterglow_native::scenes::by_name(wall).is_none() {
@@ -98,6 +114,15 @@ mod imp {
     /// again, natively or (after repeats, or a failure while starting) as web
     /// wallpapers. `rebuild` makes the wallpaper windows again.
     pub fn watch(rebuild: impl FnOnce()) {
+        #[cfg(windows)]
+        if DESKTOP_GONE.load(Ordering::Relaxed) {
+            if afterglow_native::wall::desktop_ready() {
+                DESKTOP_GONE.store(false, Ordering::Relaxed);
+                crate::alog!("afterglow: the desktop is back: drawing the walls again");
+                rebuild();
+            }
+            return;
+        }
         let ended = {
             let mut walls = WALLS.lock().unwrap();
             match walls.as_ref().map(|w| w.status()) {
@@ -116,6 +141,12 @@ mod imp {
         };
         let Some((reason, ran)) = ended else { return };
         let reason = if reason.is_empty() { "closed".to_string() } else { reason };
+        #[cfg(windows)]
+        if reason == afterglow_native::wall::DESKTOP_RESTARTED {
+            crate::alog!("afterglow: native wall stopped ({reason}): drawing again once the desktop is back");
+            DESKTOP_GONE.store(true, Ordering::Relaxed);
+            return;
+        }
         let again = ran && {
             let mut failures = FAILURES.lock().unwrap();
             failures.retain(|t| t.elapsed() < Duration::from_secs(60));
@@ -160,6 +191,7 @@ mod imp {
     /// (make the windows again: they'll be web ones).
     pub fn open(app: &AppHandle, label: &str, screens: &[(i32, i32, u32, u32, f64)], wall: &str, query: &str, fps: u32) -> bool {
         close();
+        *SHOWING.lock().unwrap() = wall.to_string();
         let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
         let options = Options { scene: wall.to_string(), opts: options(query), monitors, behind_icons: true, fps: fps.max(1), stats: false };
         // the walls' thread calls this when the cursor has rested on a waiting app
@@ -255,9 +287,25 @@ mod imp {
         }
     }
 
-    pub fn scene(wall: &str, query: &str, fps: u32) {
+    /// Switch the walls to `wall`. False when it must not be done in place:
+    /// leaving a wallpaper whose graphics memory the device would keep (the
+    /// black hole: ~400 MB that every later wallpaper then carries, WS7-5); the
+    /// caller then opens the walls afresh (a new device), which isn't a failure.
+    pub fn scene(wall: &str, query: &str, fps: u32) -> bool {
+        let leaving = std::mem::replace(&mut *SHOWING.lock().unwrap(), wall.to_string());
+        if leaving != wall && fresh_device_after(&leaving) {
+            crate::alog!("afterglow: native wall switched from {leaving} to {wall}: on a fresh graphics device");
+            return false;
+        }
+        crate::alog!("afterglow: native wall switched to {wall}");
         send(Msg::Scene(wall.to_string(), options(query)));
         send(Msg::Fps(fps.max(1)));
+        true
+    }
+
+    /// Wallpapers that leave memory behind on the device (multisampled targets)
+    fn fresh_device_after(wall: &str) -> bool {
+        wall == "blackhole"
     }
 }
 
@@ -280,7 +328,9 @@ mod imp {
     pub fn reaction(_value: &serde_json::Value) {}
     pub fn cursor(_at: Option<(usize, f32, f32)>, _ctrl: bool) {}
     pub fn paused(_flags: Vec<bool>) {}
-    pub fn scene(_wall: &str, _query: &str, _fps: u32) {}
+    pub fn scene(_wall: &str, _query: &str, _fps: u32) -> bool {
+        true
+    }
 }
 
 pub use imp::*;

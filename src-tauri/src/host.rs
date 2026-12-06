@@ -312,6 +312,21 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
     // window finds that window gone from the list and is dropped (wake_wall).
     // Opening a webview can take a few hundred ms, long enough for that.
     *host.walls.lock().unwrap() = walls.clone();
+    // Pause flags are kept per window label and these are new labels: carry
+    // over "every monitor paused" (a tray Pause during a web<->native switch
+    // must still hold messages), drop the old labels (signals::watching reads
+    // them all, so a stale "showing" made messages count as seen)
+    {
+        let mut last = host.last_paused.lock().unwrap();
+        let all_paused = !last.is_empty() && last.values().all(|f| f.iter().all(|&p| p));
+        last.clear();
+        if all_paused {
+            for w in &walls {
+                last.insert(w.label.clone(), vec![true; w.screens.len()]);
+            }
+        }
+        host.reasons.lock().unwrap().clear();
+    }
     *host.screens.lock().unwrap() = screens;
     host.unseen_since.lock().unwrap().clear();
     host.asleep.lock().unwrap().clear();
@@ -444,6 +459,17 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
     for w in host.walls.lock().unwrap().iter_mut().filter(|w| w.label == wall.label) {
         w.label = woken.label.clone();
     }
+    // its pause flags move to the new label (the old one would read as a monitor forever)
+    {
+        let mut last = host.last_paused.lock().unwrap();
+        if let Some(flags) = last.remove(&wall.label) {
+            last.insert(woken.label.clone(), flags);
+        }
+        let mut reasons = host.reasons.lock().unwrap();
+        if let Some(r) = reasons.remove(&wall.label) {
+            reasons.insert(woken.label.clone(), r);
+        }
+    }
     if crate::nativewall::mode() {
         open_native(app);
         return;
@@ -530,7 +556,9 @@ pub fn show_wallpaper(app: &AppHandle) {
     }
     if native {
         let fps = app.state::<Host>().settings.lock().unwrap().fps;
-        crate::nativewall::scene(&showing.wall, &showing.query, fps);
+        if !crate::nativewall::scene(&showing.wall, &showing.query, fps) {
+            rebuild(app);
+        }
         return;
     }
     emit_to_walls(app, "wallpaper", showing);
@@ -628,6 +656,9 @@ pub fn apply_pause(app: &AppHandle) {
     // ...or just the monitors with a fullscreen app (macOS can tell which
     // display it's on) or whose desktop is hidden behind app windows
     let walls = host.walls.lock().unwrap().clone();
+    // only the windows that exist now (a label left behind would count as a monitor)
+    host.last_paused.lock().unwrap().retain(|label, _| walls.iter().any(|w| &w.label == label));
+    host.reasons.lock().unwrap().retain(|label, _| walls.iter().any(|w| &w.label == label));
     for wall in walls {
         let rects: Vec<(i32, i32, u32, u32, f64)> = wall.screens.iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
         let full = if rule_fullscreen && !all { fullscreen_each(&rects) } else { vec![false; rects.len()] };

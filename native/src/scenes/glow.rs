@@ -3,11 +3,14 @@
 //! textures; the screen pass (glow.wgsl) draws the wash, the points' bloom and
 //! the characters. Here: the numbers those shaders read each frame.
 
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::{CELLS, Dims, FontSize, Gpu, Layers, PassSpec};
 use crate::noise::{hash3, smooth};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
+
+mod cpu;
 
 // ---- the water (shimmer.js) ----
 const NW: usize = 12;
@@ -73,12 +76,47 @@ const PASSES: &[PassSpec] = &[
 ];
 const X_LEN: usize = 160;
 
-fn layers(gpu: &Gpu, to: Target, name: &str, steep: f64, wgsl: &str) -> Layers {
-    let dims = Dims::new(to.px_w, to.px_h, to.dpr, FontSize { rows: 110.0, min: 6.0, max: 11.0, line: 1.02 });
+/// the glow family's characters: about 110 rows a screen
+const SIZE: FontSize = FontSize { rows: 110.0, min: 6.0, max: 11.0, line: 1.02 };
+/// no - or = in the ramp: rows of them read as scanlines
+const RAMP: &str = ".:;+*#@";
+
+/// How a glow wallpaper gets drawn: by its shaders on the graphics card, or by glow/cpu.rs
+enum Draws {
+    Gpu(Layers),
+    Cpu(Box<cpu::GlowCpu>),
+}
+
+/// What a frame worked out: the numbers the shaders read, and the waiting app under the cursor
+struct Drawn {
+    t: f32,
+    flash: f32,
+    n: f32,
+    x: Vec<[f32; 4]>,
+    hit: Option<String>,
+}
+
+impl Draws {
+    /// Draw a worked-out frame wherever it goes; returns the waiting app under the cursor
+    fn draw(&mut self, out: Out, f: Drawn) -> Option<String> {
+        match (self, out) {
+            (Draws::Gpu(layers), Out::Gpu(gpu, target)) => layers.draw(gpu, target, f.t, f.flash, f.n, &f.x),
+            (Draws::Cpu(cpu), Out::Cpu(frame)) => cpu.draw(frame, f.t, f.flash, f.n, &f.x),
+            _ => {}
+        }
+        f.hit
+    }
+}
+
+/// A water wallpaper's drawing (shimmer, pond): `steep` scales the waves' steepness
+fn water_draws(gpu: Device, to: Target, name: &str, steep: f64, wgsl: &str, kind: cpu::Kind) -> (Draws, Dims) {
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
+    let Some(gpu) = gpu else {
+        return (Draws::Cpu(Box::new(cpu::GlowCpu::new(dims, RAMP, kind, cpu::Waves::new(steep), None))), dims);
+    };
     let tables = wave_tables(steep);
     let parts = [include_str!("../common.wgsl"), &tables, include_str!("../glow.wgsl"), include_str!("../water.wgsl"), wgsl];
-    // no - or = in the ramp: rows of them read as scanlines
-    Layers::new(gpu, to.format, dims, name, &parts, ".:;+*#@", &[CELLS; 3], vec![], PASSES, X_LEN)
+    (Draws::Gpu(Layers::new(gpu, to.format, dims, name, &parts, RAMP, &[CELLS; 3], vec![], PASSES, X_LEN)), dims)
 }
 
 /// A waiting app's light or spot this frame
@@ -120,7 +158,8 @@ fn put_lamps(x: &mut [[f32; 4]], lamps: &[Lamp]) {
 
 // ---- shimmer ----
 struct Shimmer {
-    layers: Layers,
+    draws: Draws,
+    dims: Dims,
     water: [f32; 3],
     glint: [f32; 3],
     water_on: f32,
@@ -128,15 +167,33 @@ struct Shimmer {
 }
 
 pub fn shimmer(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make_shimmer(Some(gpu), to, opts)
+}
+pub fn shimmer_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make_shimmer(None, to, opts))
+}
+fn make_shimmer(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (water, glint) = palette(opts);
     let water_on = if opts.get("water").is_some_and(|w| w == "black") { 0.0 } else { 1.0 };
-    Box::new(Shimmer { layers: layers(gpu, to, "shimmer", 1.0, include_str!("shimmer.wgsl")), water, glint, water_on, rest: Rest::default() })
+    let (draws, dims) = water_draws(gpu, to, "shimmer", 1.0, include_str!("shimmer.wgsl"), cpu::Kind::Shimmer);
+    Box::new(Shimmer { draws, dims, water, glint, water_on, rest: Rest::default() })
 }
 
 impl Painter for Shimmer {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        let f = self.frame(look);
+        self.draws.draw(Out::Gpu(gpu, target), f)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        let f = self.frame(look);
+        self.draws.draw(Out::Cpu(frame), f)
+    }
+}
+
+impl Shimmer {
+    fn frame(&mut self, look: &Look) -> Drawn {
         const GUST_S: f32 = 5.0; // seconds for a gust to cross
-        let (d, apps, now, t) = (self.layers.dims, look.apps, look.now, look.t as f32);
+        let (d, apps, now, t) = (self.dims, look.apps, look.now, look.t as f32);
         let mut x = vec![[0.0f32; 4]; X_LEN];
         phases(look.t, &mut x);
         x[3] = [self.glint[0], self.glint[1], self.glint[2], self.water_on];
@@ -193,8 +250,7 @@ impl Painter for Shimmer {
         });
         self.rest.set(hit.as_deref(), now);
         let flash = apps.flash(now);
-        self.layers.draw(gpu, target, t, if flash < 0.004 { 0.0 } else { flash }, 0.0, &x);
-        hit
+        Drawn { t, flash: if flash < 0.004 { 0.0 } else { flash }, n: 0.0, x, hit }
     }
 }
 
@@ -214,7 +270,8 @@ struct Ring {
 }
 
 struct Pond {
-    layers: Layers,
+    draws: Draws,
+    dims: Dims,
     water: [f32; 3],
     glint: [f32; 3],
     water_on: f32,
@@ -229,11 +286,19 @@ struct Pond {
 }
 
 pub fn pond(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make_pond(Some(gpu), to, opts)
+}
+pub fn pond_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make_pond(None, to, opts))
+}
+fn make_pond(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (water, glint) = palette(opts);
     let water_on = if opts.get("water").is_some_and(|w| w == "black") { 0.0 } else { 1.0 };
     let rain = opts.get("rain").and_then(|r| r.parse::<f64>().ok()).unwrap_or(2.0).clamp(0.0, 4.0);
+    let (draws, dims) = water_draws(gpu, to, "pond", 0.35, include_str!("pond.wgsl"), cpu::Kind::Pond);
     Box::new(Pond {
-        layers: layers(gpu, to, "pond", 0.35, include_str!("pond.wgsl")),
+        draws,
+        dims,
         water,
         glint,
         water_on,
@@ -247,7 +312,18 @@ pub fn pond(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 
 impl Painter for Pond {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
-        let (d, apps, now, t) = (self.layers.dims, look.apps, look.now, look.t);
+        let f = self.frame(look);
+        self.draws.draw(Out::Gpu(gpu, target), f)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        let f = self.frame(look);
+        self.draws.draw(Out::Cpu(frame), f)
+    }
+}
+
+impl Pond {
+    fn frame(&mut self, look: &Look) -> Drawn {
+        let (d, apps, now, t) = (self.dims, look.apps, look.now, look.t);
         let mut x = vec![[0.0f32; 4]; X_LEN];
         phases(t, &mut x);
         x[3] = [self.glint[0], self.glint[1], self.glint[2], self.water_on];
@@ -334,14 +410,14 @@ impl Painter for Pond {
         let hit = look.cursor.and_then(|(cx, cy)| lamps.iter().find_map(|l| l.source.clone().filter(|_| (cx - l.sx).hypot(cy - l.sy) < 0.045 * d.h)));
         self.rest.set(hit.as_deref(), now);
         let flash = apps.flash(now);
-        self.layers.draw(gpu, target, t as f32, if flash < 0.004 { 0.0 } else { flash }, n as f32, &x);
-        hit
+        Drawn { t: t as f32, flash: if flash < 0.004 { 0.0 } else { flash }, n: n as f32, x, hit }
     }
 }
 
 // ---- cloud sea (cloudsea-light.js, cloudsea-glow.js) ----
 struct CloudSea {
-    layers: Layers,
+    draws: Draws,
+    dims: Dims,
     /// the glow's colour at night, in the middle and when bright; the shade in the valleys
     glow: [[f32; 3]; 3],
     amb: [f32; 3],
@@ -359,6 +435,12 @@ const SEA_PASSES: &[PassSpec] = &[
 ];
 
 pub fn cloudsea(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make_cloudsea(Some(gpu), to, opts)
+}
+pub fn cloudsea_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make_cloudsea(None, to, opts))
+}
+fn make_cloudsea(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // palettes.js CLOUDS
     let (glow, amb) = match opts.get("tint").map(String::as_str) {
         Some("cool") => ([[0.1, 0.3, 0.75], [0.2, 0.7, 0.9], [0.45, 0.92, 1.0]], [0.05, 0.09, 0.17]),
@@ -381,17 +463,38 @@ pub fn cloudsea(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     while rows[rows.len() - 1] * 1.07 < 0.62 {
         rows.push(rows[rows.len() - 1] * 1.07);
     }
-    let consts = format!("const R0 = {:.5};\nconst RN = {:.5};\nconst NROWS = {};\n", rows[0], rows[rows.len() - 1], rows.len());
-    let dims = Dims::new(to.px_w, to.px_h, to.dpr, FontSize { rows: 110.0, min: 6.0, max: 11.0, line: 1.02 });
-    let parts = [include_str!("../common.wgsl"), &consts, include_str!("../glow.wgsl"), include_str!("cloudsea.wgsl")];
-    let layers = Layers::new(gpu, to.format, dims, "cloudsea", &parts, ".:;+*#@", &[CELLS; 4], vec![], SEA_PASSES, X_LEN);
-    Box::new(CloudSea { layers, glow, amb, look, fixed, cycle })
+    // (rounded as the shader gets them, so both renderers draw the same rows)
+    let (r0, rn) = (format!("{:.5}", rows[0]), format!("{:.5}", rows[rows.len() - 1]));
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
+    let draws = match gpu {
+        Some(gpu) => {
+            let consts = format!("const R0 = {r0};\nconst RN = {rn};\nconst NROWS = {};\n", rows.len());
+            let parts = [include_str!("../common.wgsl"), &consts, include_str!("../glow.wgsl"), include_str!("cloudsea.wgsl")];
+            Draws::Gpu(Layers::new(gpu, to.format, dims, "cloudsea", &parts, RAMP, &[CELLS; 4], vec![], SEA_PASSES, X_LEN))
+        }
+        None => {
+            let sea = cpu::SeaRows { r0: r0.parse().unwrap_or(0.006), rn: rn.parse().unwrap_or(0.6), n: rows.len() };
+            Draws::Cpu(Box::new(cpu::GlowCpu::new(dims, RAMP, cpu::Kind::CloudSea, cpu::Waves::new(1.0), Some(sea))))
+        }
+    };
+    Box::new(CloudSea { draws, dims, glow, amb, look, fixed, cycle })
 }
 
 impl Painter for CloudSea {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        let f = self.frame(look);
+        self.draws.draw(Out::Gpu(gpu, target), f)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        let f = self.frame(look);
+        self.draws.draw(Out::Cpu(frame), f)
+    }
+}
+
+impl CloudSea {
+    fn frame(&mut self, look: &Look) -> Drawn {
         const FLASH_GAIN: f32 = 0.65;
-        let (d, apps, now) = (self.layers.dims, look.apps, look.now);
+        let (d, apps, now) = (self.dims, look.apps, look.now);
         let mix = |a: [f32; 3], b: [f32; 3], k: f32| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
         // the dusk: never fully dark, even the night end keeps a faint glow
         let dusk = self.fixed.unwrap_or_else(|| (0.25 + 0.75 * (0.5 + 0.5 * (look.t * TAU / self.cycle).cos())) as f32);
@@ -412,7 +515,6 @@ impl Painter for CloudSea {
             x[9][i] = (m.tau as f32 + 3.0).max(5.0);
         }
         let flash = (1.0 - apps.flash_age(now) / 0.7).max(0.0) as f32 * FLASH_GAIN;
-        self.layers.draw(gpu, target, look.t as f32, flash, 0.0, &x);
-        None // no waiting apps on the cloud sea yet
+        Drawn { t: look.t as f32, flash, n: 0.0, x, hit: None } // no waiting apps on the cloud sea yet
     }
 }

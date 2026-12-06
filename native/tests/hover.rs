@@ -3,10 +3,13 @@
 //! cursor), then rest the cursor there on a simulated clock at 20 frames a
 //! second: after 0.8 s the walls mark it seen (apps::Rest, as wall.rs does).
 //!
-//! Needs a graphics adapter (a software one will do: AFTERGLOW_GPU=software);
-//! without one it says so and passes. Run: cargo test --release --test hover
+//! Run twice: on the graphics card (needs an adapter, a software one will do:
+//! AFTERGLOW_GPU=software; without one it says so and skips it) and on the
+//! CPU renderer, for every wallpaper that has a CPU version (no adapter
+//! needed). Run: cargo test --release --test hover
 
 use afterglow_native::apps::{Apps, Reaction, Rest};
+use afterglow_native::cpu::Frame;
 use afterglow_native::headless::{FORMAT, Headless};
 use afterglow_native::scenes::{self, Look, Opts, Target};
 
@@ -24,28 +27,50 @@ const NONE: [&str; 2] = ["cloudsea", "paws"];
 /// known to fail, with why: reported, and flagged once they pass
 const KNOWN: [(&str, &str); 1] = [("impossible", "its lights go round too fast to rest on (DEC-1, decided 2026-12-05: slow them down; not done yet)")];
 
+/// A fresh painter for `scene` that paints a frame and answers which waiting
+/// app is under the cursor: on the graphics card (`h`) or, without one, on the CPU
+fn painter<'a>(h: Option<&'a Headless>, scene: &scenes::Scene) -> Option<Box<dyn FnMut(&Look) -> Option<String> + 'a>> {
+    let to = Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 };
+    match h {
+        Some(h) => {
+            let gpu = h.gpu();
+            let mut painter = (scene.make)(&gpu, to, &Opts::new());
+            let picture = h.picture(W, H);
+            let mut n = 0;
+            Some(Box::new(move |look| {
+                let over = painter.paint(&gpu, &picture.view, look);
+                n += 1;
+                if n % 200 == 0 {
+                    h.settle();
+                }
+                over
+            }))
+        }
+        None => {
+            let mut painter = scene.make_cpu(to, &Opts::new())?;
+            let mut frame = Frame::new(W as usize, H as usize);
+            Some(Box::new(move |look| painter.paint_cpu(&mut frame, look)))
+        }
+    }
+}
+
 /// Where the cursor is on the waiting app at `now`: the middle of the spots
 /// that answer, or None
-fn find(h: &Headless, scene: &scenes::Scene, apps: &Apps, now: f64) -> Option<(f32, f32)> {
-    let gpu = h.gpu();
-    let mut painter = (scene.make)(&gpu, Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }, &Opts::new());
-    let picture = h.picture(W, H);
+fn find(h: Option<&Headless>, scene: &scenes::Scene, apps: &Apps, now: f64) -> Option<(f32, f32)> {
+    let mut paint = painter(h, scene)?;
     let mut hits = Vec::new();
-    let mut n = 0;
     let step = step();
     for y in (step / 2..H).step_by(step as usize) {
         for x in (step / 2..W).step_by(step as usize) {
             let cursor = Some((x as f32, y as f32));
-            if painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps, cursor }).is_some() {
+            if paint(&Look { t: now + 20.0, now, apps, cursor }).is_some() {
                 hits.push((x as f32, y as f32));
-            }
-            n += 1;
-            if n % 200 == 0 {
-                h.settle();
             }
         }
     }
-    h.settle();
+    if let Some(h) = h {
+        h.settle();
+    }
     if hits.is_empty() {
         return None;
     }
@@ -56,37 +81,52 @@ fn find(h: &Headless, scene: &scenes::Scene, apps: &Apps, now: f64) -> Option<(f
 }
 
 /// Rest the cursor at `at` from `from` on a fresh painter: when is it seen?
-fn rest(h: &Headless, scene: &scenes::Scene, apps: &mut Apps, at: (f32, f32), from: f64) -> Option<f64> {
-    let gpu = h.gpu();
-    let mut painter = (scene.make)(&gpu, Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }, &Opts::new());
-    let picture = h.picture(W, H);
+fn rest(h: Option<&Headless>, scene: &scenes::Scene, apps: &mut Apps, at: (f32, f32), from: f64) -> Option<f64> {
+    let mut paint = painter(h, scene)?;
     let mut rest = Rest::default();
+    let mut seen = None;
     for k in 0..40 {
         let now = from + k as f64 * 0.05;
         apps.tidy(now);
-        let over = painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps, cursor: Some(at) });
+        let over = paint(&Look { t: now + 20.0, now, apps, cursor: Some(at) });
         if rest.step(over, now).is_some() {
-            h.settle();
-            return Some(now - from);
+            seen = Some(now - from);
+            break;
         }
     }
-    h.settle();
-    None
+    if let Some(h) = h {
+        h.settle();
+    }
+    seen
 }
 
 #[test]
 fn resting_on_a_waiting_app_marks_it_seen_on_every_wallpaper() {
-    let h = match Headless::new() {
-        Ok(h) => h,
-        Err(e) => return eprintln!("skipped: {e}"),
-    };
+    match Headless::new() {
+        Ok(h) => check(Some(&h), "GPU"),
+        Err(e) => eprintln!("GPU skipped: {e}"),
+    }
+}
+
+#[test]
+fn resting_on_a_waiting_app_marks_it_seen_on_the_cpu_renderer() {
+    check(None, "CPU");
+}
+
+/// Every wallpaper on one path (the graphics card `h`, or the CPU's when None)
+fn check(h: Option<&Headless>, path: &str) {
     let only = std::env::var("AFTERGLOW_SCENE").ok();
     let mut problems = Vec::new();
+    let mut tried = Vec::new();
     for scene in scenes::ALL.iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)) {
+        if h.is_none() && scene.make_cpu(Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }, &Opts::new()).is_none() {
+            continue; // no CPU version (with its default options) yet
+        }
+        tried.push(scene.name);
         let mut apps = Apps::default();
         apps.on(Reaction::Lanterns(vec![("gmail".into(), [234, 67, 53])]), 0.0);
         apps.tidy(FIND_AT);
-        let spot = find(&h, scene, &apps, FIND_AT);
+        let spot = find(h, scene, &apps, FIND_AT);
         if NONE.contains(&scene.name) {
             if spot.is_some() {
                 problems.push(format!("{}: a waiting app answered, but it has none", scene.name));
@@ -97,8 +137,8 @@ fn resting_on_a_waiting_app_marks_it_seen_on_every_wallpaper() {
             problems.push(format!("{}: no spot on the screen answers for the waiting app", scene.name));
             continue;
         };
-        match rest(&h, scene, &mut apps, at, FIND_AT) {
-            Some(s) if s <= 0.85 + 1e-9 => println!("{}: seen after {s:.2} s resting at {at:?}", scene.name),
+        match rest(h, scene, &mut apps, at, FIND_AT) {
+            Some(s) if s <= 0.85 + 1e-9 => println!("{path} {}: seen after {s:.2} s resting at {at:?}", scene.name),
             Some(s) => problems.push(format!("{}: seen only after {s:.2} s", scene.name)),
             None => problems.push(format!("{}: resting at {at:?} for 2 s never marked it seen (the spot moved away?)", scene.name)),
         }
@@ -112,14 +152,14 @@ fn resting_on_a_waiting_app_marks_it_seen_on_every_wallpaper() {
         None => true,
     });
     for k in &known {
-        println!("{k}");
+        println!("{path} {k}");
     }
     if only.is_none() {
         for (name, why) in KNOWN {
-            if !known.iter().any(|k| k.starts_with(&format!("known: {name}:"))) {
+            if tried.contains(&name) && !known.iter().any(|k| k.starts_with(&format!("known: {name}:"))) {
                 problems.push(format!("{name} now passes: take it off KNOWN ({why})"));
             }
         }
     }
-    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+    assert!(problems.is_empty(), "{path}:\n{}", problems.join("\n"));
 }
