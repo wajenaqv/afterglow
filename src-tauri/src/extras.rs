@@ -194,7 +194,7 @@ fn draw_still(_id: &str, _query: &str, _w: u32, _h: u32, _scale: f32, _at: f64) 
 #[derive(Serialize)]
 pub struct WallDrawing {
     /// "gpu" or "cpu"
-    renderer: &'static str,
+    pub renderer: &'static str,
     /// the graphics card's name, or "CPU"
     on: String,
     /// why the CPU draws; "" on the graphics card
