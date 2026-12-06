@@ -4,11 +4,25 @@
 // all) is the corners page's: cornerspage.js puts it in a corner, and its
 // preview draws it there.
 
-import { clockGrid, STYLES, validStyle, weightOf } from "./wallpapers/clockstyles.js";
 import { brandColours, clockColours, paintGrid, wallColours } from "./wallpapers/clockcolours.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+// Every style, in the order they're shown (native clockstyles.rs STYLES, and
+// clockstyles.js for a plain browser)
+const STYLES = ["text", "slant", "heywajih", "big", "lcd", "doom", "lean", "isometric", "flip-dot", "split-flap", "constellation", "circuit", "extruded", "hatch", "rain", "binary", "dial", "bars", "words"];
+const validStyle = (s) => (STYLES.includes(s) ? s : "slant");
+
+// The tiles' drawings, one moment of each style: in the app, by the corner
+// clock's own code (previews.rs clock_styles, WS5-5); in a plain browser (bun
+// run dev), by the web's clockstyles.js. id -> { bold, rows of [character, dim] }
+async function drawings(invoke) {
+  const native = await invoke("clock_styles", { text: "4:43", at: SAMPLE }).catch(() => []);
+  if (native.length) return new Map(native.map((s) => [s.id, { bold: s.bold, rows: s.rows }]));
+  const { clockGrid, weightOf } = await import("./wallpapers/clockstyles.js");
+  return new Map(STYLES.map((id) => [id, { bold: weightOf(id) >= 700, rows: clockGrid(id, "4:43", SAMPLE) }]));
+}
 
 // The tabs over the styles. Every style must be in one of them.
 const GROUPS = {
@@ -31,6 +45,8 @@ export function startClock({ invoke, settings, changed = () => {} }) {
   let cfg = { ...CLOCK_DEFAULTS };
   let group = "all";
   let hue = null; // the big jellyfish's, once the preview says it
+  let drawn = new Map(); // drawings(), once they're made
+  const rowsOf = (id) => drawn.get(id)?.rows ?? [[[" ", false]]];
 
   // what's showing; the clock wallpaper has no colours to match: the usual ones
   const wall = () => {
@@ -50,12 +66,18 @@ export function startClock({ invoke, settings, changed = () => {} }) {
     b.dataset.style = id;
     b.innerHTML = `<span class="art"><pre></pre></span><span class="name"></span>`;
     $(".name", b).textContent = id;
-    // every style fits the same tile
-    const cells = clockGrid(id, "4:43", SAMPLE);
-    $("pre", b).style.fontSize = `${Math.min(88 / (cells[0].length * 0.6), 54 / (cells.length * 1.05), 30)}px`;
-    $("pre", b).style.fontWeight = weightOf(id);
     $("#clock-styles").append(b);
   }
+  drawings(invoke).then((made) => {
+    drawn = made;
+    for (const b of $$(".clock-style", page)) {
+      // every style fits the same tile
+      const cells = rowsOf(b.dataset.style);
+      $("pre", b).style.fontSize = `${Math.min(88 / (cells[0].length * 0.6), 54 / (cells.length * 1.05), 30)}px`;
+      $("pre", b).style.fontWeight = drawn.get(b.dataset.style)?.bold === false ? 400 : 700;
+    }
+    paint();
+  });
   $("#clock-tabs").innerHTML = Object.keys(GROUPS).map((g) => `<button type="button" data-group="${g}">${g}</button>`).join("");
   $("#clock-swatches").innerHTML = SWATCHES.map((c) => `<button type="button" class="swatch" data-set="colour" data-v="${c}" style="--c: ${c}" aria-label="colour ${c}"></button>`).join("");
   $("#clock-brand").style.background = fade(brandColours());
@@ -72,7 +94,7 @@ export function startClock({ invoke, settings, changed = () => {} }) {
     for (const b of $$(".clock-style", page)) {
       b.setAttribute("aria-pressed", String(b.dataset.style === cfg.style));
       b.hidden = !GROUPS[group].includes(b.dataset.style);
-      paintGrid($("pre", b), clockGrid(b.dataset.style, "4:43", SAMPLE), colours, cfg.fill === "solid");
+      paintGrid($("pre", b), rowsOf(b.dataset.style), colours, cfg.fill === "solid");
     }
     $("#clock-match").style.background = fade(wallColours(w.wall, w.tint, hue));
     if (picked) own.value = cfg.colour;

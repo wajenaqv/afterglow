@@ -9,6 +9,7 @@ use crate::gpu::Gpu;
 /// non-sRGB format, so the numbers are the same)
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+#[derive(Clone)]
 pub struct Headless {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -34,10 +35,15 @@ impl Headless {
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
-        let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("afterglow headless"), ..Default::default() }))
             .map_err(|e| format!("the graphics device couldn't be made: {e}"))?;
-        Ok(Headless { device, queue, name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu })
+        Ok(Headless::of(&adapter, &device, &queue))
+    }
+
+    /// A device made elsewhere (the walls'), shared
+    pub fn of(adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) -> Headless {
+        let info = adapter.get_info();
+        Headless { device: device.clone(), queue: queue.clone(), name: format!("{} ({:?})", info.name, info.backend), software: info.device_type == wgpu::DeviceType::Cpu }
     }
 
     pub fn gpu(&self) -> Gpu<'_> {

@@ -786,6 +786,8 @@ pub fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Res
 fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>, instance: wgpu::Instance, parts: Vec<Part>) -> Result<(), String> {
     let Calls { seen: on_seen, state, act, toggle } = calls;
     let (adapter, device, queue) = device(&instance, parts.first().map(|p| &p.surface))?;
+    // Settings' pictures draw on this device while the walls have it (no second one)
+    let _shared = crate::offscreen::ShareWalls::new(crate::headless::Headless::of(&adapter, &device, &queue));
     // the device lost (a GPU unplugged, a driver crash): the walls end and the app decides what next
     let lost = Arc::new(AtomicBool::new(false));
     let flag = lost.clone();

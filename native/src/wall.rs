@@ -499,6 +499,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 return Err(e);
             }
         };
+        // Settings' pictures draw on this device while the walls have it (no second one)
+        let _shared = crate::offscreen::ShareWalls::new(crate::headless::Headless::of(&adapter, &device, &queue));
         // the device lost (driver update or crash, card removed): the walls end and the app decides what next
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();

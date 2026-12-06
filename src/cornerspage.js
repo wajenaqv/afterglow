@@ -74,10 +74,12 @@ export function layoutOf(s = {}) {
 
 /** settings(): main.js's { wallpaper, options }; clockPage, playingPage: their
  * pages. Returns { show(saved settings) } */
-export function startCorners({ invoke, settings, clockPage, playingPage }) {
+export function startCorners({ invoke, pics = null, query = queryFor, settings, clockPage, playingPage }) {
   const page = $("#page-corners");
   const screen = $("#corners-screen");
   const frame = $("iframe", screen);
+  const canvas = $("canvas.cn-wall", screen);
+  canvas.hidden = true;
   const face = $(".face", screen);
   const note = $("#cn-note");
   let layout = {};
@@ -173,9 +175,13 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
   // the page opens (so switching doesn't stall), drawn for a moment and then
   // held still while arranging (live only in "try it"), paused when you leave
   // the page and unloaded a minute later (so coming back is instant).
+  // In the app it's drawn natively onto the canvas (WS5-4, livepics.js): held
+  // still, the canvas keeps its last frame and nothing is drawn. A wallpaper
+  // the app can't draw natively here is the web one, in the frame.
   let settled = false; // the first frames are drawn: arranging can hold it still
   let loadTimer = 0;
   let unloadTimer = 0;
+  let nativeWall = ""; // what the canvas shows ("wall?query"), if anything
   function load() {
     clearTimeout(loadTimer);
     clearTimeout(unloadTimer);
@@ -183,11 +189,26 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       tell();
       unloadTimer = setTimeout(() => {
         loadFrame(frame, "about:blank");
+        nativeWall = "";
+        canvas.hidden = true;
         settled = false;
       }, 60000);
       return;
     }
     const w = wall();
+    if (pics && w.wall !== "clock") {
+      const key = `${w.wall}?${query(w.options)}`;
+      if (nativeWall === key) return tell();
+      loadTimer = setTimeout(async () => {
+        if (!(await drawNative(w, key))) loadWeb(w);
+      }, 120);
+      return;
+    }
+    loadWeb(w);
+  }
+  function loadWeb(w) {
+    nativeWall = "";
+    canvas.hidden = true;
     const q = queryFor(w.options);
     const want = w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
     if (frameUrl(frame) === want) return tell();
@@ -196,9 +217,46 @@ export function startCorners({ invoke, settings, clockPage, playingPage }) {
       loadFrame(frame, want);
     }, 120);
   }
+  // start (or carry on) drawing the wallpaper natively; false when it can't be
+  async function drawNative(w, key) {
+    const width = Math.min(1920, Math.max(64, Math.round(screen.clientWidth * devicePixelRatio)));
+    if (canvas.width !== width) {
+      canvas.width = width;
+      canvas.height = Math.round((width * 9) / 16);
+    }
+    const drawn = await pics.live(canvas, w.wall, query(w.options));
+    if (!drawn) {
+      nativeWall = "";
+      canvas.hidden = true;
+      return false;
+    }
+    const fresh = nativeWall !== key;
+    nativeWall = key;
+    canvas.hidden = false;
+    loadFrame(frame, "about:blank");
+    clock.setHue(0, drawn.hue);
+    clockPage.setHue(drawn.hue);
+    if (fresh) {
+      settled = false;
+      setTimeout(() => {
+        settled = true;
+        tell();
+      }, 1200);
+    }
+    tell();
+    return true;
+  }
   const holdStill = () => document.hidden || !document.hasFocus() || page.hidden || (mode === "edit" && settled);
-  const tell = () => frame.contentWindow?.postMessage({ type: "paused", value: holdStill() }, location.origin);
+  const tell = () => {
+    frame.contentWindow?.postMessage({ type: "paused", value: holdStill() }, location.origin);
+    if (!nativeWall) return;
+    // native: held still, stop drawing (the canvas keeps the last frame); else draw again
+    const hold = holdStill();
+    if (hold && pics.drawing(canvas)) pics.stop();
+    else if (!hold && !pics.drawing(canvas)) drawNative(wall(), nativeWall);
+  };
   frame.addEventListener("load", () => {
+    if (nativeWall) return; // drawn natively: the blank frame says nothing
     tell();
     setTimeout(() => {
       settled = true;

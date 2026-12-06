@@ -8,7 +8,7 @@
 //!                        is the next moment, without making the painter again
 //!
 //! Who draws: the graphics card (a device of its own, `headless::Headless`,
-//! made the first time it's needed) or the CPU renderer (`cpu`, WS1) for the
+//! made the first time it's needed, or the walls' own with `on_walls`) or the CPU renderer (`cpu`, WS1) for the
 //! wallpapers that have a CPU version. The wallpaper's own `render` option
 //! picks, as Settings → performance → Rendering does for the walls:
 //!
@@ -57,6 +57,14 @@ impl Offscreen {
     /// An off-screen renderer on a graphics device that already exists
     pub fn with(gpu: Headless) -> Offscreen {
         Offscreen { gpu: Some(Ok(gpu)) }
+    }
+
+    /// On the walls' graphics device while they have one (`ShareWalls`), else
+    /// on the CPU only: Settings' pictures never make a second device, which
+    /// costs ~300 MB (WS5-1, DEC-3)
+    pub fn on_walls() -> Offscreen {
+        let walls = WALLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Offscreen { gpu: Some(walls.ok_or_else(|| "the wallpapers aren't drawn on the graphics card now".to_string())) }
     }
 
     /// The graphics device, made now if it isn't yet
@@ -132,6 +140,24 @@ impl Offscreen {
     }
 }
 
+/// The walls' device, while they draw on the graphics card
+static WALLS: std::sync::Mutex<Option<Headless>> = std::sync::Mutex::new(None);
+
+/// While this lives, `Offscreen::on_walls` draws on the walls' device (made
+/// by wall.rs / wall_macos.rs when they open on the graphics card)
+pub struct ShareWalls;
+impl ShareWalls {
+    pub fn new(gpu: Headless) -> ShareWalls {
+        *WALLS.lock().unwrap_or_else(|e| e.into_inner()) = Some(gpu);
+        ShareWalls
+    }
+}
+impl Drop for ShareWalls {
+    fn drop(&mut self) {
+        *WALLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 /// Can wallpaper `name` with `opts` be drawn on the CPU (WS1)? On every system,
 /// unlike the walls (wall.rs `cpu_can_draw`, Windows only)
 pub fn cpu_can_draw(name: &str, opts: &Opts) -> bool {
@@ -198,6 +224,12 @@ impl Preview {
                 buffer.unmap();
             }
         }
+    }
+
+    /// The wallpaper's own hue, if it picks one (the big jellyfish): the
+    /// corner clock matches it
+    pub fn hue(&self) -> Option<usize> {
+        self.painter.hue()
     }
 
     /// Draw the moment `t` and keep it where it was drawn (the graphics card's
@@ -280,6 +312,27 @@ mod tests {
         p.frame(&mut off, 31.0, &mut two);
         assert_eq!(one.len(), 192 * 108 * 4);
         assert_ne!(one, two, "the preview moved on");
+    }
+
+    /// Settings' pictures use the walls' device or the CPU, and never make a
+    /// device of their own
+    #[test]
+    fn on_walls_never_makes_a_device() {
+        let gpu_only = crate::scenes::ALL.iter().map(|s| s.name).find(|n| !cpu_can_draw(n, &Opts::new()));
+        // no walls on the graphics card: CPU versions draw, the rest can't
+        let mut off = Offscreen::on_walls();
+        assert_eq!(off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on, Drawn::Cpu);
+        if let Some(name) = gpu_only {
+            assert!(off.still(name, &Opts::new(), 64, 36, 1.0, 30.0).is_err());
+        }
+        // walls open: their device draws, until they close
+        let Ok(walls) = Headless::new() else { return };
+        let shared = ShareWalls::new(walls.clone());
+        let mut off = Offscreen::on_walls();
+        assert!(off.headless().is_ok_and(|g| g.device == walls.device), "drew on another device");
+        assert!(matches!(off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on, Drawn::Gpu(_)));
+        drop(shared);
+        assert!(Offscreen::on_walls().headless().is_err());
     }
 
     #[test]

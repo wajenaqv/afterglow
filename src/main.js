@@ -37,6 +37,7 @@ import "./wallpage.css";
 import markSvg from "../assets/icon/mark.svg?raw";
 import { startTerminal, paintStatus } from "./terminal.js";
 import { loadFrame, frameUrl } from "./frames.js";
+import { livePics } from "./livepics.js";
 import { startStills } from "./stills.js";
 
 const IN_APP = "__TAURI_INTERNALS__" in window;
@@ -343,14 +344,28 @@ function previewSrc(id, options) {
 }
 // A card shows a still (stills.js); only the card under the cursor (or with
 // the keyboard's focus) runs its wallpaper live, one at a time (owner,
-// 2026-12-03: a grid of live wallpapers made scrolling crawl).
-const cardStills = startStills({ render: (id, options, size) => renderStill(id, options, size), visible: () => !!$("#cards").offsetWidth });
+// 2026-12-03: a grid of live wallpapers made scrolling crawl). Both are drawn
+// natively when the app can (previews.rs, DEC-3: stills that animate on
+// hover, frames copied into the page), else by the web wallpaper as before.
+const pics = livePics({ invoke, inApp: IN_APP });
+// the options as the native wallpaper takes them (its web query, and the renderer)
+function nativeQuery(options) {
+  const render = settings.renderer && settings.renderer !== "auto" ? `render=${settings.renderer}` : "";
+  return [queryFor(options), render].filter(Boolean).join("&");
+}
+const nativeStill = async (id, options, size) => ({ blob: await pics.still(id, nativeQuery(options), size.w, size.h, size.at), w: size.w, h: size.h });
+const cardStills = startStills({ render: (id, options, size) => nativeStill(id, options, size).catch(() => renderStill(id, options, size)), visible: () => !!$("#cards").offsetWidth });
+$("main").addEventListener("scroll", () => cardStills.resume(), { passive: true });
 let liveCard = null, liveTimer = 0;
 function setPreview(card, url) {
   card.want = url;
   card.stillKey = `${url}|${settings.renderer ?? "auto"}`;
   cardStills.want(card);
-  if (liveCard === card) loadFrame(card.preview, url);
+  if (liveCard === card) {
+    // options changed while it's live: start it again with them
+    stopLive(card);
+    goLive(card);
+  }
 }
 function syncPreviews() {
   if (!$("#cards").offsetWidth) stopLive();
@@ -358,18 +373,39 @@ function syncPreviews() {
 }
 function goLive(card) {
   clearTimeout(liveTimer);
-  liveTimer = setTimeout(() => {
+  liveTimer = setTimeout(async () => {
     if (liveCard === card || !card.want) return;
     stopLive();
     liveCard = card;
-    loadFrame(card.preview, card.want);
+    if (!(await nativeLive(card)) && liveCard === card) loadFrame(card.preview, card.want);
   }, 200); // passing over a card on the way somewhere doesn't start it
+}
+// The card's wallpaper drawn natively on a canvas over its still (livepics.js),
+// at the card's own pixels. False when it can't be: its frame shows the web one.
+async function nativeLive(card) {
+  if (!IN_APP) return false;
+  if (!card.canvas) {
+    card.canvas = document.createElement("canvas");
+    card.canvas.className = "live-frame";
+    card.img.after(card.canvas);
+  }
+  const w = Math.max(16, Math.min(960, Math.round(card.img.getBoundingClientRect().width * devicePixelRatio)));
+  card.canvas.width = w;
+  card.canvas.height = Math.round((w * 9) / 16);
+  card.native = true;
+  const ok = await pics.live(card.canvas, card.id, nativeQuery(card.options()), () => liveCard === card && card.el.classList.add("live"));
+  if (!ok) card.native = false;
+  return ok;
 }
 function stopLive(card = liveCard) {
   clearTimeout(liveTimer);
   if (!card || card !== liveCard) return;
   liveCard = null;
   card.el.classList.remove("live");
+  if (card.native) {
+    card.native = false;
+    pics.stop();
+  }
   loadFrame(card.preview, "about:blank");
 }
 
@@ -711,9 +747,11 @@ const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
-cornersPage = startCorners({ invoke, settings: () => settings, clockPage, playingPage }); // cornerspage.js
+cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,
+  pics,
+  query: () => nativeQuery({}),
   choose: (id) => choose(id),
   settings: () => settings,
   done: () => {
