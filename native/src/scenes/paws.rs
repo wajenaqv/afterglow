@@ -89,7 +89,7 @@ struct Paws {
 pub fn paws(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let prints = crate::gpu::data_texture(gpu, MAX_PRINTS as u32, 2, wgpu::TextureFormat::Rgba32Float, &vec![0u8; MAX_PRINTS * 2 * 16]);
     // a finer character grid than the other scenes keeps the prints small but detailed
-    let font = FontSize { rows: 165.0, min: 5.0, max: 10.0, line: 1.02 };
+    let font = FontSize { rows: 165.0, min: 5.0, max: 10.0, line: 1.02 }.free_in_still(opts);
     let layers = night::lit(gpu, to, "paws", font, night::RAMP, Flags::default(), include_str!("paws.wgsl"), vec![prints.create_view(&Default::default())], &[(3, 1)]);
     let (tints, old) = palette(opts);
     let size = opts.get("size").and_then(|s| s.parse::<f64>().ok()).unwrap_or(1.0).clamp(0.3, 2.5);

@@ -250,7 +250,7 @@ fn make(gpu: &Gpu, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
         _ => &NATURAL,
     };
     let size = num("size", 1.0, 0.3, 2.5);
-    let dims = Dims::new(to.px_w, to.px_h, to.dpr, FontSize { rows: 105.0, min: 6.0, max: 12.0, line: 1.02 });
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, FontSize { rows: 105.0, min: 6.0, max: 12.0, line: 1.02 }.free_in_still(opts));
     let aspect = (dims.w / dims.h) as f64;
     // wider screens get more jellyfish (about 7 at 16:9, 9 on ultrawide, 5 on a square window)
     let count = if hero { 1 } else { num("count", (2.5 + 2.5 * aspect + 0.5).floor().clamp(4.0, 10.0), 1.0, 10.0).round() as usize };

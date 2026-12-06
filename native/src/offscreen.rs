@@ -458,7 +458,9 @@ mod tests {
         let shared = ShareWalls::new(walls.clone());
         let mut off = Offscreen::on_walls();
         assert!(off.headless().is_ok_and(|g| g.device == walls.device), "drew on another device");
-        assert!(matches!(off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on, Drawn::Gpu(_)));
+        // (only the software adapter, as on CI: radar's CPU version draws instead)
+        let on = off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on;
+        assert!(if walls.software { on == Drawn::Cpu } else { matches!(on, Drawn::Gpu(_)) });
         drop(shared);
         assert!(Offscreen::on_walls().headless().is_err());
     }

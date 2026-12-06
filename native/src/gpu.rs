@@ -25,6 +25,14 @@ pub struct FontSize {
     pub line: f32,
 }
 
+impl FontSize {
+    /// The size without its limits in a still, where the web scales the
+    /// characters freely with the height (jellyfish, paws and sakura `STILL`)
+    pub fn free_in_still(self, opts: &crate::scenes::Opts) -> FontSize {
+        if opts.contains_key("still") { FontSize { min: 0.0, max: f32::INFINITY, ..self } } else { self }
+    }
+}
+
 /// The picture's measurements, like the web renderers' `dims`. Sizes in CSS
 /// px; the target itself is `w * dpr` by `h * dpr` device px.
 #[derive(Clone, Copy, Debug)]
