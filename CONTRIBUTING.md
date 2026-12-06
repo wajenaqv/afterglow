@@ -18,6 +18,8 @@ bun run sheets compare <id>   # a wallpaper drawn off screen, GPU and CPU side b
 
 How the app fits together: [docs/architecture.md](docs/architecture.md).
 
+Working with a coding agent? The project's rules for it are in [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) brings them into Claude Code. Notes of your own go in a `CLAUDE.local.md` (git-ignored).
+
 ### Running the tests
 
 CI runs the first four on every push and pull request, without a graphics card.
