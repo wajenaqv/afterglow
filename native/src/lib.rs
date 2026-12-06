@@ -29,6 +29,7 @@ pub mod motion;
 pub mod offscreen;
 pub mod noise;
 pub mod gpu;
+pub mod ink;
 pub mod scenes;
 pub mod overlay;
 pub mod wallcolours;

@@ -128,6 +128,7 @@ pub fn build_atlas_in(gpu: &Gpu, d: &Dims, glyphs: &str, font: &[u8]) -> (wgpu::
 
 /// Rasterise `glyphs` from `font` at the device-pixel size into slots (see AtlasPixels)
 pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
+    let font_bytes = font;
     let font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).expect("the bundled font");
     let px = d.font_px * d.dpr;
     let slot_w = (d.cw * d.dpr).ceil() as usize + 1;
@@ -200,7 +201,13 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
             }
             continue;
         }
-        let (m, bitmap) = font.rasterize(chr, px);
+        let (m, mut bitmap) = font.rasterize(chr, px);
+        // its ink evened out against Chrome's, glyph by glyph (ink.rs)
+        if let Some(kg) = crate::ink::correction(font_bytes, px, chr) {
+            for v in &mut bitmap {
+                *v = crate::ink::apply(*v, kg);
+            }
+        }
         let top = baseline - m.ymin - m.height as i32;
         for y in 0..m.height {
             for x in 0..m.width {
