@@ -357,7 +357,7 @@ numbers_for() {   # native|web
         # shellcheck disable=SC2086
         local m
         m=$(measure 20 $pids)
-        if since "$from" | grep -qE 'native wall shown per monitor: .*false|shown: false \(false: hidden'; then
+        if since "$from" | grep -qE 'native wall shown per monitor: \[[^]]*false|shown: false '; then
             m="$m, NOT VALID: hidden under a fullscreen app"
         fi
         record INFO "numbers $kind $w" "$m"

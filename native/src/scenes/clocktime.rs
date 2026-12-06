@@ -58,6 +58,9 @@ impl Moment {
     }
     #[cfg(target_os = "macos")]
     pub fn now() -> Moment {
+        if let Some((m, _)) = frozen() {
+            return m;
+        }
         let (year, month, day, weekday, hour, minute, second, ms) = crate::mac::local_time();
         Moment { year, month, day, weekday, hour, minute, second, ms }
     }
