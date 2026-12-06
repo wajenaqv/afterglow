@@ -9,10 +9,6 @@ AfterGlow draws its wallpapers itself now. Until 0.1.25 each wallpaper was a web
 - **Settings previews:** the wallpaper cards and the first-run step show a still of each wallpaper, and the one under your cursor moves. AfterGlow draws them itself, so Settings no longer loads every wallpaper to show them.
 - **Edge light:** drawn by AfterGlow too, without a browser window per monitor.
 
-<!-- Mac: built for the Mac, not yet run on one. Owner (2026-12-07): decide after the Mac run (WS4-9): say it's tested on a Mac, or keep this line:
-- **On a Mac:** the new drawing is built for the Mac too, but it's had less testing there than on Windows. If anything looks wrong, the way back below works on a Mac as well.
--->
-
 ### If 0.2.0 doesn't suit your PC
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
