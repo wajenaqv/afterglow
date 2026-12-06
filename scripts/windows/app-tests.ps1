@@ -239,7 +239,7 @@ try {
             # ("drawn natively on"): both expected there, and reported
             $expected = if ($Renderer -eq "cpu") { "no native CPU version yet|drawn natively on" } else { "^$" }
             $bad = @($lines | Where-Object { $_ -match $trouble -and $_ -notmatch $expected })
-            $shown = @($lines | Where-Object { $_ -match "native wall switched to $([regex]::Escape($w))$|afterglow: $([regex]::Escape($w)) drawn " })
+            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|afterglow: $([regex]::Escape($w)) drawn " })
             $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "drawn as a web" })
             $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif (-not $shown.Count) { "no switch in the log" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
             Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and $shown.Count -and -not $bad.Count -and -not $script:proc.HasExited) $how
