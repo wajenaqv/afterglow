@@ -267,6 +267,7 @@ mod imp {
     }
 
     pub fn scene(wall: &str, query: &str, fps: u32) {
+        crate::alog!("afterglow: native wall switched to {wall}");
         send(Msg::Scene(wall.to_string(), options(query)));
         send(Msg::Fps(fps.max(1)));
     }
