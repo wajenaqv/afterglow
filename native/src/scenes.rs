@@ -84,6 +84,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "satin", fps: 20, make: sheen::satin },
     Scene { name: "marble", fps: 20, make: sheen::marble },
     Scene { name: "planet", fps: 20, make: sheen::planet },
+    Scene { name: "ink", fps: 20, make: sheen::ink },
     Scene { name: "shimmer", fps: 20, make: glow::shimmer },
     Scene { name: "pond", fps: 20, make: glow::pond },
     Scene { name: "cloudsea", fps: 20, make: glow::cloudsea },

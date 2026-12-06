@@ -53,7 +53,7 @@ Used when: no graphics adapter, only the software adapter, the device cannot be 
 | Family | Wallpapers | CPU work |
 |---|---|---|
 | Cell grid (`night.rs`, `sprites.rs`) | radar, impossible, 3 silicon boards, circuit, sakura, constellation, star trails, clock (text styles) | Small: the cells are already made in Rust; needs `cells` and the CRT scanlines and vignette |
-| Sheen (`sheen.wgsl`) | satin, marble, planet | Port each scene's cell light from WGSL to Rust, then `wash` + strokes or ramp |
+| Sheen (`sheen.wgsl`) | satin, marble, planet, ink | Port each scene's cell light from WGSL to Rust, then `wash` + strokes or ramp |
 | Glow (`glow.wgsl`, `water.wgsl`) | shimmer, pond, cloud sea | Port cell light, then `wash` + `points` |
 | Night scene shaders | paws, radar and scope clocks | Port the per-cell shader maths |
 | Points | attractor, silk, drape, glow clocks | `points`; attractor's 900,000 points need a lower count on the CPU |

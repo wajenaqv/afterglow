@@ -9,8 +9,8 @@ fs.copyFileSync(path.join(root, "src/wallpapers/palettes.js"), path.join(here, "
 fs.writeFileSync(path.join(here, "clockcolours.mjs"), fs.readFileSync(path.join(root, "src/wallpapers/clockcolours.js"), "utf8").replace("./palettes.js", "./palettes.mjs"));
 const { wallColours } = await import(pathToFileURL(path.join(here, "clockcolours.mjs")).href);
 
-const WALLS = ["jellyfish", "big-jellyfish", "paws", "cloudsea", "shimmer", "pond", "sakura", "constellation", "blackhole", "planet", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "radar", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
-const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet"];
+const WALLS = ["jellyfish", "big-jellyfish", "paws", "cloudsea", "shimmer", "pond", "sakura", "constellation", "blackhole", "planet", "ink", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "radar", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
+const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet", "bluegold", "red"];
 const lit = (c) => `[[${c[0].join(", ")}], [${c[1].join(", ")}]]`;
 let arms = "";
 for (const wall of WALLS) {

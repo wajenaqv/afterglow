@@ -1,5 +1,5 @@
 //! The sheen renderer (src/wallpapers/sheen.js) and its wallpapers: satin,
-//! marble, planet. Three passes over character cells (sheen.wgsl); each
+//! marble, planet, ink. Three passes over character cells (sheen.wgsl); each
 //! wallpaper is a WGSL file (one cell's light, and the look) plus a `frame`
 //! function: what the web version's `frame` and `bind` do. It works out the
 //! numbers the shader reads this frame and which waiting app the cursor is on.
@@ -41,6 +41,8 @@ struct Setup {
     look: u8,
     rings: bool,
     lanterns: Lanterns,
+    /// ink: violet, magenta, teal, gold, the light inside, the far veil
+    ink: [[f32; 3]; 6],
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Lanterns {
@@ -134,7 +136,23 @@ pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
         _ => ("-0.56, 0.36, 0.75", 1.0, 1.05),
     };
     let wgsl = format!("const LOOK = {look};\nconst RINGS = {rings};\nconst LIGHT = vec3f({light});\nconst AURA = {aura:?};\nconst RING = {ring:?};\n{}", include_str!("planet.wgsl"));
-    make(gpu, to, "planet", &wgsl, ".:-=+*#%@", planet_frame, Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns })
+    make(gpu, to, "planet", &wgsl, ".:-=+*#%@", planet_frame, Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns, ..Default::default() })
+}
+
+/// ?tint=natural|bluegold|red|green ?light=0 ?veil=0
+pub fn ink(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    let off = |key: &str| opts.get(key).is_some_and(|v| v == "0");
+    // palettes.js INK: violet, magenta, teal, gold, the light's colour, the veil's
+    let ink = match opts.get("tint").map_or("natural", String::as_str) {
+        "bluegold" => [[0.03, 0.05, 0.22], [0.2, 0.42, 1.0], [0.55, 0.82, 1.0], [1.0, 0.74, 0.32], [1.0, 0.9, 0.7], [0.15, 0.25, 0.6]],
+        "red" => [[0.22, 0.02, 0.05], [1.0, 0.14, 0.12], [1.0, 0.42, 0.14], [1.0, 0.82, 0.55], [1.0, 0.85, 0.7], [0.45, 0.08, 0.12]],
+        "green" => [[0.02, 0.12, 0.07], [0.2, 1.0, 0.6], [0.49, 1.0, 0.75], [0.8, 1.0, 0.9], [0.85, 1.0, 0.9], [0.1, 0.4, 0.3]],
+        _ => [[0.16, 0.04, 0.38], [1.0, 0.22, 0.5], [0.1, 0.75, 0.85], [1.0, 0.72, 0.38], [1.0, 0.9, 0.85], [0.25, 0.2, 0.6]],
+    };
+    let wgsl = format!("const LIGHT = {};
+const VEIL = {};
+{}", !off("light"), !off("veil"), include_str!("ink.wgsl"));
+    make(gpu, to, "ink", &wgsl, ".:-=+*#%@", ink_frame, Setup { ink, ..Default::default() })
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
@@ -311,6 +329,51 @@ fn planet_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
             }
         };
         o.over = apps.waiting.iter().find(|w| on(w.i)).map(|w| w.source.clone());
+    }
+    o
+}
+
+// ---- ink ----
+/// Where waiting apps' stains sit: from the plume's centre, in screen heights
+const INK_SPOTS: [[f32; 2]; 8] = [[-0.24, -0.2], [0.26, 0.08], [-0.04, 0.29], [0.18, -0.26], [-0.3, 0.12], [0.05, -0.05], [0.32, 0.25], [-0.12, -0.34]];
+
+fn ink_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
+    const MAX: usize = 8;
+    let (apps, now) = (look.apps, look.now);
+    let aspect = d.w / d.h;
+    // the plume at 0.6 of the width; on a portrait screen centred and smaller, so it fits the width
+    let cx = if aspect < 1.0 { aspect * 0.5 } else { aspect * 0.6 };
+    let sc = 1.35 * (0.85 / aspect).max(1.0);
+    let spot = |i: usize| {
+        let s = INK_SPOTS.get(i).copied().unwrap_or_else(|| [0.5 * (hash3(i as i32, 1, 41) - 0.5), 0.5 * (hash3(i as i32, 2, 41) - 0.5)]);
+        let k = 1.35 / sc;
+        [(cx + s[0] * k).clamp(aspect * 0.08, aspect * 0.92), 0.5 + s[1] * k]
+    };
+    let mut o = Out { flash: apps.flash(now), ..Default::default() };
+    o.p[0] = [cx, sc, 0.0, 0.0];
+    for (k, c) in set.ink.iter().enumerate() {
+        o.p[k + 1] = rgb(*c);
+    }
+    // a waiting app: a small stain of its colour
+    for w in &apps.waiting {
+        let s = spot(w.i);
+        o.add(MAX, [s[0], s[1], 0.0, 0.0], w.colour, apps.lit(w, now));
+    }
+    for l in &apps.leaving {
+        let s = spot(l.i);
+        o.add(MAX, [s[0], s[1], 0.0, 0.0], l.colour, apps.left(l, now));
+    }
+    // a message: a drop of its colour blooming in the folds
+    for m in &apps.messages {
+        let s = spot(m.i);
+        o.add(MAX, [s[0], s[1], 1.0, (now - m.t0) as f32], m.colour, apps.glow(m, now));
+    }
+    if let Some((x, y)) = look.cursor {
+        let (x, y) = (x / d.h, y / d.h);
+        o.over = apps.waiting.iter().find(|w| {
+            let s = spot(w.i);
+            (x - s[0]).hypot(y - s[1]) < 0.05
+        }).map(|w| w.source.clone());
     }
     o
 }
