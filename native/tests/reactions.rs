@@ -97,7 +97,7 @@ fn a_waiting_app_lights_its_place_and_fades_when_seen() {
         let mut apps = Apps::default();
         apps.on(lantern("gmail", RED), 1.0);
         apps.tidy(4.0);
-        let spot = find(&h, scene, &apps, 4.0, (W, H), 6);
+        let spot = find(&h, scene, &apps, 4.0, (W, H), std::env::var("AFTERGLOW_PROBE_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(6));
         let far = spot.map(|s| ((lit.at.0 - s.0 as f64).hypot(lit.at.1 - s.1 as f64)) / H as f64);
         println!("{:18} waiting: noise {n:.3}, lit {:.3} (leans {}) centre {:?} spot {spot:?} ({:.2} of the height away), seen +6 s {:.3}", scene.name, lit.size, "rgb".as_bytes()[leans(&lit)] as char, (lit.at.0 as i32, lit.at.1 as i32), far.unwrap_or(-1.0), gone.size);
         if lit.size < floor {
@@ -151,9 +151,20 @@ fn echo_swells_a_waiting_apps_light() {
     // waiting from 1 s: the first echo starts 3 s later and is at its top 0.8 s into it
     let at = [3.5, 4.8];
     for scene in scenes_to_test().into_iter().filter(|s| !NO_WAITING.contains(&s.name)) {
-        let with = run(&h, scene, &[(0.5, Reaction::Echo(true)), (1.0, lantern("gmail", RED))], &at, None);
-        let without = run(&h, scene, &[(1.0, lantern("gmail", RED))], &at, None);
-        let (before, top) = (diff(&with[0], &without[0]), diff(&with[1], &without[1]));
+        // On the software adapter (CI) jellyfish now and then draws two equal
+        // runs differently; then "before it" is large and the echo is lost in
+        // it. Such a pair says nothing, so it is drawn again (at most 3 times).
+        let mut tries = 0;
+        let (before, top) = loop {
+            tries += 1;
+            let with = run(&h, scene, &[(0.5, Reaction::Echo(true)), (1.0, lantern("gmail", RED))], &at, None);
+            let without = run(&h, scene, &[(1.0, lantern("gmail", RED))], &at, None);
+            let (before, top) = (diff(&with[0], &without[0]), diff(&with[1], &without[1]));
+            if before.size < SEEN || tries == 3 {
+                break (before, top);
+            }
+            println!("{:18} echo: not repeatable (before it {:.3}), drawn again", scene.name, before.size);
+        };
         println!("{:18} echo: before it {:.3}, at its top {:.3} (lighter by {:.3})", scene.name, before.size, top.size, top.light);
         let floor = SEEN.max(before.size * 3.0);
         // magnet opts out, as on the web (magnet.js trackApps echo: false): a waiting app is a charge

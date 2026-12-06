@@ -20,10 +20,13 @@
 # The copy is ended with Stop-Process at the end (Quit from the tray is on the
 # manual checklist) and Windows' own desktop picture put back.
 #
-# The test copy must be a release build with its own identifier, so it keeps
-# its own settings and never hands over to your AfterGlow:
-#   bun run tauri build --no-bundle --config '{"identifier":"com.wajenaqv.afterglow.apptest"}'
-# then pass src-tauri\target\release\afterglow.exe (or a copy of it) here.
+# The test copy must be a release build with an identifier of its own, so it
+# keeps its own settings and never hands over to another AfterGlow. Pick one no
+# other running copy uses (other sessions run test copies too) and pass it:
+#   bun run tauri build --no-bundle --config '{"identifier":"com.wajenaqv.afterglow.mytest"}'
+#   ... app-tests.ps1 -Exe <that afterglow.exe> -Identifier com.wajenaqv.afterglow.mytest
+# A copy that hands over to a running one with the same identifier ends at
+# once: the script stops then and says so.
 # Its settings are set for the run (pause rules off, jobs on) and put back.
 #
 # The log is %APPDATA%\<identifier>\afterglow.log (each copy its own). Started from the Claude app, APPDATA
@@ -198,6 +201,10 @@ try {
 try {
     # ---- start ----
     [void](Start-Copy)
+    # a launch of an identifier already running hands over to that copy and ends
+    if ($script:proc.WaitForExit(4000)) {
+        throw "the copy ended at once: an AfterGlow with the identifier it was built with is already running (it handed over to it). Build a copy with an identifier of your own and pass it with -Identifier"
+    }
     $found = Wait-Log @("--- started", "listening for signals on http://127.0.0.1:${Port}/") 0 30
     Add-Result "start" "starts and listens on port $Port" ($found.Count -eq 2) ($found | Select-Object -Last 1)
     if ($found.Count -lt 2) { throw "the copy didn't start; the rest can't run" }
@@ -215,10 +222,11 @@ try {
     }
 
     if ($Steps -contains "wallpapers") {
-        # A switch between two native wallpapers isn't logged (nativewall::scene
-        # hands it to the walls' thread); one that fails is: the walls stop, a
-        # panic, or the switch to web wallpapers ("drawn as a web wallpaper").
-        # So: the command is taken, then 3 s with none of that, and still running.
+        # Each switch shows in the log: "native wall switched to <id>" (native to
+        # native), "web wallpaper switched to <id> (why)" (web to web), or
+        # "<id> drawn ..." when the walls are built again. One that
+        # fails shows too: the walls stop, a panic, or web wallpapers instead.
+        # So: the switch is logged, then 3 s with no trouble, and still running.
         $trouble = "PANIC|native wall stopped|couldn't start|drawn as a web wallpaper|drawn natively on"
         foreach ($w in $Wallpapers) {
             $mark = Get-Mark
@@ -231,9 +239,10 @@ try {
             # ("drawn natively on"): both expected there, and reported
             $expected = if ($Renderer -eq "cpu") { "no native CPU version yet|drawn natively on" } else { "^$" }
             $bad = @($lines | Where-Object { $_ -match $trouble -and $_ -notmatch $expected })
+            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|web wallpaper switched to $([regex]::Escape($w)) \(|afterglow: $([regex]::Escape($w)) drawn " })
             $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "drawn as a web" })
-            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
-            Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and -not $bad.Count -and -not $script:proc.HasExited) $how
+            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif (-not $shown.Count) { "no switch in the log" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
+            Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and $shown.Count -and -not $bad.Count -and -not $script:proc.HasExited) $how
         }
         $saved = (Get-Content $settings -Raw | ConvertFrom-Json).wallpaper
         $last = $Wallpapers[-1]

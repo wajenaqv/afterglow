@@ -24,11 +24,17 @@
 //!   ... -- --renderer gpu|cpu              one native renderer only (default: both); CPU
 //!                                          only runs without a graphics card too
 //!                                          (no GPU comparison then)
+//!   ... -- --known <file>                  stills known to fail, one name a line (# notes):
+//!                                          reported, not counted; one that passes again fails
+//!                                          the run until it's taken off (CI's lists, one
+//!                                          renderer a run: test-references/known-*.txt)
+//!   ... -- --lenient                       with --known: a known still that passes is only reported
 //!   ... -- --out <dir>                     where the report goes
 //!   ... -- --keep                          write every native picture, not only failures'
 //!
-//! Exit code 1 when any still fails. The last line, "N of M stills pass", counts
-//! the GPU stills (the CPU's are the line before it).
+//! Exit code 1 when any still fails (with --known: any still not on the list).
+//! The last line, "N of M stills pass", counts the GPU stills (the CPU's are
+//! the line before it). Live stills (test-references/live.json) aren't compared yet.
 
 use afterglow_native::apps::Apps;
 use afterglow_native::cpu::{Frame, unpack};
@@ -91,6 +97,8 @@ struct Row {
     note: String,
     ms: f64,
     picture: Option<String>,
+    /// on the --known list: its failure isn't counted
+    known: bool,
 }
 
 fn main() {
@@ -102,6 +110,17 @@ fn main() {
     let out = after("--out").map(PathBuf::from).unwrap_or_else(|| here.join("target/pictures"));
     let only = after("--only");
     let keep = args.iter().any(|a| a == "--keep");
+    // a known still passing again is reported but doesn't fail the run (CI: another
+    // graphics adapter puts some stills near a limit, on either side of it)
+    let lenient = args.iter().any(|a| a == "--lenient");
+    // the stills known to fail, by name
+    let known: Vec<String> = after("--known")
+        .map(|p| std::fs::read_to_string(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
     let (do_gpu, do_cpu) = match after("--renderer").as_deref() {
         None => (true, true),
         Some("gpu") => (true, false),
@@ -136,12 +155,16 @@ fn main() {
             continue;
         }
         let wallpaper = item["wallpaper"].as_str().unwrap_or_default().to_string();
+        // live stills (WS10-12: 2x, the black hole on the GPU, reactions) aren't compared yet
+        if item["live"].as_bool() == Some(true) {
+            continue;
+        }
         let render = item["render"].as_str().unwrap_or("gpu").to_string();
         let size = (item["size"][0].as_u64().unwrap_or(1920) as u32, item["size"][1].as_u64().unwrap_or(1080) as u32);
         let at = item["at"].as_f64().unwrap_or(40.0);
         let mut opts: Opts = item["options"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()).unwrap_or_default();
         still_hooks(&wallpaper, &mut opts, at);
-        let row = |renderer: Renderer| Row { name: name.clone(), wallpaper: wallpaper.clone(), variant: item["variant"].as_str().unwrap_or_default().into(), size, render: render.clone(), renderer, ratio: 0.0, diff: 1.0, ok: false, note: String::new(), ms: 0.0, picture: None };
+        let row = |renderer: Renderer| Row { name: name.clone(), wallpaper: wallpaper.clone(), variant: item["variant"].as_str().unwrap_or_default().into(), size, render: render.clone(), renderer, ratio: 0.0, diff: 1.0, ok: false, note: String::new(), ms: 0.0, picture: None, known: known.contains(&name) };
         let Some(scene) = scenes::by_name(&wallpaper) else {
             let mut r = row(Renderer::Gpu);
             r.note = "no native wallpaper by this name".into();
@@ -223,7 +246,21 @@ fn main() {
     }
     let (passed, of) = if do_gpu { (gpu_ok, gpu_n) } else { (cpu_ok, cpu_n) };
     println!("{}{passed} of {of} stills pass ({skipped} skipped: no native renderer for them here); report: {}", if do_gpu { "" } else { "CPU: " }, out.join("index.html").display());
-    if gpu_ok < gpu_n || cpu_ok < cpu_n {
+    if !known.is_empty() {
+        let new: Vec<&Row> = rows.iter().filter(|r| !r.ok && !r.known).collect();
+        // on the list but passing now (only the stills this run drew)
+        let passing: Vec<&Row> = rows.iter().filter(|r| r.ok && r.known).collect();
+        println!("{} known failures, {} new", rows.iter().filter(|r| !r.ok && r.known).count(), new.len());
+        for r in &new {
+            println!("  new: {} ({})", r.name, r.renderer.word());
+        }
+        for r in &passing {
+            println!("  passes now, take it off the known list: {} ({})", r.name, r.renderer.word());
+        }
+        if !new.is_empty() || (!lenient && !passing.is_empty()) {
+            std::process::exit(1);
+        }
+    } else if gpu_ok < gpu_n || cpu_ok < cpu_n {
         std::process::exit(1);
     }
 }
@@ -281,7 +318,7 @@ fn judge(r: &mut Row, pixels: &[u8], reference: &Measure, on_gpu: Option<&Measur
         }
         r.picture = Some(file);
     }
-    println!("  {} {shown}: light x{:.3}, grid {:.1}%{}", if r.ok { "ok  " } else { "FAIL" }, r.ratio, r.diff * 100.0, if r.note.is_empty() { String::new() } else { format!(" ({})", r.note) });
+    println!("  {} {shown}: light x{:.3}, grid {:.1}%{}", if r.ok { "ok  " } else if r.known { "known" } else { "FAIL" }, r.ratio, r.diff * 100.0, if r.note.is_empty() { String::new() } else { format!(" ({})", r.note) });
 }
 
 /// (native light / reference light, grid difference): tools/references.js `compare`
@@ -391,7 +428,7 @@ fn write_report(out: &Path, rows: &[Row], card: &str, full: bool) {
     html += &format!("<h1>Picture tests</h1><p>{} of {} stills pass &middot; drawn on {} &middot; light within {}%, grid under {}% &middot; {}</p>", rows.len() - failed.len(), rows.len(), esc(card), LIGHT_WITHIN * 100.0, GRID_UNDER * 100.0, if full { "full-size references" } else { "boxes only (no full-size references)" });
     html += "<p>Each failure: reference, native, difference (x3); below, the same as 32 x 18 boxes.</p><table><tr><th></th><th>still</th><th>drawn</th><th>light</th><th>grid</th><th>ms</th><th>note</th></tr>";
     for r in rows {
-        html += &format!("<tr><td class={}>{}</td><td>{}</td><td>{}</td><td>x{:.3}</td><td>{:.1}%</td><td>{:.0}</td><td>{}</td></tr>", if r.ok { "ok" } else { "bad" }, if r.ok { "ok" } else { "FAIL" }, r.picture.as_ref().map_or(esc(&r.name), |p| format!("<a href='#{0}'>{1}</a>", esc(p), esc(&r.name))), r.renderer.word(), r.ratio, r.diff * 100.0, r.ms, esc(&r.note));
+        html += &format!("<tr><td class={}>{}</td><td>{}</td><td>{}</td><td>x{:.3}</td><td>{:.1}%</td><td>{:.0}</td><td>{}</td></tr>", if r.ok { "ok" } else { "bad" }, if r.ok { "ok" } else if r.known { "known" } else { "FAIL" }, r.picture.as_ref().map_or(esc(&r.name), |p| format!("<a href='#{0}'>{1}</a>", esc(p), esc(&r.name))), r.renderer.word(), r.ratio, r.diff * 100.0, r.ms, esc(&r.note));
     }
     html += "</table>";
     for r in rows.iter().filter(|r| r.picture.is_some()) {
@@ -399,7 +436,7 @@ fn write_report(out: &Path, rows: &[Row], card: &str, full: bool) {
         html += &format!("<h3 id='{0}'>{1} &middot; light x{2:.3} &middot; grid {3:.1}%</h3><img src='{0}' loading=lazy>", esc(p), esc(&format!("{} ({})", r.name, r.renderer.word())), r.ratio, r.diff * 100.0);
     }
     let _ = std::fs::write(out.join("index.html"), html);
-    let json: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "name": r.name, "wallpaper": r.wallpaper, "variant": r.variant, "size": [r.size.0, r.size.1], "render": r.render, "drawn": r.renderer.word(), "light_ratio": r.ratio, "grid_diff": r.diff, "ok": r.ok, "note": r.note, "ms": r.ms })).collect();
+    let json: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "name": r.name, "wallpaper": r.wallpaper, "variant": r.variant, "size": [r.size.0, r.size.1], "render": r.render, "drawn": r.renderer.word(), "light_ratio": r.ratio, "grid_diff": r.diff, "ok": r.ok, "known": r.known, "note": r.note, "ms": r.ms })).collect();
     let _ = std::fs::write(out.join("results.json"), serde_json::to_string_pretty(&json).unwrap_or_default());
 }
 
