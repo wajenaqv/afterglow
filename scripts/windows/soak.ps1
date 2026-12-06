@@ -68,7 +68,7 @@ if (-not $Wallpapers.Count) {
 $total = if ($Hours -gt 0) { $Hours * 3600 } elseif ($Minutes -gt 0) { $Minutes * 60 } else { 3600 }
 $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 $folder = Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent) "perf"
 $stamp = Get-Date -Format "yyyy-MM-dd-HHmm"
 if (-not $Out) { $Out = Join-Path $folder "soak-$stamp.csv" }
@@ -191,10 +191,23 @@ function Send-Command($what, $id = $null) {
     if ($id) { $body.id = $id }
     Send-Post "/command" $body
 }
-# ms GET / took, or -1 when it didn't answer in 5 s
+# ms GET / took, or -1 when it didn't answer in 5 s. A raw socket, not
+# Invoke-WebRequest: measured 2026-12-06, Invoke-WebRequest itself sometimes
+# takes 0.2-7 s in PowerShell 5.1 while the same GET over a socket at the
+# same moment answers in 0-29 ms (and the app logs no slow request)
 function Test-Endpoint {
     $t = [Diagnostics.Stopwatch]::StartNew()
-    try { [void](Invoke-WebRequest -UseBasicParsing -Uri "$base/" -TimeoutSec 5); [int]$t.ElapsedMilliseconds } catch { -1 }
+    $c = New-Object Net.Sockets.TcpClient
+    try {
+        $wait = $c.BeginConnect("127.0.0.1", $Port, $null, $null)
+        if (-not $wait.AsyncWaitHandle.WaitOne(5000) -or -not $c.Connected) { return -1 }
+        $s = $c.GetStream(); $s.ReadTimeout = [math]::Max(1, 5000 - [int]$t.ElapsedMilliseconds)
+        $ask = [Text.Encoding]::ASCII.GetBytes("GET / HTTP/1.1`r`nHost: 127.0.0.1`r`nConnection: close`r`n`r`n")
+        $s.Write($ask, 0, $ask.Length)
+        $buf = New-Object byte[] 4096; $got = ""
+        while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) { $got += [Text.Encoding]::ASCII.GetString($buf, 0, $n) }
+        if ($got -match "^HTTP/1\.[01] 200") { [int]$t.ElapsedMilliseconds } else { -1 }
+    } catch { -1 } finally { $c.Close() }
 }
 
 # ---- the copy ----
