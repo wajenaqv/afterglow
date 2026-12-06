@@ -3,9 +3,8 @@
 // page with its own graphics context, in this window), so a card shows a
 // still, and only the card under the cursor runs live (owner, 2026-12-03).
 //
-// A still is made once per wallpaper, options and renderer: natively when the
-// app can (previews.rs card_still, on the walls' graphics device), else in a
-// hidden frame with ?still (the same as "save a still", at card size); one at
+// A still is made once per wallpaper, options and renderer, by the app
+// (previews.rs card_still, on the walls' graphics device); one at
 // a time, and only for cards on screen (WS5-3): the rest wait until they're
 // scrolled to (resume). They are kept in IndexedDB between openings of the
 // Settings window (which is made new each time), one per wallpaper; a new
@@ -46,7 +45,7 @@ async function put(id, value) {
 
 /**
  * cards: the cards to keep stills for, each { id, img, stillKey, options() };
- * render(id, options, size): resolves { blob } (main.js renderStill);
+ * render(id, options, size): resolves { blob } (main.js nativeStill);
  * visible(): whether the card grid is showing.
  */
 export function startStills({ render, visible }) {

@@ -21,13 +21,16 @@ use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetSystemMetrics, GetWindowLongPtrW, SendMessageTimeoutW, SetParent,
-    SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, SMTO_NORMAL, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, GetSystemMetrics, GetWindowLongPtrW, SystemParametersInfoW, GWL_EXSTYLE, SPI_GETDESKWALLPAPER,
+    SPI_SETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_TOOLWINDOW,
 };
+#[cfg(test)]
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, SendMessageTimeoutW, SMTO_NORMAL};
 
-/// Finds the WorkerW behind the desktop icons, asking Explorer to create it first.
+/// Finds the WorkerW behind the desktop icons, asking Explorer to create it
+/// first. (The native walls find it themselves, native/src/wall.rs; a test
+/// below still prints it.)
+#[cfg(test)]
 fn wallpaper_layer() -> Option<HWND> {
     unsafe {
         let progman = FindWindowW(w!("Progman"), PCWSTR::null()).ok()?;
@@ -45,6 +48,7 @@ fn wallpaper_layer() -> Option<HWND> {
     }
 }
 
+#[cfg(test)]
 unsafe extern "system" fn find_worker(top: HWND, out: LPARAM) -> BOOL {
     unsafe {
         let icons = FindWindowExW(Some(top), None, w!("SHELLDLL_DefView"), PCWSTR::null());
@@ -56,50 +60,6 @@ unsafe extern "system" fn find_worker(top: HWND, out: LPARAM) -> BOOL {
         }
     }
     true.into()
-}
-
-pub fn attach(window: &tauri::WebviewWindow, x: i32, y: i32, w: u32, h: u32) -> Result<(), String> {
-    // Tauri's HWND comes from its own copy of the `windows` crate; rebuild ours
-    // from the raw pointer
-    let raw = window.hwnd().map_err(|e| e.to_string())?;
-    let hwnd = HWND(raw.0);
-    let layer = wallpaper_layer().ok_or("could not find the desktop's wallpaper layer (WorkerW)")?;
-    unsafe {
-        // never take focus, never appear in Alt+Tab
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
-        SetParent(hwnd, Some(layer)).map_err(|e| e.to_string())?;
-        // child coordinates: the layer's origin is the virtual screen's top-left
-        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        SetWindowPos(hwnd, None, x - vx, y - vy, w as i32, h as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-/// Edge windows (edge.rs): clicks go through, no focus, no Alt+Tab. Our own
-/// style bits go on after Tauri's, which rewrites the whole style when it
-/// changes one of its own.
-pub fn overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
-    use windows::Win32::UI::WindowsAndMessaging::{WS_EX_LAYERED, WS_EX_TOPMOST};
-    let raw = window.hwnd().map_err(|e| e.to_string())?;
-    let hwnd = HWND(raw.0);
-    unsafe {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let ours = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | ours.0 as isize);
-    }
-    Ok(())
-}
-
-pub fn show_overlay(window: &tauri::WebviewWindow, on: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE};
-    let Ok(raw) = window.hwnd() else { return };
-    let how = if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
-    unsafe {
-        let _ = SetWindowPos(HWND(raw.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | how);
-    }
 }
 
 /// Re-applies the current desktop wallpaper so Explorer repaints it; without

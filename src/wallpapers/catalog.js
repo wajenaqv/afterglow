@@ -1,11 +1,11 @@
 // The wallpapers AfterGlow offers and their options, for the Settings picker.
 // `reacts`: the reactions it shows (signals.rs): pulse, count, flash.
 // Keep the ids in sync with WALLPAPERS in src-tauri/src/settings.rs (the tray
-// menu and validation) and with the pages in wallpapers/<id>.html.
+// menu and validation) and with the scenes in native/src/scenes.rs.
 //
-// Each option is a URL parameter of the wallpaper page; a choice is
+// Each option is a query parameter the native scene takes; a choice is
 // [value, label], and the empty value means the wallpaper's own default (left
-// out of the URL).
+// out of the query).
 
 import { WALL_STYLES } from "./clockstyles.js";
 

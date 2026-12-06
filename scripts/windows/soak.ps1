@@ -27,7 +27,7 @@
 #           the walls stopped drawing: under 0.05% of a core and no graphics
 #           load for 3 rows in a row while they should be drawing
 #   trouble a log line with PANIC, "native wall stopped", "couldn't start" or
-#           "web wallpapers until"
+#           "not drawn until"
 #   growth  after a warm-up (the first sixth of the run, at most 10 min), the
 #           rise per hour by a straight line through the rows: flagged over
 #           the limits below
@@ -228,7 +228,6 @@ function Set-RunSettings {
 }
 $script:proc = $null
 function Start-Copy {
-    $env:AFTERGLOW_NATIVE = "1"
     $env:AFTERGLOW_PORT = "$Port"
     $env:AFTERGLOW_AWAY_SECS = "1000000"
     $env:AFTERGLOW_UNLOAD_SECS = "3"
@@ -259,7 +258,7 @@ function Add-Event([string]$kind, [string]$what, [bool]$ok = $true) {
 # paused: every monitor paused (the pause command, or all covered); hidden:
 # how many monitors are paused (a monitor behind a maximised window stays
 # paused all run while the others still draw)
-$state = @{ paused = $false; hidden = 0; asleep = $false; web = $false; wall = $homeWall }
+$state = @{ paused = $false; hidden = 0; asleep = $false; off = $false; wall = $homeWall }
 function Update-State($lines) {
     foreach ($l in $lines) {
         if ($l -match "paused per monitor: \[(.*)\]") {
@@ -269,9 +268,9 @@ function Update-State($lines) {
         }
         elseif ($l -match "asleep: covered") { $state.asleep = $true }
         elseif ($l -match "awake as") { $state.asleep = $false }
-        elseif ($l -match "drawn as a web wallpaper|web wallpapers until") { $state.web = $true }
-        elseif ($l -match "drawn natively on|native wall switched to") { $state.web = $false }
-        if ($l -match "PANIC|native wall stopped|couldn't start|web wallpapers until") { Add-Event "trouble" ($l -replace "^\S+ \S+ ", "") $false }
+        elseif ($l -match " not drawn ") { $state.off = $true }
+        elseif ($l -match "drawn natively on|native wall switched to") { $state.off = $false }
+        if ($l -match "PANIC|native wall stopped|couldn't start|not drawn until") { Add-Event "trouble" ($l -replace "^\S+ \S+ ", "") $false }
     }
 }
 
@@ -399,7 +398,7 @@ try {
 
         # ---- a black desktop ----
         $settled = -not $pending -and -not $resumeAt
-        $shouldDraw = $settled -and -not $state.paused -and -not $state.asleep -and -not $state.web
+        $shouldDraw = $settled -and -not $state.paused -and -not $state.asleep -and -not $state.off
         if ($shouldDraw -and $walls -lt $monitors) { $missing++ } else { $missing = 0 }
         if ($missing -eq 2) { $counts.black++; Add-Event "black" "$walls of $monitors walls showing on $($state.wall), not paused or asleep" $false }
         if ($shouldDraw -and $prev -and $cpu -lt 0.05 -and $load -lt 0.1) { $quietRows++ } else { $quietRows = 0 }
@@ -407,7 +406,7 @@ try {
 
         $row = [pscustomobject][ordered]@{
             min = [math]::Round(($now - $script:t0).TotalMinutes, 2); wallpaper = $state.wall; hidden = $state.hidden
-            state = if ($state.asleep) { "asleep" } elseif ($state.paused) { "paused" } elseif ($state.web) { "web" } else { "drawing" }
+            state = if ($state.asleep) { "asleep" } elseif ($state.paused) { "paused" } elseif ($state.off) { "not drawn" } else { "drawing" }
             private_mb = [math]::Round(($tree | Measure-Object MB -Sum).Sum, 1); ram_mb = [math]::Round(($tree | Measure-Object RamMB -Sum).Sum, 1)
             gpu_mem_mb = [math]::Round((Get-GpuMemory $ids), 1); cpu_core = [math]::Round($cpu, 2); gpu_load = [math]::Round($load, 1)
             handles = ($tree | Measure-Object Handles -Sum).Sum; threads = ($tree | Measure-Object Threads -Sum).Sum; gdi = $gdi; user = $user
@@ -427,7 +426,7 @@ try {
     Start-Sleep -Seconds 1
     Restore-Desktop
     if ($null -ne $savedSettings) { [System.IO.File]::WriteAllText($settings, $savedSettings, (New-Object System.Text.UTF8Encoding $false)) }
-    Remove-Item Env:AFTERGLOW_NATIVE, Env:AFTERGLOW_PORT, Env:AFTERGLOW_AWAY_SECS, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
+    Remove-Item Env:AFTERGLOW_PORT, Env:AFTERGLOW_AWAY_SECS, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
     $rows | Export-Csv -NoTypeInformation -Encoding UTF8 $Out
 }
 

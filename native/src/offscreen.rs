@@ -130,7 +130,7 @@ impl Offscreen {
             Ok(match self.choose(scene, opts, w, h)? {
                 Use::Cpu => {
                     let painter = scene.make_cpu(to, opts).ok_or("no CPU version")?;
-                    Preview { painter, out: Out::Cpu(Frame::new(w as usize, h as usize)), apps: Apps::default(), w, h, on: Drawn::Cpu }
+                    Preview { painter, out: Out::Cpu(Frame::new(w as usize, h as usize)), apps: Apps::default(), cursor: None, over: None, w, h, on: Drawn::Cpu }
                 }
                 Use::Gpu => {
                     let g = self.headless()?;
@@ -138,7 +138,7 @@ impl Offscreen {
                     let picture = g.picture(w, h);
                     let row = (w * 4).div_ceil(256) * 256;
                     let buffer = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("offscreen read"), size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-                    Preview { painter, out: Out::Gpu { picture, buffer, row }, apps: Apps::default(), w, h, on: Drawn::Gpu(g.name.clone()) }
+                    Preview { painter, out: Out::Gpu { picture, buffer, row }, apps: Apps::default(), cursor: None, over: None, w, h, on: Drawn::Gpu(g.name.clone()) }
                 }
             })
         }));
@@ -185,6 +185,10 @@ pub struct Preview {
     out: Out,
     /// waiting apps and messages shown in it (none unless set)
     pub apps: Apps,
+    /// the cursor over it, CSS px of the screen it's laid out as (None: away)
+    pub cursor: Option<(f32, f32)>,
+    /// the waiting app under the cursor in the last frame drawn
+    pub over: Option<String>,
     pub w: u32,
     pub h: u32,
     pub on: Drawn,
@@ -234,17 +238,14 @@ impl Preview {
     /// Draw the moment `t` and keep it where it was drawn (the graphics card's
     /// picture, or the CPU's frame), without reading it back
     pub fn draw(&mut self, off: &mut Offscreen, t: f64) {
-        let look = Look { t, now: t - 20.0, apps: &self.apps, cursor: None };
-        match &mut self.out {
-            Out::Cpu(frame) => {
-                self.painter.paint_cpu(frame, &look);
-            }
-            Out::Gpu { picture, .. } => {
-                if let Ok(g) = off.headless() {
-                    self.painter.paint(&g.gpu(), &picture.view, &look);
-                }
-            }
-        }
+        let look = Look { t, now: t - 20.0, apps: &self.apps, cursor: self.cursor };
+        self.over = match &mut self.out {
+            Out::Cpu(frame) => self.painter.paint_cpu(frame, &look),
+            Out::Gpu { picture, .. } => match off.headless() {
+                Ok(g) => self.painter.paint(&g.gpu(), &picture.view, &look),
+                Err(_) => None,
+            },
+        };
     }
 }
 
@@ -440,6 +441,36 @@ mod tests {
         p.frame(&mut off, 31.0, &mut two);
         assert_eq!(one.len(), 192 * 108 * 4);
         assert_ne!(one, two, "the preview moved on");
+    }
+
+    /// The wallpaper page's preview hears the cursor: with one app waiting,
+    /// some spot answers it's under the cursor (as the walls do, apps::Rest
+    /// then marks it seen), on the CPU and, with one, the graphics card
+    #[test]
+    fn a_preview_hears_the_cursor() {
+        let mut off = Offscreen::new();
+        let mut renders = vec!["cpu"];
+        if off.headless().is_ok() {
+            renders.push("gpu");
+        }
+        for render in renders {
+            let (w, h) = (320, 180);
+            let mut p = off.preview("jellyfish", &opts(&[("render", render)]), w, h, 1.0).unwrap();
+            p.apps.on(crate::apps::Reaction::Lanterns(vec![("whatsapp".into(), [37, 211, 102])]), 0.0);
+            p.apps.tidy(3.0);
+            let mut hit = None;
+            'probe: for y in (4..h).step_by(8) {
+                for x in (4..w).step_by(8) {
+                    p.cursor = Some((x as f32, y as f32));
+                    p.draw(&mut off, 23.0);
+                    if p.over.is_some() {
+                        hit = p.over.clone();
+                        break 'probe;
+                    }
+                }
+            }
+            assert_eq!(hit.as_deref(), Some("whatsapp"), "{render}: no spot is on the waiting app");
+        }
     }
 
     /// Settings' pictures use the walls' device or the CPU, and never make a

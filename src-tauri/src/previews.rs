@@ -5,13 +5,18 @@
 //   card_live        start drawing one wallpaper at card size (the card under
 //                    the cursor); one at a time, a new one replaces it
 //   card_frame       its next frame, as RGBA bytes (the page puts them on a canvas)
-//   card_live_stop   stop it
+//   card_live_stop   stop it (any of the live pictures below too)
+//   wall_live        a wallpaper's own page (wallpage.js): one wallpaper big,
+//                    with the cursor (hover) and "try it"'s reactions
+//   wall_react       one of those reactions (the walls' JSON)
+//   wall_frame       its next frame, the cursor passed in; a waiting app the
+//                    cursor rested on comes back after the pixels
+//   corners_*        the corners page: the wallpaper with the walls' corners
 //
 // They draw on the walls' graphics device, or on the CPU when the walls
 // don't have one: never on a device of their own, which costs ~300 MB
 // (afterglow_native::offscreen::Offscreen::on_walls, WS5-1's numbers).
-// A wallpaper that is a web one here (or can't be drawn now) is an error
-// whose text starts "web:", and the page draws it the web way, as before.
+// A wallpaper that can't be drawn now is an error saying why.
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -35,11 +40,19 @@ enum Job {
     CornersArrange(bool),
     /// the next frame, the cursor in CSS px of the 1920 x 1080 screen, Ctrl held
     CornersFrame { cursor: Option<(f32, f32)>, ctrl: bool, reply: Sender<Result<Vec<u8>, String>> },
+    /// a wallpaper's own page: one wallpaper, laid out as a screen `w / dpr`
+    /// CSS px wide, that hears the cursor and reactions
+    Wall { id: String, query: String, w: u32, h: u32, dpr: f32, reply: Sender<Result<Option<usize>, String>> },
+    /// a reaction for it (the walls' JSON: pulse, lanterns, count, flash)
+    WallReact(serde_json::Value),
+    /// its next frame, the cursor in CSS px of its screen
+    WallFrame { cursor: Option<(f32, f32)>, reply: Sender<Result<Vec<u8>, String>> },
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 mod imp {
     use super::Job;
+    use afterglow_native::apps::Rest;
     use afterglow_native::offscreen::{self, Corners, Offscreen, Preview};
     use afterglow_native::scenes::Opts;
     use serde_json::Value;
@@ -52,7 +65,7 @@ mod imp {
     }
 
     pub fn still(id: &str, query: &str, w: u32, h: u32, dpr: f32, at: f64) -> Result<Vec<u8>, String> {
-        let shot = Offscreen::on_walls().still(id, &opts(query), w, h, dpr, at).map_err(|e| format!("web: {e}"))?;
+        let shot = Offscreen::on_walls().still(id, &opts(query), w, h, dpr, at)?;
         offscreen::png(shot.w, shot.h, &shot.rgba)
     }
 
@@ -60,6 +73,8 @@ mod imp {
         Card(Preview),
         /// with the moment the wallpaper is held at while arranging
         Corners(Box<Corners>, Option<f64>),
+        /// with the cursor resting on a waiting app (rest it to mark it seen)
+        Wall(Preview, Rest),
     }
 
     /// A wallpaper that panics ends the preview, not the app
@@ -84,7 +99,7 @@ mod imp {
                 Job::Live { id, query, w, h, dpr, reply } => {
                     live = None; // the last one's memory goes first
                     let mut off = Offscreen::on_walls();
-                    let made = off.preview(&id, &opts(&query), w, h, dpr).map_err(|e| format!("web: {e}"));
+                    let made = off.preview(&id, &opts(&query), w, h, dpr);
                     let _ = reply.send(made.map(|p| {
                         let hue = p.hue();
                         live = Some((off, Showing::Card(p), Instant::now()));
@@ -96,7 +111,7 @@ mod imp {
                     let mut off = Offscreen::on_walls();
                     let said = labels.clone();
                     let act = Box::new(move |action: &str| Ok(said.lock().ok().and_then(|l| l[action].as_str().map(String::from)).unwrap_or_else(|| format!("{action} (just trying)"))));
-                    let made = off.corners(&id, &opts(&query), w, h, act).map_err(|e| format!("web: {e}"));
+                    let made = off.corners(&id, &opts(&query), w, h, act);
                     let _ = reply.send(made.map(|c| {
                         let hue = c.hue();
                         live = Some((off, Showing::Corners(Box::new(c), None), Instant::now()));
@@ -139,6 +154,41 @@ mod imp {
                     }
                     _ => drop(reply.send(Err("the corners page isn't live".into()))),
                 },
+                Job::Wall { id, query, w, h, dpr, reply } => {
+                    live = None;
+                    let mut off = Offscreen::on_walls();
+                    let made = off.preview(&id, &opts(&query), w, h, dpr);
+                    let _ = reply.send(made.map(|p| {
+                        let hue = p.hue();
+                        live = Some((off, Showing::Wall(p, Rest::default()), Instant::now()));
+                        hue
+                    }));
+                }
+                Job::WallReact(v) => {
+                    if let (Some((_, Showing::Wall(p, _), start)), Some(r)) = (live.as_mut(), crate::nativewall::parse_reaction(&v)) {
+                        // the reactions run on real seconds since it started (Look::now)
+                        p.apps.on(r, start.elapsed().as_secs_f64());
+                    }
+                }
+                Job::WallFrame { cursor, reply } => match live.as_mut() {
+                    Some((off, Showing::Wall(p, rest), start)) => {
+                        let now = start.elapsed().as_secs_f64();
+                        p.apps.tidy(now);
+                        p.cursor = cursor;
+                        let r = guarded(|| p.frame(off, 20.0 + now, &mut rgba));
+                        // a waiting app the cursor has rested on: its name after the pixels
+                        let seen = rest.step(p.over.clone(), now);
+                        if r.is_err() {
+                            live = None;
+                        }
+                        let _ = reply.send(r.map(|()| {
+                            let mut out = rgba.clone();
+                            out.extend_from_slice(seen.unwrap_or_default().as_bytes());
+                            out
+                        }));
+                    }
+                    _ => drop(reply.send(Err("the wallpaper page isn't live".into()))),
+                },
                 Job::Stop => live = None,
             }
         }
@@ -149,15 +199,15 @@ mod imp {
 mod imp {
     use super::Job;
     pub fn still(_id: &str, _query: &str, _w: u32, _h: u32, _dpr: f32, _at: f64) -> Result<Vec<u8>, String> {
-        Err("web: no native wallpapers on this system".into())
+        Err("no wallpapers on this system".into())
     }
     pub fn serve(jobs: std::sync::mpsc::Receiver<Job>) {
-        const NONE: &str = "web: no native wallpapers on this system";
+        const NONE: &str = "no wallpapers on this system";
         for job in jobs {
             match job {
-                Job::Live { reply, .. } | Job::Corners { reply, .. } => drop(reply.send(Err(NONE.into()))),
-                Job::Frame(reply) | Job::CornersFrame { reply, .. } => drop(reply.send(Err(NONE.into()))),
-                Job::Stop | Job::CornersEvent(..) | Job::CornersState(_) | Job::CornersArrange(_) => {}
+                Job::Live { reply, .. } | Job::Corners { reply, .. } | Job::Wall { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::Frame(reply) | Job::CornersFrame { reply, .. } | Job::WallFrame { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::Stop | Job::CornersEvent(..) | Job::CornersState(_) | Job::CornersArrange(_) | Job::WallReact(_) => {}
             }
         }
     }
@@ -174,12 +224,12 @@ fn ask(job: Job) {
     let _ = jobs.lock().unwrap_or_else(|e| e.into_inner()).send(job);
 }
 
-/// Wallpaper `id` with its options (`query`, as its web version takes them) at
+/// Wallpaper `id` with its options (`query`, as settings.rs writes them) at
 /// `w` x `h` px, display scale `dpr`, scene time `at`: PNG bytes
 #[tauri::command]
 pub async fn card_still(id: String, query: String, w: u32, h: u32, dpr: f32, at: f64) -> Result<Response, String> {
-    if let Some(why) = crate::nativewall::why_web(&id, &query) {
-        return Err(format!("web: {why}"));
+    if let Some(why) = crate::nativewall::why_not(&id, &query) {
+        return Err(why);
     }
     let png = tauri::async_runtime::spawn_blocking(move || imp::still(&id, &query, w.clamp(1, 4096), h.clamp(1, 4096), dpr, at)).await.map_err(|e| e.to_string())??;
     Ok(Response::new(png))
@@ -189,9 +239,9 @@ pub async fn card_still(id: String, query: String, w: u32, h: u32, dpr: f32, at:
 /// Returns the wallpaper's own hue, if it picks one (the corners page's clock matches it).
 #[tauri::command]
 pub async fn card_live(id: String, query: String, w: u32, h: u32, dpr: f32) -> Result<Option<usize>, String> {
-    if let Some(why) = crate::nativewall::why_web(&id, &query) {
+    if let Some(why) = crate::nativewall::why_not(&id, &query) {
         ask(Job::Stop);
-        return Err(format!("web: {why}"));
+        return Err(why);
     }
     let (reply, answer) = mpsc::channel();
     ask(Job::Live { id, query, w: w.clamp(1, 1920), h: h.clamp(1, 1080), dpr, reply });
@@ -223,9 +273,9 @@ async fn answer<T: Send + 'static>(rx: mpsc::Receiver<Result<T, String>>) -> Res
 /// with corners_frame. Returns the wallpaper's own hue, if it picks one.
 #[tauri::command]
 pub async fn corners_live(id: String, query: String, w: u32, h: u32) -> Result<Option<usize>, String> {
-    if let Some(why) = crate::nativewall::why_web(&id, &query) {
+    if let Some(why) = crate::nativewall::why_not(&id, &query) {
         ask(Job::Stop);
-        return Err(format!("web: {why}"));
+        return Err(why);
     }
     let (reply, rx) = mpsc::channel();
     ask(Job::Corners { id, query, w: w.clamp(16, 1920), h: h.clamp(9, 1080), reply });
@@ -258,6 +308,38 @@ pub fn corners_arrange(on: bool) {
 pub async fn corners_frame(cursor: Option<(f32, f32)>, ctrl: bool) -> Result<Response, String> {
     let (reply, rx) = mpsc::channel();
     ask(Job::CornersFrame { cursor, ctrl, reply });
+    Ok(Response::new(answer(rx).await?))
+}
+
+/// A wallpaper's own page (wallpage.js): start drawing wallpaper `id` at
+/// `w` x `h` px, laid out as a screen `w / dpr` CSS px wide. Take its
+/// frames with wall_frame, send it reactions with wall_react; card_live_stop
+/// stops it. Returns the wallpaper's own hue, if it picks one.
+#[tauri::command]
+pub async fn wall_live(id: String, query: String, w: u32, h: u32, dpr: f32) -> Result<Option<usize>, String> {
+    if let Some(why) = crate::nativewall::why_not(&id, &query) {
+        ask(Job::Stop);
+        return Err(why);
+    }
+    let (reply, rx) = mpsc::channel();
+    ask(Job::Wall { id, query, w: w.clamp(16, 1920), h: h.clamp(9, 1200), dpr: dpr.clamp(0.25, 4.0), reply });
+    answer(rx).await
+}
+
+/// A reaction for the wallpaper page's wallpaper, as the walls get them:
+/// { type: "pulse", source, colour, afterglow } | "lanterns" | "count" | "flash"
+#[tauri::command]
+pub fn wall_react(reaction: serde_json::Value) {
+    ask(Job::WallReact(reaction));
+}
+
+/// The wallpaper page's next frame: w x h x 4 bytes (RGBA), then the name of
+/// a waiting app the cursor has rested on long enough to mark it seen (UTF-8;
+/// usually nothing). `cursor`: [x, y] in CSS px of its screen, or null.
+#[tauri::command]
+pub async fn wall_frame(cursor: Option<(f32, f32)>) -> Result<Response, String> {
+    let (reply, rx) = mpsc::channel();
+    ask(Job::WallFrame { cursor, reply });
     Ok(Response::new(answer(rx).await?))
 }
 

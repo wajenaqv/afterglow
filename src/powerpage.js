@@ -22,7 +22,7 @@ export function startPower({ invoke, inApp }) {
   const page = $("#page-performance");
   const note = $("#power-note");
   let state = null;
-  let drawing = null; // the native walls' report, or null (web wallpapers)
+  let drawing = null; // the walls' report, or null (not drawing now)
 
   $("#pause-now").addEventListener("click", () =>
     invoke("set_paused", { on: !state?.paused })
@@ -50,19 +50,16 @@ export function startPower({ invoke, inApp }) {
     $("#battery-rule").hidden = !state.has_battery;
     $("#awake-battery-row").hidden = !state.has_battery;
     setText($("#battery-also"), state.os === "macos" ? "and in Low Power Mode" : "");
-    // what really draws: the native walls say for every monitor at once, the
-    // card's name, or why the CPU; web wallpapers each report their own
+    // what really draws: the walls say for every monitor at once, the
+    // card's name, or why the CPU
     if (drawing) {
       const n = drawing.monitors > 1 ? ` (all ${drawing.monitors} monitors)` : "";
       setText($("#running"), drawing.renderer === "gpu" ? `GPU, ${drawing.on}${n}` : `CPU${n}: ${drawing.why || "no usable graphics card"}`);
       $("#running").className = drawing.renderer === "gpu" ? "on" : "";
       return;
     }
-    const kinds = state.screens.map((s, i) => [i, s.renderer]).filter(([, r]) => r);
-    const same = kinds.length && kinds.every(([, r]) => r === kinds[0][1]);
-    const word = (r) => (r === "gpu" ? "GPU" : "CPU");
-    setText($("#running"), !kinds.length ? "nothing that needs a renderer" : same ? word(kinds[0][1]) : kinds.map(([i, r]) => `monitor ${i + 1} ${word(r)}`).join(", "));
-    $("#running").className = kinds.some(([, r]) => r === "gpu") ? "on" : "";
+    setText($("#running"), "nothing: the walls aren't drawing now");
+    $("#running").className = "";
   }
 
   async function refresh(always = false) {

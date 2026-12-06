@@ -3,7 +3,8 @@
 //
 // In the app every change goes straight to Rust (invoke):
 //   settings.rs   get_settings, set_wallpaper, set_fps, set_renderer, set_theme
-//   extras.rs     set_rotation, save_png, open_stills_folder, open_link
+//   extras.rs     set_rotation, save_still, open_stills_folder, open_link
+//   previews.rs   card_still, card_live, wall_live, … (the wallpapers' pictures)
 //   apps.rs       apps_state, set_app, add_app, … (appspage.js)
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
@@ -20,7 +21,6 @@
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/700.css";
 import { WALLPAPERS, HUE_NAMES, TAGS, DETAILS, queryFor } from "./wallpapers/catalog.js";
-import { describe } from "./wallpapers/gpu.js";
 import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
@@ -36,7 +36,6 @@ import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
 import markSvg from "../assets/icon/mark.svg?raw";
 import { startTerminal, paintStatus } from "./terminal.js";
-import { loadFrame, frameUrl } from "./frames.js";
 import { livePics } from "./livepics.js";
 import { startStills } from "./stills.js";
 
@@ -340,28 +339,24 @@ function nameHues(card) {
   if (hue.selectedOptions[0]?.hidden) hue.selectedIndex = 0;
 }
 
-function previewSrc(id, options) {
-  const q = queryFor(options);
-  return `/wallpapers/${id}.html?preview&hover=0${q ? `&${q}` : ""}`;
-}
 // A card shows a still (stills.js); only the card under the cursor (or with
 // the keyboard's focus) runs its wallpaper live, one at a time (owner,
 // 2026-12-03: a grid of live wallpapers made scrolling crawl). Both are drawn
-// natively when the app can (previews.rs, DEC-3: stills that animate on
-// hover, frames copied into the page), else by the web wallpaper as before.
+// by the app (previews.rs, DEC-3: stills that animate on hover, frames
+// copied into the page).
 const pics = livePics({ invoke, inApp: IN_APP });
-// the options as the native wallpaper takes them (its web query, and the renderer)
+// the options as the walls take them (settings.rs query, and the renderer)
 function nativeQuery(options) {
   const render = settings.renderer && settings.renderer !== "auto" ? `render=${settings.renderer}` : "";
   return [queryFor(options), render].filter(Boolean).join("&");
 }
 const nativeStill = async (id, options, size) => ({ blob: await pics.still(id, nativeQuery(options), size.w, size.h, size.at), w: size.w, h: size.h });
-const cardStills = startStills({ render: (id, options, size) => nativeStill(id, options, size).catch(() => renderStill(id, options, size)), visible: () => !!$("#cards").offsetWidth });
+const cardStills = startStills({ render: nativeStill, visible: () => !!$("#cards").offsetWidth });
 $("main").addEventListener("scroll", () => cardStills.resume(), { passive: true });
 let liveCard = null, liveTimer = 0;
-function setPreview(card, url) {
-  card.want = url;
-  card.stillKey = `${url}|${settings.renderer ?? "auto"}`;
+function setPreview(card, options) {
+  card.want = `${card.id}?${nativeQuery(options)}`;
+  card.stillKey = card.want;
   cardStills.want(card);
   if (liveCard === card) {
     // options changed while it's live: start it again with them
@@ -379,11 +374,11 @@ function goLive(card) {
     if (liveCard === card || !card.want) return;
     stopLive();
     liveCard = card;
-    if (!(await nativeLive(card)) && liveCard === card) loadFrame(card.preview, card.want);
+    await nativeLive(card);
   }, 200); // passing over a card on the way somewhere doesn't start it
 }
 // The card's wallpaper drawn natively on a canvas over its still (livepics.js),
-// at the card's own pixels. False when it can't be: its frame shows the web one.
+// at the card's own pixels. False when it can't be (its still stays).
 async function nativeLive(card) {
   if (!IN_APP) return false;
   if (!card.canvas) {
@@ -408,7 +403,6 @@ function stopLive(card = liveCard) {
     card.native = false;
     pics.stop();
   }
-  loadFrame(card.preview, "about:blank");
 }
 
 function markShowing() {
@@ -442,12 +436,10 @@ const wallPage = startWallPage({
   cards,
   choose: (id) => choose(id),
   name: (id) => WALLPAPERS.find((w) => w.id === id)?.name ?? id,
+  invoke,
+  query: (id) => nativeQuery(optionsOf(cards.get(id))),
   // the big preview at 20 fps at most; the full window at the saved frame rate
-  src: (id, full) => {
-    const q = queryFor(optionsOf(cards.get(id)));
-    const render = settings.renderer && settings.renderer !== "auto" ? `&render=${settings.renderer}` : "";
-    return `/wallpapers/${id}.html?fps=${full ? savedFps : Math.min(20, savedFps)}${render}${q ? `&${q}` : ""}`;
-  },
+  fps: (full) => (full ? savedFps : Math.min(20, savedFps)),
 });
 // "2/5" beside each selector: which choice of how many
 function positions(card) {
@@ -471,7 +463,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /><iframe title="${w.name} preview" tabindex="-1" src="about:blank"></iframe></div>
+    <div class="preview"><img alt="" /></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -505,19 +497,18 @@ for (const w of WALLPAPERS) {
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
-  const card = { id: w.id, el, preview: $("iframe", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  const card = { id: w.id, el, img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
   el.addEventListener("pointerenter", () => goLive(card));
   el.addEventListener("pointerleave", () => stopLive(card));
   el.addEventListener("focus", () => goLive(card));
   el.addEventListener("blur", () => stopLive(card));
-  card.preview.addEventListener("load", () => card.el.classList.toggle("live", liveCard === card && frameUrl(card.preview) === card.want));
   cards.set(w.id, card);
   for (const sel of selects.values())
     sel.addEventListener("change", () => {
       nameHues(card);
       positions(card);
-      setPreview(card, previewSrc(w.id, optionsOf(card)));
+      setPreview(card, optionsOf(card));
       wallPage.refresh(w.id); // its own page, if that's open
       if (settings.wallpaper === w.id) choose(w.id); // the one showing changes straight away
     });
@@ -551,57 +542,6 @@ for (const tag of ["", ...TAGS]) {
 }
 const savedTab = localStorage.getItem(TAB_KEY) ?? "";
 showTab(["", ...TAGS].includes(savedTab) ? savedTab : "");
-
-// A preview only runs while you can see it: on screen, with this window in
-// front. (Each is a whole wallpaper; a dozen kept drawing behind other windows.)
-const onScreen = new WeakMap(); // iframe -> bool
-const previewFrames = () => $$(".preview iframe");
-// While the page scrolls every preview holds still, and they carry on 0.25 s
-// after it stops: the previews run on this window's own thread, so a dozen
-// drawing made scrolling the wallpaper grid crawl (owner, 2026-12-03).
-let scrolling = false, scrollTimer = 0;
-function tellPreview(f) {
-  const value = scrolling || document.hidden || !document.hasFocus() || onScreen.get(f) === false;
-  if (f.dataset.paused === String(value)) return;
-  f.dataset.paused = String(value);
-  f.contentWindow?.postMessage({ type: "paused", value }, location.origin);
-}
-$("main").addEventListener(
-  "scroll",
-  () => {
-    if (!scrolling) {
-      scrolling = true;
-      previewFrames().forEach(tellPreview);
-    }
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => {
-      scrolling = false;
-      previewFrames().forEach(tellPreview);
-    }, 250);
-  },
-  { passive: true },
-);
-const seenPreviews = new IntersectionObserver((entries) => {
-  for (const e of entries) {
-    onScreen.set(e.target, e.isIntersecting);
-    tellPreview(e.target);
-  }
-});
-for (const f of previewFrames()) {
-  seenPreviews.observe(f);
-  f.addEventListener("load", () => {
-    delete f.dataset.paused; // a new page starts running: tell it again
-    tellPreview(f);
-  });
-}
-for (const type of ["focus", "blur"]) addEventListener(type, () => previewFrames().forEach(tellPreview));
-document.addEventListener("visibilitychange", () => previewFrames().forEach(tellPreview));
-
-// Previews render at 960x540 and are scaled to fit their card
-const fit = new ResizeObserver((entries) => {
-  for (const e of entries) e.target.style.setProperty("--k", String(e.contentRect.width / 960));
-});
-$$(".preview").forEach((p) => fit.observe(p));
 
 // ---- rotation: every N minutes, through the ticked wallpapers ----
 const rotateOn = $("#rotate-on");
@@ -639,74 +579,16 @@ function showRotation(r = {}) {
   rotateWalls.hidden = !rotateOn.checked;
 }
 
-// ---- stills: the wallpaper rendered once at the screen's real size ----
-// (a hidden iframe with ?still sends one frame back as a PNG)
-let stillN = 0;
-// size: { w, h, at } for a card's still (stills.js), else the screen's size at a random moment
-function renderStill(id, options, size = null) {
-  const w = size?.w ?? Math.round(screen.width * devicePixelRatio);
-  const h = size?.h ?? Math.round(screen.height * devicePixelRatio);
-  const n = String(++stillN);
-  const at = size?.at ?? Math.round(40 + Math.random() * 4000);
-  const q = queryFor(options);
-  const frame = document.createElement("iframe");
-  frame.className = "still-frame";
-  frame.style.width = `${w}px`;
-  frame.style.height = `${h}px`;
-  frame.tabIndex = -1;
-  frame.setAttribute("aria-hidden", "true");
-  return new Promise((resolve, reject) => {
-    const done = (fn, v) => {
-      removeEventListener("message", onMessage);
-      clearTimeout(timer);
-      frame.remove();
-      fn(v);
-    };
-    const onMessage = (e) => {
-      if (e.origin !== location.origin || e.data?.still !== n) return;
-      e.data.blob ? done(resolve, { blob: e.data.blob, w, h }) : done(reject, new Error("the wallpaper sent no picture"));
-    };
-    const timer = setTimeout(() => done(reject, new Error("the still took too long")), 30000);
-    addEventListener("message", onMessage);
-    const render = settings.renderer && settings.renderer !== "auto" ? `&render=${settings.renderer}` : "";
-    frame.src = `/wallpapers/${id}.html?still=${n}&at=${at}&hover=0${q ? `&${q}` : ""}${render}`;
-    document.body.append(frame);
-  });
-}
-async function toBase64(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
+// ---- stills: the wallpaper drawn once at the screen's real size ----
+// (natively, at the physical size of the screen Settings is on: extras.rs save_still)
 async function saveStill(id, button, note = stillNote) {
   const options = optionsOf(cards.get(id));
   button.disabled = true;
   button.textContent = "rendering…";
   try {
-    // drawn natively at the screen's physical size (extras.rs save_still); the
-    // page renders it itself (below) when the wallpaper is a web one here
-    if (IN_APP) {
-      const render = settings.renderer && settings.renderer !== "auto" ? `render=${settings.renderer}` : "";
-      const query = [queryFor(options), render].filter(Boolean).join("&");
-      const still = await invoke("save_still", { id, query, at: Math.round(40 + Math.random() * 4000) });
-      if (still.path) {
-        note.textContent = `saved ${still.path}`;
-        return;
-      }
-    }
-    const { blob, w, h } = await renderStill(id, options);
-    const name = ["afterglow", id, options.tint, `${w}x${h}`, Date.now().toString(36)].filter(Boolean).join("-");
-    if (IN_APP) {
-      note.textContent = `saved ${await invoke("save_png", { name, data: await toBase64(blob) })}`;
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${name}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      note.textContent = `downloaded ${name}.png`;
-    }
+    if (!IN_APP) throw new Error("stills are drawn by the app");
+    const still = await invoke("save_still", { id, query: nativeQuery(options), at: Math.round(40 + Math.random() * 4000) });
+    note.textContent = `saved ${still.path}`;
   } catch (e) {
     note.textContent = `couldn't save a still: ${e.message ?? e}`;
   } finally {
@@ -861,12 +743,13 @@ $("#copy-details").addEventListener("click", async () => {
     const s = await invoke("get_settings");
     const p = await invoke("power_state");
     const connectors = await invoke("connectors_state");
+    const d = await invoke("wall_drawing").catch(() => null);
     const lines = [
       $("#about-version").textContent,
       `system: ${p.os}, ${navigator.userAgent}`,
       `wallpaper: ${s.wallpaper} ${JSON.stringify(s.options?.[s.wallpaper] ?? {})}, ${s.fps} fps, rendering ${s.renderer}`,
       ...p.screens.map((m, i) => `monitor ${i + 1}: ${m.w}x${m.h}, ${m.renderer || "no renderer"}, ${m.reason || "running"}`),
-      `graphics: ${describe("auto").text}`,
+      `graphics: ${!d ? "not drawing now" : d.renderer === "gpu" ? `GPU, ${d.on}` : `CPU: ${d.why || "no usable graphics card"}`}`,
       `pause: covered ${s.pause_covered}, fullscreen ${s.pause_fullscreen}, battery ${s.pause_on_battery}; quiet ${s.quiet_dnd}; oled ${s.oled}`,
       // only the state: the text can hold a song's name
       `connections: ${connectors.map((c) => `${c.id} ${c.on ? (c.status?.state ?? "starting") : "off"}`).join(", ")}`,
@@ -941,7 +824,7 @@ async function load() {
       }
       nameHues(card);
       positions(card);
-      setPreview(card, previewSrc(id, optionsOf(card)));
+      setPreview(card, optionsOf(card));
     }
     first = false;
   }
@@ -961,8 +844,8 @@ startTerminal({
     wallpaper: WALLPAPERS.find((w) => w.id === settings.wallpaper)?.name ?? settings.wallpaper,
     tint: settings.options[settings.wallpaper]?.tint || "",
     fps: fpsNow(),
-    // what the wallpapers report, else what this choice should give
-    gpu: power.last()?.screens.find((m) => m.renderer)?.renderer === "cpu" ? false : describe(settings.renderer).gpu,
+    // what the walls report, else what this choice should give
+    gpu: power.last()?.screens.find((m) => m.renderer)?.renderer === "cpu" ? false : settings.renderer !== "cpu",
   }),
 });
 startSidebar({ invoke });

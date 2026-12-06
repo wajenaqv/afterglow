@@ -16,7 +16,7 @@ hardware. One page per milestone:
 |---|---|---|---|
 | 1 | unit tests | `cargo test --manifest-path src-tauri/Cargo.toml --lib` and `cargo test --manifest-path native/Cargo.toml --lib` | CI, every push |
 | 2 | logic tests (waiting apps, hover on a simulated clock, overlay layout, cursor mapping, settings from 0.1.24) | `bun run test:logic` | CI (software adapter) |
-| 3 | reference pictures from 0.1.24 | `tools/references.html` (see `test-references/README.md`) | made once, by hand |
+| 3 | reference pictures from 0.1.24 | `archive/web-wallpapers/tools/references.html` (see `test-references/README.md`) | made once, by hand |
 | 4 | picture tests, both renderers (one: `-- --renderer gpu` or `cpu`) | `bun run test:pictures -- --full <test-references/full>`; with the owner's list: `-- --renderer gpu --known test-references/known-gpu.txt` | CI (software adapter, one renderer a run: `known-gpu-software.txt`, `known-cpu.txt`) |
 | 5 | reaction tests | `bun run test:reactions` | CI (software adapter) |
 | 6 | app tests (GPU path; the CPU: `-Renderer cpu`) | `bun run test:app -- -Exe <test copy> -Identifier <its identifier> -Failures` | the owner's PC |

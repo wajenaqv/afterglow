@@ -55,8 +55,8 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     <ul class="wl-list"><li>pick a wallpaper</li><li>let your apps light it up</li><li>put the clock and quiet in your corners</li></ul>`;
 
   // ---- wallpaper: a still per tile, the one under the cursor live (WS5-5,
-  // DEC-3), drawn by the app (livepics.js). A tile the app can't draw
-  // natively shows its web wallpaper live, as before. Only while this step shows.
+  // DEC-3), drawn by the app (livepics.js); one it can't draw stays black.
+  // Only while this step shows.
   function wallpaper() {
     const showing = settings().wallpaper;
     body.innerHTML = `<h2>Pick a wallpaper</h2>
@@ -69,28 +69,19 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
       const pic = $(".wl-pic", tile);
       const w = Math.max(16, Math.min(960, Math.round(pic.getBoundingClientRect().width * devicePixelRatio)));
       const h = Math.round((w * 10) / 16);
-      const web = () => {
-        pic.innerHTML = `<iframe tabindex="-1" aria-hidden="true" src="/wallpapers/${tile.dataset.wall}.html?preview&hover=0"></iframe>`;
-      };
-      if (!pics) {
-        web();
-        continue;
-      }
+      if (!pics) continue;
       pics
         .still(tile.dataset.wall, query(), w, h)
         .then((blob) => {
           const img = $("img", pic);
           if (img) img.src = URL.createObjectURL(blob);
         })
-        .catch(web);
+        .catch((e) => console.warn(`afterglow: no still for ${tile.dataset.wall}: ${e}`));
       const canvas = $("canvas", pic);
       canvas.width = w;
       canvas.height = h;
-      tile.addEventListener("pointerenter", () => {
-        if ($("canvas", pic)) pics.live(canvas, tile.dataset.wall, query(), () => tile.classList.add("live"));
-      });
+      tile.addEventListener("pointerenter", () => pics.live(canvas, tile.dataset.wall, query(), () => tile.classList.add("live")));
       tile.addEventListener("pointerleave", () => {
-        if (!tile.classList.contains("live") && !$("canvas", pic)) return;
         tile.classList.remove("live");
         pics.stop();
       });

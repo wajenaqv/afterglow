@@ -10,14 +10,14 @@ param(
 $before = @(Import-Csv $Old); $after = @(Import-Csv $New)
 $rows = $before + $after
 $walls = @($rows | ForEach-Object { $_.wallpaper } | Select-Object -Unique)
-# A wallpaper with no CPU version yet is drawn as a web one on the CPU path.
-# The log says so only when the kind of walls changes ("as a web wallpaper",
-# "natively on"); a switch to the same kind says nothing, so the kind carries
-# over from the row before, in the order measured.
+# A wallpaper with no CPU version yet isn't drawn natively on the CPU path (a
+# web one before WS8-1, nothing since). The log says so only when that changes
+# ("as a web wallpaper" or "not drawn", "natively on"); a switch that keeps it
+# says nothing, so it carries over from the row before, in the order measured.
 $kind = @{}
 foreach ($r in $after) {
     if ($r.path -ne "cpu") { continue }
-    if ($r.drawn -match "web wallpaper") { $now = "web" } elseif ($r.drawn -match "natively") { $now = "native" }
+    if ($r.drawn -match "web wallpaper|not drawn") { $now = "web" } elseif ($r.drawn -match "natively") { $now = "native" }
     $kind[$r.wallpaper] = $now
 }
 function Get-Cell($wall, $path) {
@@ -28,7 +28,7 @@ function Get-Cell($wall, $path) {
 }
 function Format-Cell($c) {
     if (-not $c) { return "-" }
-    "{0:0} MB / {1:0.0}%{2}" -f $c.mb, $c.cpu, $(if ($c.web) { " (web)" } else { "" })
+    "{0:0} MB / {1:0.0}%{2}" -f $c.mb, $c.cpu, $(if ($c.web) { " (not native)" } else { "" })
 }
 "| wallpaper | 0.1.24 web | 0.2.0 GPU | 0.2.0 CPU |"
 "|---|---|---|---|"
