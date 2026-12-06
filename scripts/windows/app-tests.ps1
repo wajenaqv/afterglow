@@ -50,6 +50,9 @@ $Steps = @($Steps -split ","); $Wallpapers = @($Wallpapers -split "," | Where-Ob
 $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
 $log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+# the wallpaper the copy starts on and comes back to: one with a native
+# version on the path tested (radar has a CPU version; jellyfish not yet)
+$homeWall = if ($Renderer -eq "cpu") { "radar" } else { "jellyfish" }
 $all = @("jellyfish", "big-jellyfish", "clock", "shimmer", "pond", "silk", "drape", "marble", "satin", "planet", "currents", "magnet", "paws", "sakura",
     "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "cloudsea", "startrails", "blackhole")
 if (-not $Wallpapers.Count) { $Wallpapers = $all }
@@ -155,7 +158,7 @@ $savedSettings = if (Test-Path $settings) { Get-Content $settings -Raw } else { 
 function Set-RunSettings([bool]$covered) {
     $json = if ($savedSettings) { $savedSettings | ConvertFrom-Json } else { [pscustomobject]@{} }
     $set = [ordered]@{
-        wallpaper = "jellyfish"; renderer = $Renderer; pause_fullscreen = $false; pause_on_battery = $false; pause_covered = $covered
+        wallpaper = $homeWall; renderer = $Renderer; pause_fullscreen = $false; pause_on_battery = $false; pause_covered = $covered
         oled = $false; quiet_dnd = $false; setup_done = $true; apps_setup_done = $true; check_updates = $false
         jobs = [pscustomobject]@{ on = $true; awake = $false; after = 5 }
     }
@@ -199,7 +202,7 @@ try {
     $found = Wait-Log @("--- started", "listening for signals on http://127.0.0.1:${Port}/") 0 30
     Add-Result "start" "starts and listens on port $Port" ($found.Count -eq 2) ($found | Select-Object -Last 1)
     if ($found.Count -lt 2) { throw "the copy didn't start; the rest can't run" }
-    $drawn = Wait-Log @("--- started", "jellyfish drawn natively on", "native wall drawing on") 0 10
+    $drawn = Wait-Log @("--- started", "$homeWall drawn natively on", "native wall drawing on") 0 10
     Add-Result "start" "draws its wallpaper natively" ($drawn.Count -eq 3) ($drawn | Select-Object -Last 1)
     $hello = Invoke-WebRequest -UseBasicParsing -Uri "$base/" -TimeoutSec 5
     Add-Result "start" "GET / says how to use it" ($hello.StatusCode -eq 200 -and $hello.Content -match '"commands"')
@@ -223,9 +226,14 @@ try {
             $r = Send-Command "wallpaper" $w
             $took = Wait-Log @("command wallpaper") $mark 5
             Start-Sleep -Seconds 3
-            $bad = @(Get-NewLines | Select-Object -Skip ([math]::Max(0, $mark - $script:from)) | Where-Object { $_ -match $trouble })
-            # "drawn natively on" after a switch means the walls were built again (from a web one)
-            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } else { "switched, no trouble in 3 s" }
+            $lines = @(Get-NewLines | Select-Object -Skip ([math]::Max(0, $mark - $script:from)))
+            # On the CPU path a wallpaper without a CPU version yet (WS1) is drawn
+            # as a web one on purpose, and the next native one rebuilds the walls
+            # ("drawn natively on"): both expected there, and reported
+            $expected = if ($Renderer -eq "cpu") { "no native CPU version yet|drawn natively on" } else { "^$" }
+            $bad = @($lines | Where-Object { $_ -match $trouble -and $_ -notmatch $expected })
+            $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "drawn as a web" })
+            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
             Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and -not $bad.Count -and -not $script:proc.HasExited) $how
         }
         $saved = (Get-Content $settings -Raw | ConvertFrom-Json).wallpaper
@@ -233,8 +241,9 @@ try {
         Add-Result "wallpapers" "the last one is saved" ($saved -eq $last) "settings: $saved"
         $r = Send-Command "wallpaper" "no-such-wallpaper"
         Add-Result "wallpapers" "an unknown one is refused" ($r.status -eq 400) $r.body
-        # back to jellyfish for the steps after
-        [void](Send-Command "wallpaper" "jellyfish")
+        # back home for the steps after
+        [void](Send-Command "wallpaper" $homeWall)
+        Start-Sleep -Seconds 2
     }
 
     if ($Steps -contains "step") {
@@ -244,7 +253,7 @@ try {
             $r = Send-Command $way
             Start-Sleep -Milliseconds 500
             $which = (Get-Content $settings -Raw | ConvertFrom-Json).wallpaper
-            $want = if ($way -eq "next") { $which -ne "jellyfish" } else { $which -eq "jellyfish" }
+            $want = if ($way -eq "next") { $which -ne $homeWall } else { $which -eq $homeWall }
             Add-Result "step" $way ($r.status -eq 200 -and $want) "now $which"
         }
     }
@@ -304,7 +313,13 @@ try {
         $mark = Get-Mark
         [void](Send-Post "/signal" @{ source = "whatsapp"; kind = "new" })
         $held = Wait-Log @("signal -> Pulse .*(held|missed)") $mark 5
-        Add-Result "pause" "a message while paused is held" ($held.Count -eq 1) ($held | Select-Object -First 1)
+        # Seen 2026-12-06: after the walls are built again under a new label (a
+        # switch between web and native, a wake from sleep), host.last_paused
+        # keeps the old label's "running" flags, so signals::watching() thinks
+        # a monitor shows and nothing is held (the CPU run, which switches to
+        # web wallpapers and back, shows it)
+        $why = if ($held.Count) { $held[0] } else { "not held: stale wall labels in host.last_paused after a rebuild?" }
+        Add-Result "pause" "a message while paused is held" ($held.Count -eq 1) $why
         $mark = Get-Mark
         $r = Send-Command "resume"
         $line = Wait-Log @("paused per monitor: \[false") $mark 5
@@ -322,7 +337,7 @@ try {
         # again, with the covered rule on and walls sleeping after 3 s covered
         Stop-Copy
         [void](Start-Copy $true)
-        $found = Wait-Log @("jellyfish drawn") 0 30
+        $found = Wait-Log @("$homeWall drawn") 0 30
         if ($found.Count -and -not (Wait-Log @("paused per monitor: \[true") (Get-Mark) 3).Count) {
             $mark = Get-Mark
             $cover = Start-Cover 12
