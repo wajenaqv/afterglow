@@ -14,7 +14,15 @@
 //!   ... -- --full <dir>                    the full-size reference PNGs (test-references/full,
 //!                                          git-ignored; also AFTERGLOW_REFS_FULL): pixel
 //!                                          differences in the report, not only boxes
-//!   ... -- --renderer gpu|cpu              which native renderer draws (cpu: WS1, not yet)
+//!   ... -- --renderer gpu|cpu              which native renderer draws. cpu: the stills
+//!                                          that have a CPU version (WS1), each also drawn on
+//!                                          the graphics card and compared with it (same limits)
+//!   ... -- --no-gpu                        cpu: don't compare with the graphics card
+//!   ... -- --known <file>                  stills known to fail, one name a line (# notes):
+//!                                          reported, not counted; one that passes again fails
+//!                                          the run until it's taken off (CI's lists:
+//!                                          test-references/known-gpu.txt, known-cpu.txt)
+//!   ... -- --lenient                       with --known: a known still that passes is only reported
 //!   ... -- --out <dir>                     where the report goes
 //!   ... -- --keep                          write every native picture, not only failures'
 //!
@@ -48,8 +56,7 @@ fn still_hooks(wallpaper: &str, opts: &mut Opts, at: f64) {
     }
 }
 
-/// The native renderers. CPU is WS1's and isn't here yet: its slot is kept so
-/// the runner can draw both and compare them with each other too.
+/// The native renderers: the graphics card's, and the CPU's (WS1)
 #[derive(Clone, Copy, PartialEq)]
 enum Renderer {
     Gpu,
@@ -68,6 +75,15 @@ struct Row {
     note: String,
     ms: f64,
     picture: Option<String>,
+    /// CPU runs: (CPU light / GPU light, grid difference) against the graphics card's picture
+    vs_gpu: Option<(f64, f64)>,
+    /// on the known list: its failure isn't counted
+    known: bool,
+}
+
+/// Within the limits: total light within 3%, grid difference under 5%
+fn within((ratio, diff): (f64, f64)) -> bool {
+    (ratio - 1.0).abs() <= LIGHT_WITHIN && diff < GRID_UNDER
 }
 
 fn main() {
@@ -79,38 +95,60 @@ fn main() {
     let out = after("--out").map(PathBuf::from).unwrap_or_else(|| here.join("target/pictures"));
     let only = after("--only");
     let keep = args.iter().any(|a| a == "--keep");
+    // a known still passing again is reported but doesn't fail the run (CI: another
+    // graphics adapter puts the stills near a limit on either side of it)
+    let lenient = args.iter().any(|a| a == "--lenient");
     let renderer = match after("--renderer").as_deref() {
         None | Some("gpu") => Renderer::Gpu,
         Some("cpu") => Renderer::Cpu,
         Some(other) => fail(&format!("no renderer called {other}: gpu or cpu")),
     };
-    if renderer == Renderer::Cpu {
-        // WS1-9: draw with the CPU renderer here, then compare CPU with the
-        // references and with the GPU picture of the same still (same thresholds).
-        fail("the native CPU renderer isn't built yet (WS1); only --renderer gpu runs");
-    }
+    // the stills known to fail, by name
+    let known: Vec<String> = after("--known")
+        .map(|p| std::fs::read_to_string(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
 
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap_or_else(|e| fail(&format!("{}: {e}", manifest_path.display())))).unwrap_or_else(|e| fail(&format!("manifest: {e}")));
     let items = manifest["items"].as_array().cloned().unwrap_or_default();
     std::fs::create_dir_all(&out).unwrap_or_else(|e| fail(&format!("{}: {e}", out.display())));
-    let gpu = Headless::new().unwrap_or_else(|e| fail(&e));
-    println!("picture tests: {} stills, drawn on {}{}", items.len(), gpu.name, if gpu.software { " (software)" } else { "" });
+    // the graphics card: draws a GPU run; in a CPU run, what the CPU is compared with
+    let gpu = match renderer {
+        Renderer::Gpu => Some(Headless::new().unwrap_or_else(|e| fail(&e))),
+        Renderer::Cpu if args.iter().any(|a| a == "--no-gpu") => None,
+        Renderer::Cpu => Headless::new().map_err(|e| println!("not compared with the graphics card: {e}")).ok(),
+    };
+    let card = gpu.as_ref().map(|g| format!("{}{}", g.name, if g.software { " (software)" } else { "" }));
+    let drawn_on = match renderer {
+        Renderer::Gpu => card.clone().unwrap_or_default(),
+        Renderer::Cpu => format!("the CPU ({} threads){}", afterglow_native::cpu::threads(), card.as_ref().map_or(String::new(), |c| format!(", compared with {c}"))),
+    };
+    println!("picture tests: {} stills, drawn on {drawn_on}", items.len());
     println!("full-size references: {}", full.as_ref().map_or("not found (boxes only; pass --full <dir>)".into(), |p| p.display().to_string()));
 
     // the moment every reference shows as now (test-only: the app never freezes the clock)
     clocktime::freeze(Some(clocktime::reference_moment()));
     let apps = Apps::default();
     let mut rows = Vec::new();
-    let mut skipped = 0;
+    let (mut skipped, mut skipped_cpu, mut skipped_live) = (0, 0, 0);
     for item in &items {
         let name = item["name"].as_str().unwrap_or_default().to_string();
         if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
             continue;
         }
+        // live stills (WS10-12: 2x, the black hole on the GPU, reactions) aren't compared yet
+        if item["live"].as_bool() == Some(true) {
+            skipped_live += 1;
+            continue;
+        }
         let wallpaper = item["wallpaper"].as_str().unwrap_or_default().to_string();
         let render = item["render"].as_str().unwrap_or("gpu").to_string();
-        // the web's canvas stills are what the native CPU renderer has to match (WS1)
-        if (render == "cpu") != (renderer == Renderer::Cpu) {
+        // a GPU run skips the web's canvas stills (what the CPU renderer has to
+        // match); a CPU run takes every still whose wallpaper and options have a CPU version
+        if renderer == Renderer::Gpu && render == "cpu" {
             skipped += 1;
             continue;
         }
@@ -118,7 +156,7 @@ fn main() {
         let at = item["at"].as_f64().unwrap_or(40.0);
         let mut opts: Opts = item["options"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()).unwrap_or_default();
         still_hooks(&wallpaper, &mut opts, at);
-        let mut row = Row { name: name.clone(), wallpaper: wallpaper.clone(), variant: item["variant"].as_str().unwrap_or_default().into(), size, render: render.clone(), ratio: 0.0, diff: 1.0, ok: false, note: String::new(), ms: 0.0, picture: None };
+        let mut row = Row { name: name.clone(), wallpaper: wallpaper.clone(), variant: item["variant"].as_str().unwrap_or_default().into(), size, render: render.clone(), ratio: 0.0, diff: 1.0, ok: false, note: String::new(), ms: 0.0, picture: None, vs_gpu: None, known: known.contains(&name) };
         let Some(scene) = scenes::by_name(&wallpaper) else {
             row.note = "no native wallpaper by this name".into();
             println!("  FAIL {name}: {}", row.note);
@@ -128,10 +166,17 @@ fn main() {
         let reference = Measure { light: item["light"].as_f64().unwrap_or(0.0), gw: item["grid"]["w"].as_u64().unwrap_or(32) as usize, gh: item["grid"]["h"].as_u64().unwrap_or(18) as usize, rgb: item["grid"]["rgb"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect()).unwrap_or_default() };
 
         let began = Instant::now();
-        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| headless::still(&gpu, scene, &opts, size.0, size.1, 1.0, at, &apps, 10.0)));
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (renderer, &gpu) {
+            (Renderer::Gpu, Some(g)) => Some(headless::still(g, scene, &opts, size.0, size.1, 1.0, at, &apps, 10.0)),
+            _ => headless::still_cpu(scene, &opts, size.0, size.1, 1.0, at, &apps, 10.0),
+        }));
         row.ms = began.elapsed().as_secs_f64() * 1000.0;
         let pixels = match drawn {
-            Ok(p) => p,
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                skipped_cpu += 1;
+                continue;
+            }
             Err(_) => {
                 row.note = "the wallpaper panicked while drawing".into();
                 println!("  FAIL {name}: {}", row.note);
@@ -141,9 +186,22 @@ fn main() {
         };
         let native = headless::measure(&pixels, size.0, size.1);
         (row.ratio, row.diff) = compare(&native, &reference);
-        row.ok = (row.ratio - 1.0).abs() <= LIGHT_WITHIN && row.diff < GRID_UNDER;
-        if let Some(gap) = known_gap(&wallpaper, &render) {
-            row.note = gap.into();
+        row.ok = within((row.ratio, row.diff));
+        // a CPU run: the same still on the graphics card, compared with the CPU's
+        if let (Renderer::Cpu, Some(g)) = (renderer, &gpu) {
+            if let Ok(on_gpu) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| headless::still(g, scene, &opts, size.0, size.1, 1.0, at, &apps, 10.0))) {
+                let vs = compare(&native, &headless::measure(&on_gpu, size.0, size.1));
+                row.ok &= within(vs);
+                row.vs_gpu = Some(vs);
+            }
+        }
+        if renderer == Renderer::Gpu {
+            if let Some(gap) = known_gap(&wallpaper, &render) {
+                row.note = gap.into();
+            }
+        }
+        if !row.ok && row.known {
+            row.note = if row.note.is_empty() { "known".into() } else { format!("known; {}", row.note) };
         }
         if !row.ok || keep {
             let file = format!("{name}.png");
@@ -153,14 +211,34 @@ fn main() {
             }
             row.picture = Some(file);
         }
-        println!("  {} {name}: light x{:.3}, grid {:.1}%{}", if row.ok { "ok  " } else { "FAIL" }, row.ratio, row.diff * 100.0, if row.note.is_empty() { String::new() } else { format!(" ({})", row.note) });
+        let vs = row.vs_gpu.map_or(String::new(), |v| format!("; against the GPU x{:.3}, {:.1}%", v.0, v.1 * 100.0));
+        println!("  {} {name}: light x{:.3}, grid {:.1}%{vs}{}", if row.ok { "ok  " } else if row.known { "known" } else { "FAIL" }, row.ratio, row.diff * 100.0, if row.note.is_empty() { String::new() } else { format!(" ({})", row.note) });
         rows.push(row);
     }
 
     let failed = rows.iter().filter(|r| !r.ok).count();
-    write_report(&out, &rows, &gpu.name, full.is_some());
-    println!("\n{} of {} stills pass ({skipped} skipped: drawn by the other web renderer); report: {}", rows.len() - failed, rows.len(), out.join("index.html").display());
-    if failed > 0 {
+    let new_failures: Vec<&Row> = rows.iter().filter(|r| !r.ok && !r.known).collect();
+    // on the known list but passing now (only for the stills this run drew)
+    let passing_known: Vec<&Row> = rows.iter().filter(|r| r.ok && r.known).collect();
+    write_report(&out, &rows, &drawn_on, full.is_some());
+    let skips = match renderer {
+        Renderer::Gpu => format!("{skipped} skipped: drawn by the web's canvas"),
+        Renderer::Cpu => format!("{skipped_cpu} skipped: no CPU version yet"),
+    };
+    let skips = if skipped_live > 0 { format!("{skips}; {skipped_live} live stills not compared yet") } else { skips };
+    println!("\n{} of {} stills pass ({skips}); report: {}", rows.len() - failed, rows.len(), out.join("index.html").display());
+    if !known.is_empty() {
+        println!("{} known failures, {} new", failed - new_failures.len(), new_failures.len());
+        for r in &new_failures {
+            println!("  new: {}", r.name);
+        }
+        for r in &passing_known {
+            println!("  passes now, take it off the known list: {}", r.name);
+        }
+        if !new_failures.is_empty() || (!lenient && !passing_known.is_empty()) {
+            std::process::exit(1);
+        }
+    } else if failed > 0 {
         std::process::exit(1);
     }
 }
@@ -258,9 +336,9 @@ fn write_report(out: &Path, rows: &[Row], card: &str, full: bool) {
     let mut html = String::from("<!doctype html><meta charset=utf-8><title>Picture tests</title><style>body{background:#0b0d0c;color:#cfe;font:14px ui-monospace,monospace;margin:16px}table{border-collapse:collapse}td,th{padding:3px 10px;border-bottom:1px solid #223;text-align:left}.bad{color:#ff7a6b}.ok{color:#5f9}img{max-width:100%;display:block;margin:6px 0 24px}</style>");
     let failed: Vec<&Row> = rows.iter().filter(|r| !r.ok).collect();
     html += &format!("<h1>Picture tests</h1><p>{} of {} stills pass &middot; drawn on {} &middot; light within {}%, grid under {}% &middot; {}</p>", rows.len() - failed.len(), rows.len(), esc(card), LIGHT_WITHIN * 100.0, GRID_UNDER * 100.0, if full { "full-size references" } else { "boxes only (no full-size references)" });
-    html += "<p>Each failure: reference, native, difference (x3); below, the same as 32 x 18 boxes.</p><table><tr><th></th><th>still</th><th>light</th><th>grid</th><th>ms</th><th>note</th></tr>";
+    html += "<p>Each failure: reference, native, difference (x3); below, the same as 32 x 18 boxes.</p><table><tr><th></th><th>still</th><th>light</th><th>grid</th><th>against the GPU</th><th>ms</th><th>note</th></tr>";
     for r in rows {
-        html += &format!("<tr><td class={}>{}</td><td>{}</td><td>x{:.3}</td><td>{:.1}%</td><td>{:.0}</td><td>{}</td></tr>", if r.ok { "ok" } else { "bad" }, if r.ok { "ok" } else { "FAIL" }, r.picture.as_ref().map_or(esc(&r.name), |p| format!("<a href='#{0}'>{1}</a>", esc(p), esc(&r.name))), r.ratio, r.diff * 100.0, r.ms, esc(&r.note));
+        html += &format!("<tr><td class={}>{}</td><td>{}</td><td>x{:.3}</td><td>{:.1}%</td><td>{}</td><td>{:.0}</td><td>{}</td></tr>", if r.ok { "ok" } else { "bad" }, if r.ok { "ok" } else if r.known { "known" } else { "FAIL" }, r.picture.as_ref().map_or(esc(&r.name), |p| format!("<a href='#{0}'>{1}</a>", esc(p), esc(&r.name))), r.ratio, r.diff * 100.0, r.vs_gpu.map_or(String::new(), |v| format!("x{:.3}, {:.1}%", v.0, v.1 * 100.0)), r.ms, esc(&r.note));
     }
     html += "</table>";
     for r in rows.iter().filter(|r| r.picture.is_some()) {
@@ -268,7 +346,7 @@ fn write_report(out: &Path, rows: &[Row], card: &str, full: bool) {
         html += &format!("<h3 id='{0}'>{1} &middot; light x{2:.3} &middot; grid {3:.1}%</h3><img src='{0}' loading=lazy>", esc(p), esc(&r.name), r.ratio, r.diff * 100.0);
     }
     let _ = std::fs::write(out.join("index.html"), html);
-    let json: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "name": r.name, "wallpaper": r.wallpaper, "variant": r.variant, "size": [r.size.0, r.size.1], "render": r.render, "light_ratio": r.ratio, "grid_diff": r.diff, "ok": r.ok, "note": r.note, "ms": r.ms })).collect();
+    let json: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "name": r.name, "wallpaper": r.wallpaper, "variant": r.variant, "size": [r.size.0, r.size.1], "render": r.render, "light_ratio": r.ratio, "grid_diff": r.diff, "ok": r.ok, "known": r.known, "vs_gpu": r.vs_gpu.map(|v| [v.0, v.1]), "note": r.note, "ms": r.ms })).collect();
     let _ = std::fs::write(out.join("results.json"), serde_json::to_string_pretty(&json).unwrap_or_default());
 }
 

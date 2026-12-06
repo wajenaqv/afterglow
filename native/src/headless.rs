@@ -207,3 +207,15 @@ pub fn still(h: &Headless, scene: &crate::scenes::Scene, opts: &crate::scenes::O
     painter.paint(&gpu, &picture.view, &crate::scenes::Look { t, now, apps, cursor: None });
     h.read(&picture)
 }
+
+/// The same still drawn by the wallpaper's CPU renderer (WS1), no graphics
+/// card needed. None when it has no CPU version for these options yet.
+pub fn still_cpu(scene: &crate::scenes::Scene, opts: &crate::scenes::Opts, px_w: u32, px_h: u32, dpr: f32, t: f64, apps: &crate::apps::Apps, now: f64) -> Option<Vec<u8>> {
+    let mut opts = opts.clone();
+    opts.insert("still".into(), "1".into());
+    // the format only matters to the graphics card (a CPU frame is always 0x00RRGGBB)
+    let mut painter = scene.make_cpu(crate::scenes::Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w, px_h, dpr }, &opts)?;
+    let mut frame = crate::cpu::Frame::new(px_w as usize, px_h as usize);
+    painter.paint_cpu(&mut frame, &crate::scenes::Look { t, now, apps, cursor: None });
+    Some(frame.rgba())
+}

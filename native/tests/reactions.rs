@@ -100,7 +100,7 @@ fn a_waiting_app_lights_its_place_and_fades_when_seen() {
         let mut apps = Apps::default();
         apps.on(lantern("gmail", RED), 1.0);
         apps.tidy(4.0);
-        let spot = find(&h, scene, &apps, 4.0, (W, H), 6);
+        let spot = find(&h, scene, &apps, 4.0, (W, H), std::env::var("AFTERGLOW_PROBE_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(6));
         let far = spot.map(|s| ((lit.at.0 - s.0 as f64).hypot(lit.at.1 - s.1 as f64)) / H as f64);
         println!("{:18} waiting: noise {n:.3}, lit {:.3} (leans {}) centre {:?} spot {spot:?} ({:.2} of the height away), seen +6 s {:.3}", scene.name, lit.size, "rgb".as_bytes()[leans(&lit)] as char, (lit.at.0 as i32, lit.at.1 as i32), far.unwrap_or(-1.0), gone.size);
         if lit.size < floor {
