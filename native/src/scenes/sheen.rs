@@ -9,6 +9,8 @@ use crate::gpu::{CELLS, Dims, FontSize, Gpu, Layers, PassSpec};
 use crate::noise::{hash3, smooth, vnq};
 use std::f32::consts::TAU;
 
+mod cpu;
+
 /// What a scene hands the shader
 #[derive(Default)]
 pub struct Out {
@@ -65,10 +67,18 @@ const PASSES: &[PassSpec] = &[
     PassSpec { entry: "fs_screen", uniform: true, out: &[], ins: &[(2, 0), (3, 3), (4, 2)], atlas: Some(5), sampler: Some(6) },
 ];
 
+/// The CPU version: the same `frame`, the same character size, sheen/cpu.rs drawing
+fn make_cpu(to: Target, glyphs: &str, frame: fn(&Dims, &Look, &Setup) -> Out, setup: Setup, scene: cpu::Scene) -> Option<Box<dyn Painter>> {
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
+    Some(Box::new(cpu::SheenCpu::new(dims, glyphs, frame, setup, scene)))
+}
+
+/// small, dense characters: about 150 rows a screen
+const SIZE: FontSize = FontSize { rows: 150.0, min: 6.0, max: 10.0, line: 1.02 };
+
 /// `glyphs`: one atlas slot each: strokes `.-/|=`, or a ramp from faint to bright
 fn make(gpu: &Gpu, to: Target, name: &str, wgsl: &str, glyphs: &str, frame: fn(&Dims, &Look, &Setup) -> Out, setup: Setup) -> Box<dyn Painter> {
-    // small, dense characters: about 150 rows a screen
-    let dims = Dims::new(to.px_w, to.px_h, to.dpr, FontSize { rows: 150.0, min: 6.0, max: 10.0, line: 1.02 });
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
     let parts = [include_str!("../common.wgsl"), include_str!("../sheen.wgsl"), wgsl];
     Box::new(Sheen { layers: Layers::new(gpu, to.format, dims, name, &parts, glyphs, &[CELLS; 4], vec![], PASSES, 32), frame, setup })
 }
@@ -112,8 +122,8 @@ pub fn satin(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 pub fn marble(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     make(gpu, to, "marble", include_str!("marble.wgsl"), STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() })
 }
-/// ?look=rim|lantern|crescent ?rings=0 ?tint= ?lanterns=moon|band
-pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+/// What planet's options chose
+fn planet_setup(opts: &Opts) -> Setup {
     let is = |key: &str, value: &str| opts.get(key).is_some_and(|v| v == value);
     let look = if is("look", "lantern") { 1 } else if is("look", "crescent") { 2 } else { 0 };
     let rings = !is("rings", "0");
@@ -127,6 +137,12 @@ pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     };
     // a waiting app: a lane of the rings; moons without rings (or when asked for), or a band
     let lanterns = if is("lanterns", "band") { Lanterns::Band } else if is("lanterns", "moon") || !rings { Lanterns::Moon } else { Lanterns::Ringlet };
+    Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns }
+}
+
+/// ?look=rim|lantern|crescent ?rings=0 ?tint= ?lanterns=moon|band
+pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    let Setup { look, rings, .. } = planet_setup(opts);
     // the look's own constants go in front of the shader: where the light comes from, the glow's and the rings' strength
     let (light, aura, ring) = match look {
         1 => ("-0.3, 0.3, 0.9", 0.7, 1.05),
@@ -134,7 +150,18 @@ pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
         _ => ("-0.56, 0.36, 0.75", 1.0, 1.05),
     };
     let wgsl = format!("const LOOK = {look};\nconst RINGS = {rings};\nconst LIGHT = vec3f({light});\nconst AURA = {aura:?};\nconst RING = {ring:?};\n{}", include_str!("planet.wgsl"));
-    make(gpu, to, "planet", &wgsl, ".:-=+*#%@", planet_frame, Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns })
+    make(gpu, to, "planet", &wgsl, PLANET_RAMP, planet_frame, planet_setup(opts))
+}
+const PLANET_RAMP: &str = ".:-=+*#%@";
+
+pub fn satin_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    make_cpu(to, STROKES, satin_frame, Setup { colours: cloth(opts, "emerald"), ..Default::default() }, cpu::SATIN_SCENE)
+}
+pub fn marble_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    make_cpu(to, STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() }, cpu::MARBLE_SCENE)
+}
+pub fn planet_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    make_cpu(to, PLANET_RAMP, planet_frame, planet_setup(opts), cpu::PLANET_SCENE)
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {

@@ -18,6 +18,7 @@
 pub mod blit;
 pub mod cells;
 pub mod glyphs;
+pub mod inkwash;
 pub mod lines;
 pub mod points;
 pub mod wash;
