@@ -140,6 +140,7 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
 /// drawn on their own: a canvas never cuts off what reaches above or beside
 /// a character's cell. A slot then starts `pad` px above and left of its cell.
 pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> AtlasPixels {
+    let font_bytes = font;
     let font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).expect("the bundled font");
     let px = d.font_px * d.dpr;
     let slot_w = (d.cw * d.dpr).ceil() as usize + 1 + 2 * pad;
@@ -212,7 +213,13 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
             }
             continue;
         }
-        let (m, bitmap) = font.rasterize(chr, px);
+        let (m, mut bitmap) = font.rasterize(chr, px);
+        // its ink evened out against Chrome's, glyph by glyph (ink.rs)
+        if let Some(kg) = crate::ink::correction(font_bytes, px, chr) {
+            for v in &mut bitmap {
+                *v = crate::ink::apply(*v, kg);
+            }
+        }
         let top = baseline - m.ymin - m.height as i32;
         for y in 0..m.height {
             for x in 0..m.width {
