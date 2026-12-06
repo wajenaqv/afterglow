@@ -1,10 +1,14 @@
 // Edge: what's waiting, as light at a screen edge while app windows hide the
 // desktop (and its lanterns). One thin, see-through, click-through window per
-// covered monitor (wallpapers/edge.html, src/wallpapers/edge.js), along the
-// chosen edge of its work area, so never over the taskbar or Dock.
+// covered monitor, along the chosen edge of its work area, so never over the
+// taskbar or Dock. On Windows the strips are native (afterglow_native::strips,
+// drawn by native/src/edge.rs, no webview; AFTERGLOW_NATIVE=0 goes back to
+// the web ones); elsewhere a webview each (wallpapers/edge.html,
+// src/wallpapers/edge.js). This file decides when and where for both.
 //
-// The windows only exist while they're needed (a webview costs memory): made
-// when something waits on a covered monitor, gone LINGER after nothing does.
+// The windows only exist while they're needed: made when something waits on
+// a covered monitor, gone LINGER after nothing does (and with the last one,
+// the native strips' thread).
 // Never shown over a fullscreen app, while paused from the tray, during Do
 // Not Disturb (when the user wants that quiet), while AfterGlow is quiet
 // (hover.rs) or while OLED care rests the screen.
@@ -112,7 +116,10 @@ fn strip_of(area: Rect, scale: f64, side: &str) -> Rect {
 /// One edge window
 #[derive(Clone)]
 struct Strip {
+    /// edge-<id>
     label: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    id: u32,
     rect: Rect,
     scale: f64,
     shown: bool,
@@ -141,6 +148,15 @@ pub struct Edges {
     /// Who the tray tooltip names
     named: Mutex<Vec<String>>,
     wake: (Mutex<bool>, Condvar),
+    /// The native strips' thread, while any strip exists (Windows)
+    #[cfg(windows)]
+    native: Mutex<Option<afterglow_native::strips::Strips>>,
+}
+
+/// Native strips (Windows, unless AFTERGLOW_NATIVE=0) or webviews
+#[cfg(windows)]
+fn native() -> bool {
+    cfg!(windows) && std::env::var("AFTERGLOW_NATIVE").as_deref() != Ok("0")
 }
 
 pub fn start(app: &AppHandle) {
@@ -169,6 +185,13 @@ pub fn nudge(app: &AppHandle) {
 /// Something new from an app: its light swells, also when it's already lit
 pub fn pop(app: &AppHandle, source: &str) {
     if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) {
+        return;
+    }
+    #[cfg(windows)]
+    if native() {
+        if let Some(strips) = app.state::<Edges>().native.lock().unwrap().as_ref() {
+            strips.pop(source);
+        }
         return;
     }
     for s in app.state::<Edges>().strips.lock().unwrap().clone() {
@@ -225,7 +248,7 @@ fn tick(app: &AppHandle) {
         strips.retain(|s| {
             let keep = wanted.iter().any(|(r, _, _)| *r == s.rect) && now.duration_since(s.used) < LINGER;
             if !keep {
-                close.push(s.label.clone());
+                close.push(s.clone());
             }
             keep
         });
@@ -237,13 +260,13 @@ fn tick(app: &AppHandle) {
                     }
                     if s.shown != *show {
                         s.shown = *show;
-                        turn.push((s.label.clone(), *show));
+                        turn.push((s.clone(), *show));
                     }
                 }
                 None if *show => {
                     let mut next = edges.next.lock().unwrap();
                     *next += 1;
-                    let s = Strip { label: format!("edge-{}", *next), rect: *rect, scale: *scale, shown: true, used: now };
+                    let s = Strip { label: format!("edge-{}", *next), id: *next, rect: *rect, scale: *scale, shown: true, used: now };
                     make.push(s.clone());
                     strips.push(s);
                 }
@@ -252,13 +275,19 @@ fn tick(app: &AppHandle) {
         }
         strips.clone()
     };
+    #[cfg(windows)]
+    if native() {
+        let fullscreen = (!make.is_empty() || !turn.is_empty()) && platform::fullscreen_app_in_front();
+        native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
+        return;
+    }
     if !make.is_empty() || !close.is_empty() || !turn.is_empty() {
         let a = app.clone();
         let fullscreen = platform::fullscreen_app_in_front();
         // windows belong to the main thread
         let _ = app.run_on_main_thread(move || {
-            for label in close {
-                if let Some(w) = a.get_webview_window(&label) {
+            for s in close {
+                if let Some(w) = a.get_webview_window(&s.label) {
                     let _ = w.destroy();
                 }
             }
@@ -268,10 +297,10 @@ fn tick(app: &AppHandle) {
                     a.state::<Edges>().strips.lock().unwrap().retain(|o| o.label != s.label);
                 }
             }
-            for (label, show) in turn {
+            for (s, show) in turn {
                 // otherwise it stays a moment, to fade out (edge.js)
                 if show || fullscreen {
-                    if let Some(w) = a.get_webview_window(&label) {
+                    if let Some(w) = a.get_webview_window(&s.label) {
                         platform::show_overlay(&w, show);
                     }
                 }
@@ -282,6 +311,74 @@ fn tick(app: &AppHandle) {
     for s in strips {
         let look = Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() };
         let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge", look);
+    }
+}
+
+/// The same as the webview path below, with native strips: close, make, show
+/// or hide at once, then tell each what to draw. Called from the edge thread
+/// (the strips have a thread of their own; nothing here needs the main one).
+#[cfg(windows)]
+fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Lantern], cfg: &Edge) {
+    use afterglow_native::{edge as lights, strips as native};
+    let edges = app.state::<Edges>();
+    let mut held = edges.native.lock().unwrap();
+    if let Some(n) = held.as_ref() {
+        for s in &close {
+            n.remove(s.id);
+        }
+    }
+    let mut failed = Vec::new();
+    for s in make {
+        if held.is_none() {
+            let a = app.clone();
+            // dismissing runs elsewhere: the strips' thread never waits on the app
+            let on_seen: native::OnSeen = std::sync::Arc::new(move |source| {
+                let a = a.clone();
+                thread::spawn(move || crate::signals::dismiss_lantern(a, source));
+            });
+            match native::Strips::open(on_seen) {
+                Ok(n) => *held = Some(n),
+                Err(e) => {
+                    crate::alog!("afterglow: edge strips: {e}");
+                    failed.push(s.label);
+                    continue;
+                }
+            }
+        }
+        let n = held.as_ref().unwrap();
+        let rect = native::Rect { x: s.rect.x, y: s.rect.y, w: s.rect.w, h: s.rect.h, scale: s.scale as f32 };
+        match n.add(s.id, rect) {
+            Ok(()) => {
+                n.window(s.id, true);
+                crate::alog!("afterglow: {} at {:?} (native)", s.label, s.rect);
+            }
+            Err(e) => {
+                crate::alog!("afterglow: edge window: {e}");
+                failed.push(s.label);
+            }
+        }
+    }
+    if let Some(n) = held.as_ref() {
+        for (s, show) in &turn {
+            // otherwise it stays a moment, to fade out (it hides itself after)
+            if *show || fullscreen {
+                n.window(s.id, *show);
+            }
+        }
+        // told every time, as the web strips are
+        let items: Vec<lights::Item> = items.iter().map(|l| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string() }).collect();
+        for s in strips.iter().filter(|s| !failed.contains(&s.label)) {
+            n.look(s.id, lights::Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() });
+        }
+    }
+    // the last strip gone: so is the thread
+    if strips.iter().all(|s| failed.contains(&s.label)) {
+        *held = None;
+    }
+    // (never the strips' list while holding the native lock: cursor() takes them the other way round)
+    drop(held);
+    if !failed.is_empty() {
+        edges.strips.lock().unwrap().retain(|o| !failed.contains(&o.label));
     }
 }
 
@@ -315,11 +412,19 @@ fn build(app: &AppHandle, s: &Strip) -> Result<(), String> {
 /// they're told where the cursor is ({x, y} in CSS px, null: not here).
 /// `at` is host::cursor_now's (points on macOS).
 pub fn cursor(app: &AppHandle, at: (f64, f64)) {
-    for s in app.state::<Edges>().strips.lock().unwrap().clone() {
+    let strips = app.state::<Edges>().strips.lock().unwrap().clone();
+    for s in strips {
         if !s.shown {
             continue;
         }
         let local = host::cursor_in(at, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale).map(|(x, y)| [x, y]);
+        #[cfg(windows)]
+        if native() {
+            if let Some(n) = app.state::<Edges>().native.lock().unwrap().as_ref() {
+                n.cursor(s.id, local.map(|[x, y]| (x as f32, y as f32)));
+            }
+            continue;
+        }
         let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-cursor", local);
     }
 }

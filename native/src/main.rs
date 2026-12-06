@@ -4,6 +4,10 @@
 //!   ... --cpu                                  drawn by the CPU renderer instead of the graphics card
 //!                                              (a still, a window or the wallpaper)
 //!   afterglow-native --compare a.png b.png     light ratio and mean difference over 32x18 boxes
+//!   afterglow-native --edge-still out.png [look side w h dpr at grey]
+//!                                              an edge strip at a scripted moment, over grey (40)
+//!   afterglow-native --edge [look] [side]      edge strips on every monitor, three apps waiting
+//!                                              (rest the cursor on one: seen)
 //!   afterglow-native --cpu-cost [w h]          CPU time a frame of each CPU wallpaper, headless [--frames N]
 //!   afterglow-native --trails-trial [w h]      an early trial of the black hole trails on the CPU
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
@@ -51,6 +55,9 @@ fn main() {
         Some("--cpu-cost") => cpu_cost(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames(), args.iter().any(|a| a == "--scene").then_some(scene)),
         Some("--trails-trial") => trails_trial(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames()),
         Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
+        Some("--edge-still") if args.len() >= 2 => edge_still(&args[1], args.get(2).map_or("thread", String::as_str), args.get(3).map_or("bottom", String::as_str), num(4, 1600.0) as usize, num(5, 130.0) as usize, num(6, 1.0) as f64, num(7, 2500.0) as f64, num(8, 40.0) as u8),
+        #[cfg(windows)]
+        Some("--edge") => edge_live(args.get(1).filter(|a| !a.starts_with("--")).map_or("thread", String::as_str), args.get(2).filter(|a| !a.starts_with("--")).map_or("bottom", String::as_str), seconds),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
         Some("--window") => {
             let monitors = vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }];
@@ -459,4 +466,77 @@ fn corners_cpu(frame: &mut Frame, scene: &'static Scene, opts: &Opts) {
     }
     let wall = Frame { w: frame.w, h: frame.h, px: frame.px.clone() };
     overlay.paint_cpu(frame, 0, v, &wall);
+}
+
+/// --edge-still: an edge strip at the scripted moment (edge::sample_still),
+/// laid over dark grey, so both its light and its see-through parts show
+fn edge_still(path: &str, look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64, grey: u8) {
+    use afterglow_native::edge;
+    let px = edge::sample_still(look, side, w, h, dpr, at);
+    let rgba: Vec<u8> = edge::over(&px, [grey; 3]).chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+    afterglow_native::headless::save_png(std::path::Path::new(path), w as u32, h as u32, &rgba).unwrap_or_else(|e| fail(&e));
+}
+
+/// --edge: a strip along `side` of every monitor with three apps waiting, as
+/// the app shows them; rest the cursor on one to mark it seen
+#[cfg(windows)]
+fn edge_live(look: &str, side: &str, seconds: Option<f32>) {
+    use afterglow_native::edge::{Item, Look};
+    use afterglow_native::strips::{self, Strips};
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let told = seen.clone();
+    let on_seen = std::sync::Arc::new(move |source: String| {
+        println!("seen: {source}");
+        told.lock().unwrap().push(source);
+    });
+    let strips = Strips::open(on_seen).unwrap_or_else(|e| fail(&e));
+    let mut items: Vec<Item> = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new() }).collect();
+    let mut placed = Vec::new();
+    for (i, m) in wall::monitors().iter().enumerate() {
+        let deep = (130.0 * m.scale).round() as u32;
+        let r = match side {
+            "top" => strips::Rect { x: m.x, y: m.y, w: m.w, h: deep, scale: m.scale },
+            "left" => strips::Rect { x: m.x, y: m.y, w: deep, h: m.h, scale: m.scale },
+            "right" => strips::Rect { x: m.x + (m.w - deep) as i32, y: m.y, w: deep, h: m.h, scale: m.scale },
+            // above a 48 px taskbar
+            _ => strips::Rect { x: m.x, y: m.y + m.h as i32 - deep as i32 - (48.0 * m.scale) as i32, w: m.w, h: deep, scale: m.scale },
+        };
+        strips.add(i as u32, r).unwrap_or_else(|e| fail(&e));
+        strips.window(i as u32, true);
+        placed.push((i as u32, r));
+    }
+    println!("{} strip(s), {look} at the {side}; reduced motion: {}", placed.len(), strips::reduced_motion());
+    let start = Instant::now();
+    let mut last_stats = Instant::now();
+    while seconds.is_none_or(|s| start.elapsed().as_secs_f32() < s) {
+        for (id, _) in &placed {
+            strips.look(*id, Look { items: items.clone(), shown: true, look: look.into(), side: side.into(), strength: "soft".into() });
+        }
+        // the cursor, as the app's cursor loop tells it (CSS px within each strip)
+        for _ in 0..20 {
+            let mut p = windows::Win32::Foundation::POINT::default();
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p);
+            }
+            for (id, r) in &placed {
+                let inside = p.x >= r.x && p.y >= r.y && p.x < r.x + r.w as i32 && p.y < r.y + r.h as i32;
+                strips.cursor(*id, inside.then(|| ((p.x - r.x) as f32 / r.scale, (p.y - r.y) as f32 / r.scale)));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if start.elapsed().as_secs() % 8 == 0 {
+            strips.pop(&items[0].source);
+        }
+        if last_stats.elapsed() >= Duration::from_secs(5) {
+            let (private, ws) = wall::memory_mb();
+            println!("private {private:.1} MB, working set {ws:.1} MB, CPU {:.2} s", wall::cpu_seconds());
+            last_stats = Instant::now();
+        }
+        items.retain(|i| !seen.lock().unwrap().contains(&i.source));
+        // seen ones come back after a while, so there's always something to try
+        if items.len() < 3 && start.elapsed().as_secs() % 20 == 0 {
+            seen.lock().unwrap().clear();
+            items = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new() }).collect();
+        }
+    }
 }
