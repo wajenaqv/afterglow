@@ -3,33 +3,6 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { resolve } from "node:path";
 
-// Dev-only: tools/record.html posts the finished README GIF here and it is
-// written to assets/readme/. configureServer only runs under `vite` (dev),
-// never in builds, and only files under assets/readme/ with a fixed name can
-// be written.
-const README_FILES = new Set(["jellyfish.gif"]);
-function readmeArtSaver() {
-  return {
-    name: "readme-art-saver",
-    configureServer(server) {
-      server.middlewares.use("/__save-readme-art", (req, res) => {
-        const name = new URL(req.url, "http://x").searchParams.get("name");
-        if (req.method !== "POST" || !README_FILES.has(name)) {
-          res.statusCode = 400;
-          return res.end("bad request");
-        }
-        const chunks = [];
-        req.on("data", (c) => chunks.push(c));
-        req.on("end", () => {
-          const buf = Buffer.concat(chunks);
-          writeFileSync(resolve(import.meta.dirname, "assets/readme", name), buf);
-          res.end(String(buf.length));
-        });
-      });
-    },
-  };
-}
-
 // Dev-only: tools/references.html (WS10-2) saves the 0.1.24 reference stills
 // here. Only into test-references/ (full/ is git-ignored, small/ and
 // manifest.json are committed), only names made of [a-z0-9._=-].
@@ -94,7 +67,7 @@ export default defineConfig({
   clearScreen: false,
   // a new id each build: the wallpaper cards' kept stills are made again (src/stills.js)
   define: { __BUILD_ID__: JSON.stringify(String(Date.now())) },
-  plugins: [readmeArtSaver(), referencesTool()],
+  plugins: [referencesTool()],
   server: {
     port: 5173,
     strictPort: true,

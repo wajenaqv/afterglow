@@ -119,7 +119,7 @@ Today Settings shows live previews, the corners page's picture and saved stills 
 - The corners page: the native picture of the showing wallpaper with the real overlay drawn on it, and clicks mapped back to corners.
 - Clock style tiles and the first-run wallpaper step: from the same preview source.
 - Save a still: rendered natively at the screen's physical size, with or without the overlay.
-- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures).
+- `tools/compare.html` and friends are replaced by a native compare program (GPU vs CPU, and against saved reference pictures): `bun run sheets` (native/src/bin/sheets.rs, WS5-7).
 
 **Done when:** `src/wallpapers/` is no longer loaded anywhere in the app, and every Settings page that showed a wallpaper still does.
 

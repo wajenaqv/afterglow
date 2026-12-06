@@ -2,7 +2,7 @@
 // font, white on the top row fading to brand
 // green, with a glow that slowly breathes.
 // Run: bun scripts/readme-art.js
-// (The README jellyfish GIF comes from tools/record.html, under bun run dev.)
+// (The README jellyfish GIF was made by tools/record.html, retired in WS5-7.)
 // The wordmark comes from scripts/wordmarks.json (figlet output, generated once).
 // GitHub shows SVGs through <img>, so only CSS/SMIL animation works (no JS).
 // textLength pins every row to its exact width whatever monospace font the
