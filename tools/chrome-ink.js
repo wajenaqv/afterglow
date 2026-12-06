@@ -44,9 +44,11 @@ if (!edge) throw new Error("headless Edge is needed (msedge.exe not found)");
 // the shading blocks are drawn by native itself)
 const GLYPHS = Array.from({ length: 94 }, (_, i) => 33 + i);
 const WEIGHTS = [400, 700];
-// device px: every quarter px over the grid sizes, then whole px for bigger text
+// device px: every 0.05 px over the grid sizes (Chrome's grid fitting changes
+// a glyph's ink a lot from one size to the next: '|' bold is 5.6 at 7 px, 6.9
+// at 7.25 px and 5.8 at 7.5 px), then whole px for bigger text
 const SIZES = [];
-for (let p = 5; p <= 16; p += 0.25) SIZES.push(p);
+for (let i = 100; i <= 320; i++) SIZES.push(i / 20);
 for (let p = 17; p <= 32; p++) SIZES.push(p);
 const LEVELS = 16;
 

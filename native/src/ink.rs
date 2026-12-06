@@ -6,9 +6,10 @@
 //! fontdue, unhinted, and gives every glyph one ink curve (gpu.rs `INK`), so
 //! glyph by glyph its ink was x0.84 to x1.19 Chrome's (measured at 10.25 px).
 //!
-//! `assets/glyph-ink.txt` holds, per weight, size and character, five
-//! numbers: k, g and dx, a shift right by dx quarter pixels, and k0 and g0 for
-//! no shift. The atlas then holds min(1, g * coverage^k) of the glyph drawn
+//! `assets/glyph-ink.txt` holds, per weight, size (every 0.05 px up to 16
+//! px: Chrome's grid fitting changes a glyph's ink a lot from one size to the
+//! next) and character, k and g, or five numbers: k, g and dx, a shift right
+//! by dx quarter pixels, and k0 and g0 for no shift. The atlas then holds min(1, g * coverage^k) of the glyph drawn
 //! dx/4 px to the right (or k0 and g0 unshifted, where the shift would move
 //! ink out of the cell: a cell shows only its first cw x ch pixels). The
 //! shift is a little of what Chrome's grid fitting does: at 7.2 px, '|' a
@@ -55,16 +56,29 @@ struct Row {
 
 static TABLE: LazyLock<Vec<Row>> = LazyLock::new(|| parse(include_str!("../assets/glyph-ink.txt")));
 
-/// "700 10.25 k g dx k0 g0 ..." lines; '#' lines are comments
+/// "700 10.25 k,g k,g,dx,k0,g0 ..." lines (a character with no shift has
+/// just k and g); '#' lines are comments
 fn parse(text: &str) -> Vec<Row> {
     let mut rows = Vec::new();
     for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
-        let v: Vec<f32> = line.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-        if v.len() != 2 + 5 * COUNT {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if words.len() != 2 + COUNT {
             continue;
         }
-        let fixes = v[2..].chunks(5).map(|p| Fix { k: p[0], g: p[1], dx: p[2] as i32, k0: p[3], g0: p[4] }).collect();
-        rows.push(Row { weight: v[0] as u32, px: v[1], fixes });
+        let fixes: Vec<Fix> = words[2..]
+            .iter()
+            .filter_map(|w| {
+                let v: Vec<f32> = w.split(',').filter_map(|x| x.parse().ok()).collect();
+                match v[..] {
+                    [k, g] => Some(Fix { k, g, dx: 0, k0: k, g0: g }),
+                    [k, g, dx, k0, g0] => Some(Fix { k, g, dx: dx as i32, k0, g0 }),
+                    _ => None,
+                }
+            })
+            .collect();
+        if let (Ok(weight), Ok(px), COUNT) = (words[0].parse(), words[1].parse(), fixes.len()) {
+            rows.push(Row { weight, px, fixes });
+        }
     }
     rows
 }
@@ -89,7 +103,7 @@ pub fn correction(font: &[u8], px: f32, chr: char) -> Option<Fix> {
     if !(FIRST..=LAST).contains(&code) {
         return None;
     }
-    // the nearest size measured (a quarter px apart up to 16 px, a whole px above)
+    // the nearest size measured (0.05 px apart up to 16 px, a whole px above)
     let row = TABLE.iter().filter(|r| r.weight == w).min_by(|a, b| (a.px - px).abs().total_cmp(&(b.px - px).abs()))?;
     if (row.px - px).abs() > 0.5 {
         return None;
