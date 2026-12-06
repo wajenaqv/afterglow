@@ -72,6 +72,10 @@ Power and sleep (WS4-7)
 - [ ] On battery with "pause on battery" on: paused (Settings says why). Low Power Mode while plugged in: the same.
 - [ ] Close the lid for a minute and open it; lock (Ctrl+Cmd+Q) and unlock: drawing again, no black screen.
 
+Motion
+- [ ] System Settings → Accessibility → Display → Reduce motion on: the wallpaper holds still (about one frame a second); off again: it moves within ~2 s.
+- [ ] On a 120 Hz screen (ProMotion) at 30 fps: frames come every 4 refreshes, evenly (no judder in the jellyfish rising).
+
 Dock badges and the rest
 - [ ] A new message in Messages or Mail pulses its colour and leaves a waiting light; reading it clears it.
 - [ ] Settings → performance: no CPU / GPU / automatic choice on the Mac (WS4-8); "drawing on" names the card.

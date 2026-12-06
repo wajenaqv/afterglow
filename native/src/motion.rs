@@ -5,7 +5,8 @@
 //!
 //! Windows: Settings → Accessibility → Visual effects → Animation effects off
 //! (SPI_GETCLIENTAREAANIMATION). macOS: Accessibility → Display → Reduce
-//! motion (not read yet: WS4). AFTERGLOW_REDUCED=1/0 overrides it for tests.
+//! motion (NSWorkspace accessibilityDisplayShouldReduceMotion).
+//! AFTERGLOW_REDUCED=1/0 overrides it for tests.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -45,7 +46,18 @@ fn system() -> bool {
     ok.is_ok() && !animate.as_bool()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn system() -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // NSWorkspace's accessibility settings can be read from any thread
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        !workspace.is_null() && msg_send![&*workspace, accessibilityDisplayShouldReduceMotion]
+    })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system() -> bool {
     false
 }

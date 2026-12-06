@@ -103,10 +103,26 @@ impl Grid {
             }
             None => {
                 let atlas = atlas_pixels(&dims, glyphs, FONT_BOLD);
-                GridDraws::Cpu(cpu::cells::Cells::new(&atlas, glyphs.chars().count().max(1), &dims, flags.crt, flags.soft))
+                GridDraws::Cpu(cpu::cells::Cells::new(&atlas, glyphs.chars().count().max(1), &dims, flags.crt, true, flags.soft))
             }
         };
         Grid { dims, cols, rows, cell: vec![0; cols * rows * 4], glyphs: glyphs.chars().collect(), draws }
+    }
+
+    /// A lit scene (`lit`) on the CPU: the scene works out each cell's light
+    /// itself, `lit_cell` turns it into a glyph and colour for `put_bytes`,
+    /// and the glyphs are drawn as they are (not softened sideways like a
+    /// direct scene's)
+    pub fn lit_cpu(to: Target, name: &str, font: FontSize, glyphs: &str, flags: Flags) -> Grid {
+        let mut grid = Grid::new(None, to, name, font, glyphs, flags);
+        let atlas = atlas_pixels(&grid.dims, glyphs, FONT_BOLD);
+        grid.draws = GridDraws::Cpu(cpu::cells::Cells::new(&atlas, glyphs.chars().count().max(1), &grid.dims, flags.crt, false, flags.soft));
+        grid
+    }
+
+    /// Put a glyph slot and colour bytes as they are (from `lit_cell`)
+    pub fn put_bytes(&mut self, i: usize, slot: u8, rgb: [u8; 3]) {
+        self.cell[i * 4..i * 4 + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], slot]);
     }
 
     pub fn dims(&self) -> Dims {
@@ -153,11 +169,6 @@ impl Grid {
         self.cell[i * 4 + 3] != 0
     }
 
-    /// Send the grid to the graphics card and draw it
-    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f32) {
-        self.draw_to(&mut Out::Gpu(gpu, target), t);
-    }
-
     /// Draw the grid wherever this frame goes. (A grid made for the CPU draws
     /// nothing on the graphics card and the other way round: a painter is made
     /// for one or the other.)
@@ -176,4 +187,29 @@ impl Grid {
             _ => {}
         }
     }
+}
+
+/// A lit scene's cell light into a glyph and a colour (night.wgsl
+/// `cellColour`, the part for scenes that aren't direct): brighter light, a
+/// denser glyph of `RAMP`; fading light ends in scattered dots. `c`, `r`: the
+/// cell's column and row. Gives the glyph's slot (from 1) and colour bytes,
+/// or None for a blank cell.
+pub fn lit_cell(col: [f32; 3], c: i32, r: i32) -> Option<(u8, [u8; 3])> {
+    let l = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2];
+    let t = 1.0 - (-l * 2.2).exp();
+    // the cut-off for blank cells is dithered, so fading light ends in scattered dots
+    if t < 0.045 + 0.06 * crate::noise::hash3(c, r, 5) {
+        return None;
+    }
+    let top = col[0].max(col[1]).max(col[2].max(1e-4));
+    let f = 0.3 + 0.85 * t;
+    let hot = (t - 0.8).max(0.0) * 2.5; // brightest spots run towards white
+    let rgb = col.map(|v| {
+        let c = v / top * 255.0 * f;
+        let c = c + (255.0 - c) * hot * 0.6;
+        // colours in steps of 6
+        ((c / 6.0 + 0.5).floor() * 6.0).clamp(0.0, 255.0) as u8
+    });
+    let g = (t * 11.0 + 0.5).floor().clamp(1.0, 11.0);
+    Some((g as u8, rgb))
 }

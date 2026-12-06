@@ -163,12 +163,7 @@ impl Sprites {
         }
     }
 
-    /// A frame on the graphics card: the background (none: over what is there), then the layers in order
-    pub fn paint(&self, gpu: &Gpu, target: &wgpu::TextureView, bg: Option<[f64; 3]>, layers: &[Layer]) {
-        self.paint_to(&mut Out::Gpu(gpu, target), bg, layers);
-    }
-
-    /// A frame wherever it goes
+    /// A frame wherever it goes: the background (none: over what is there), then the layers in order
     pub fn paint_to(&self, out: &mut Out, bg: Option<[f64; 3]>, layers: &[Layer]) {
         match (&self.draws, out) {
             (Draws::Gpu(g), Out::Gpu(gpu, target)) => g.paint(gpu, target, bg, layers, self.most, self.most_flat),

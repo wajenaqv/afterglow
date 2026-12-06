@@ -6,9 +6,12 @@
 //!                        display scale and moment, as RGBA bytes
 //!   Offscreen::preview   a wallpaper kept drawing at card size: each `frame`
 //!                        is the next moment, without making the painter again
+//!   Offscreen::corners   a wallpaper with the walls' own corners on it (the
+//!                        clock, now playing, the hover corners), as on a
+//!                        1920 x 1080 screen: Settings' corners page (WS5-4)
 //!
 //! Who draws: the graphics card (a device of its own, `headless::Headless`,
-//! made the first time it's needed) or the CPU renderer (`cpu`, WS1) for the
+//! made the first time it's needed, or the walls' own with `on_walls`) or the CPU renderer (`cpu`, WS1) for the
 //! wallpapers that have a CPU version. The wallpaper's own `render` option
 //! picks, as Settings → performance → Rendering does for the walls:
 //!
@@ -23,7 +26,10 @@
 use crate::apps::Apps;
 use crate::cpu::{Frame, unpack};
 use crate::headless::{self, Headless, Picture};
+use crate::overlay::{Overlay, View, quads::Tex};
 use crate::scenes::{self, Look, Opts, Painter, Scene, Target};
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
 
 /// What drew a picture
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +63,14 @@ impl Offscreen {
     /// An off-screen renderer on a graphics device that already exists
     pub fn with(gpu: Headless) -> Offscreen {
         Offscreen { gpu: Some(Ok(gpu)) }
+    }
+
+    /// On the walls' graphics device while they have one (`ShareWalls`), else
+    /// on the CPU only: Settings' pictures never make a second device, which
+    /// costs ~300 MB (WS5-1, DEC-3)
+    pub fn on_walls() -> Offscreen {
+        let walls = WALLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Offscreen { gpu: Some(walls.ok_or_else(|| "the wallpapers aren't drawn on the graphics card now".to_string())) }
     }
 
     /// The graphics device, made now if it isn't yet
@@ -132,6 +146,24 @@ impl Offscreen {
     }
 }
 
+/// The walls' device, while they draw on the graphics card
+static WALLS: std::sync::Mutex<Option<Headless>> = std::sync::Mutex::new(None);
+
+/// While this lives, `Offscreen::on_walls` draws on the walls' device (made
+/// by wall.rs / wall_macos.rs when they open on the graphics card)
+pub struct ShareWalls;
+impl ShareWalls {
+    pub fn new(gpu: Headless) -> ShareWalls {
+        *WALLS.lock().unwrap_or_else(|e| e.into_inner()) = Some(gpu);
+        ShareWalls
+    }
+}
+impl Drop for ShareWalls {
+    fn drop(&mut self) {
+        *WALLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 /// Can wallpaper `name` with `opts` be drawn on the CPU (WS1)? On every system,
 /// unlike the walls (wall.rs `cpu_can_draw`, Windows only)
 pub fn cpu_can_draw(name: &str, opts: &Opts) -> bool {
@@ -178,26 +210,25 @@ impl Preview {
                 }
             }
             Out::Gpu { picture, buffer, row } => {
-                let Ok(g) = off.headless() else { return };
-                let mut encoder = g.device.create_command_encoder(&Default::default());
-                encoder.copy_texture_to_buffer(
-                    picture.texture.as_image_copy(),
-                    wgpu::TexelCopyBufferInfo { buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*row), rows_per_image: None } },
-                    wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 },
-                );
-                g.queue.submit([encoder.finish()]);
-                buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("reading the picture back"));
-                g.device.poll(wgpu::PollType::wait_indefinitely()).expect("waiting for the picture");
-                {
-                    let data = buffer.slice(..).get_mapped_range().expect("the picture's bytes");
-                    for y in 0..h {
-                        let from = y * *row as usize;
-                        rgba[y * w * 4..(y + 1) * w * 4].copy_from_slice(&data[from..from + w * 4]);
-                    }
+                if let Ok(g) = off.headless() {
+                    read_back(g, picture, buffer, *row, rgba);
                 }
-                buffer.unmap();
             }
         }
+    }
+
+    /// Draw the moment `t` into `target` (the graphics card only), not its own picture
+    fn paint_into(&mut self, off: &mut Offscreen, t: f64, target: &wgpu::TextureView) {
+        let look = Look { t, now: t - 20.0, apps: &self.apps, cursor: None };
+        if let Ok(g) = off.headless() {
+            self.painter.paint(&g.gpu(), target, &look);
+        }
+    }
+
+    /// The wallpaper's own hue, if it picks one (the big jellyfish): the
+    /// corner clock matches it
+    pub fn hue(&self) -> Option<usize> {
+        self.painter.hue()
     }
 
     /// Draw the moment `t` and keep it where it was drawn (the graphics card's
@@ -211,6 +242,135 @@ impl Preview {
             Out::Gpu { picture, .. } => {
                 if let Ok(g) = off.headless() {
                     self.painter.paint(&g.gpu(), &picture.view, &look);
+                }
+            }
+        }
+    }
+}
+
+/// Copy `picture` into `rgba` (made w x h x 4), through `buffer` (rows `row` bytes apart)
+fn read_back(g: &Headless, picture: &Picture, buffer: &wgpu::Buffer, row: u32, rgba: &mut [u8]) {
+    let (w, h) = (picture.w as usize, picture.h as usize);
+    let mut encoder = g.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        picture.texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+        wgpu::Extent3d { width: picture.w, height: picture.h, depth_or_array_layers: 1 },
+    );
+    g.queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("reading the picture back"));
+    g.device.poll(wgpu::PollType::wait_indefinitely()).expect("waiting for the picture");
+    {
+        let data = buffer.slice(..).get_mapped_range().expect("the picture's bytes");
+        for y in 0..h {
+            let from = y * row as usize;
+            rgba[y * w * 4..(y + 1) * w * 4].copy_from_slice(&data[from..from + w * 4]);
+        }
+    }
+    buffer.unmap();
+}
+
+/// A screen of this size in CSS px: the corners page shows a 1920 x 1080 one
+/// (its parts keep their desktop proportions), drawn at the size asked for
+const SCREEN: (f32, f32) = (1920.0, 1080.0);
+
+/// A wallpaper with the walls' own corners on it (`Offscreen::corners`)
+pub struct Corners {
+    preview: Preview,
+    pub overlay: Overlay,
+    view: View,
+    /// what the corners know (hover_state), shared with the overlay's asking
+    state: Arc<Mutex<Value>>,
+    out: CornersOut,
+    start: std::time::Instant,
+}
+
+enum CornersOut {
+    /// the wallpaper's own picture, laid under the corners into `picture`
+    Gpu { wall: wgpu::TextureView, wall_tex: Tex, picture: Picture, buffer: wgpu::Buffer, row: u32 },
+    Cpu(Frame),
+}
+
+impl Offscreen {
+    /// Wallpaper `name` with `opts` and the corners over it, `w` x `h` px.
+    /// `act`: what a corner says when its action would run ("quiet for 1 h").
+    /// The corners are told what to show with `Corners::event` (the walls'
+    /// events: "clock", "hover", "nowplaying-prefs", "nowplaying").
+    pub fn corners(&mut self, name: &str, opts: &Opts, w: u32, h: u32, act: Box<dyn Fn(&str) -> Result<String, String> + Send>) -> Result<Corners, String> {
+        let d = w as f32 / SCREEN.0;
+        let preview = self.preview(name, opts, w, h, d)?;
+        let view = View { w: SCREEN.0, h: SCREEN.1, d };
+        let state = Arc::new(Mutex::new(Value::Null));
+        let asked = state.clone();
+        let ask: Box<dyn Fn() -> Value + Send> = Box::new(move || asked.lock().map(|v| v.clone()).unwrap_or(Value::Null));
+        let (overlay, out) = match &preview.out {
+            Out::Gpu { .. } => {
+                let g = self.headless()?;
+                let overlay = Overlay::new(Some(&g.gpu()), headless::FORMAT, 1, ask, act, Box::new(|| {}));
+                let (wall, wall_tex) = overlay.canvas(&g.gpu(), headless::FORMAT, w, h);
+                let picture = g.picture(w, h);
+                let row = (w * 4).div_ceil(256) * 256;
+                let buffer = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("corners read"), size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+                (overlay, CornersOut::Gpu { wall, wall_tex, picture, buffer, row })
+            }
+            Out::Cpu(_) => (Overlay::new(None, headless::FORMAT, 1, ask, act, Box::new(|| {})), CornersOut::Cpu(Frame::new(w as usize, h as usize))),
+        };
+        let mut corners = Corners { preview, overlay, view, state, out, start: std::time::Instant::now() };
+        corners.overlay.set_wall(name, opts.get("tint").map_or("", String::as_str));
+        corners.overlay.set_hue(0, corners.preview.hue());
+        Ok(corners)
+    }
+}
+
+impl Corners {
+    fn now(&self) -> f64 {
+        self.start.elapsed().as_secs_f64()
+    }
+
+    /// One of the walls' events for the corners (the same JSON)
+    pub fn event(&mut self, name: &str, v: &Value) {
+        let now = self.now();
+        self.overlay.event(name, v, now);
+    }
+
+    /// What the corners know: the app's hover_state, or a sample
+    pub fn set_state(&mut self, v: Value) {
+        if let Ok(mut s) = self.state.lock() {
+            *s = v.clone();
+        }
+        self.overlay.set_state(v);
+    }
+
+    /// The wallpaper's own hue, if it picks one
+    pub fn hue(&self) -> Option<usize> {
+        self.preview.hue()
+    }
+
+    /// The next frame into `rgba` (w x h x 4): the wallpaper at scene time
+    /// `t`, the corners as they are now with the cursor at `cursor` (CSS px
+    /// of the 1920 x 1080 screen; None: away) and Ctrl held or not
+    pub fn frame(&mut self, off: &mut Offscreen, t: f64, cursor: Option<(f32, f32)>, ctrl: bool, rgba: &mut Vec<u8>) {
+        let now = self.now();
+        let (w, h) = (self.preview.w, self.preview.h);
+        rgba.resize((w * h * 4) as usize, 255);
+        self.overlay.tick(now);
+        match &mut self.out {
+            CornersOut::Gpu { wall, wall_tex, picture, buffer, row } => {
+                let Ok(g) = off.headless().cloned() else { return };
+                self.overlay.frame(Some(&g.gpu()), 0, self.view, cursor, ctrl, false, now);
+                self.preview.paint_into(off, t, wall);
+                self.overlay.paint(&g.gpu(), &picture.view, 0, self.view, Some(wall_tex));
+                read_back(&g, picture, buffer, *row, rgba);
+            }
+            CornersOut::Cpu(out) => {
+                self.overlay.frame(None, 0, self.view, cursor, ctrl, false, now);
+                self.preview.draw(off, t);
+                if let Out::Cpu(picture) = &self.preview.out {
+                    self.overlay.paint_cpu(out, 0, self.view, picture);
+                }
+                for (o, &p) in rgba.chunks_exact_mut(4).zip(&out.px) {
+                    let [r, g, b] = unpack(p);
+                    o.copy_from_slice(&[r, g, b, 255]);
                 }
             }
         }
@@ -280,6 +440,62 @@ mod tests {
         p.frame(&mut off, 31.0, &mut two);
         assert_eq!(one.len(), 192 * 108 * 4);
         assert_ne!(one, two, "the preview moved on");
+    }
+
+    /// Settings' pictures use the walls' device or the CPU, and never make a
+    /// device of their own
+    #[test]
+    fn on_walls_never_makes_a_device() {
+        let gpu_only = crate::scenes::ALL.iter().map(|s| s.name).find(|n| !cpu_can_draw(n, &Opts::new()));
+        // no walls on the graphics card: CPU versions draw, the rest can't
+        let mut off = Offscreen::on_walls();
+        assert_eq!(off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on, Drawn::Cpu);
+        if let Some(name) = gpu_only {
+            assert!(off.still(name, &Opts::new(), 64, 36, 1.0, 30.0).is_err());
+        }
+        // walls open: their device draws, until they close
+        let Ok(walls) = Headless::new() else { return };
+        let shared = ShareWalls::new(walls.clone());
+        let mut off = Offscreen::on_walls();
+        assert!(off.headless().is_ok_and(|g| g.device == walls.device), "drew on another device");
+        // (only the software adapter, as on CI: radar's CPU version draws instead)
+        let on = off.still("radar", &Opts::new(), 64, 36, 1.0, 30.0).unwrap().on;
+        assert!(if walls.software { on == Drawn::Cpu } else { matches!(on, Drawn::Gpu(_)) });
+        drop(shared);
+        assert!(Offscreen::on_walls().headless().is_err());
+    }
+
+    /// The corners page's picture: the clock and, arranging, the waiting
+    /// list in their corners over the wallpaper, the middle left alone; on
+    /// the CPU and (with a graphics card) on the card
+    #[test]
+    fn corners_draw_the_walls_overlay() {
+        use serde_json::json;
+        let mut off = Offscreen::new();
+        let (w, h) = (640u32, 360u32);
+        for render in ["cpu", "gpu"] {
+            if render == "gpu" && off.headless().is_err() {
+                continue;
+            }
+            let mut c = off.corners("radar", &opts(&[("render", render)]), w, h, Box::new(|a| Ok(format!("{a} (just trying)")))).unwrap();
+            let mut plain = Vec::new();
+            c.frame(&mut off, 30.0, None, false, &mut plain);
+            c.event("clock", &json!({ "on": true, "always": true, "corner": "top-right", "style": "text" }));
+            c.event("hover", &json!({ "on": true, "corners": { "bottom-left": "list" } }));
+            c.set_state(json!({ "list": [{ "name": "Slack", "colour": "#e01e5a", "count": 1, "kind": "", "at": 0 }] }));
+            c.overlay.show_all(true);
+            let mut shown = Vec::new();
+            for _ in 0..25 {
+                c.frame(&mut off, 30.0, None, false, &mut shown); // the parts ease in
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            let changed = |x0: u32, x1: u32, y0: u32, y1: u32| {
+                (y0..y1).flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize)).filter(|&i| plain[i..i + 3] != shown[i..i + 3]).count()
+            };
+            assert!(changed(w * 3 / 4, w, 0, h / 4) > 20, "{render}: no clock top right");
+            assert!(changed(0, w / 3, h * 2 / 3, h) > 20, "{render}: no list bottom left");
+            assert_eq!(changed(w * 2 / 5, w * 3 / 5, h * 2 / 5, h * 3 / 5), 0, "{render}: the middle changed");
+        }
     }
 
     #[test]

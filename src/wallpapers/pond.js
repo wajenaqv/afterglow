@@ -17,7 +17,7 @@
 //
 // One piece of maths, twice: `compute` (JS, the CPU renderer) and LIGHT_FS (GLSL,
 // the GPU renderer) are the same, line for line. Keep them in step, and compare
-// ?render=cpu with ?render=gpu after any change (tools/compare.html). Rain is a
+// ?render=cpu with ?render=gpu after any change (bun run sheets compare). Rain is a
 // formula of time (drop n lands at a hashed moment and place), so both renderers,
 // stills and reduced motion all show the same rings.
 //

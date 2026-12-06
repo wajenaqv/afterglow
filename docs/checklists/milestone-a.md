@@ -44,7 +44,7 @@ Monitors (test matrix 4):
 
 Lifecycle (test matrix 5):
 
-- [ ] starts at login
+- [ ] starts at login, and the entry points at the installed app (`HKCU...CurrentVersionRun`, `AfterGlow`), not a build in the repo
 - [ ] a second launch opens Settings of the first, no second set of wallpapers
 - [ ] Quit from the tray puts Windows' own desktop picture back
 - [ ] Explorer restarted (Task Manager): the wallpaper comes back

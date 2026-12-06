@@ -460,6 +460,8 @@ fn layout(name: &str, d: &Dims) -> Shape {
 
 // ---- the lights ----
 const SPEED: f64 = 0.26; // shape heights a second
+/// a waiting app's light goes a sixth as fast, so a cursor can rest on it until it's seen (DEC-1, 2026-12-05)
+const WAIT_SPEED: f64 = SPEED / 6.0;
 const BOOST: [f64; 5] = [1.0, 1.0, 1.25, 1.45, 1.9]; // sparser characters need more light
 
 struct Head {
@@ -526,10 +528,10 @@ impl Impossible {
         for (i, l) in loops.iter().enumerate() {
             add(format!("own{i}"), i, t * SPEED + i as f64 * l.len / 2.0, 1.0, 0.65, None);
         }
-        // a waiting app's light: spread round its loop, all going on at the same pace as the main one
+        // a waiting app's light: spread round its loop, going slowly (WAIT_SPEED)
         for a in &apps.waiting {
             let lp = a.i % loops.len();
-            add(format!("w{}", a.source), lp, t * SPEED + loops[lp].len * (0.3 + 0.618 * a.i as f64), apps.lit(a, now) as f64, 0.32, Some(rgb64(a.colour)));
+            add(format!("w{}", a.source), lp, t * WAIT_SPEED + loops[lp].len * (0.3 + 0.618 * a.i as f64), apps.lit(a, now) as f64, 0.32, Some(rgb64(a.colour)));
         }
         for m in &apps.messages {
             add(format!("m{}", m.t0.to_bits()), m.i % loops.len(), m.i as f64 * 0.618 + (now - m.t0) * SPEED * 3.5, 1.2 * apps.glow(m, now) as f64, 0.55, Some(rgb64(m.colour)));

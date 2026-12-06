@@ -81,7 +81,7 @@ Step 1 decides whether the rest is worth doing.
 - A changed byte, a wrong key, a lower `version` and a newer `api` are all refused.
 - Offline, half-finished download, full disk: the built-in set shows.
 - A wallpaper that throws, or never draws: fallback within 10 s, on both systems.
-- Every wallpaper still passes `tools/compare.html`; hover, pause, lanterns, stills and previews work.
+- Every wallpaper still passes `bun run test:pictures` and `bun run sheets compare`; hover, pause, lanterns, stills and previews work.
 - CPU and memory against the release before it.
 
 ## Open questions

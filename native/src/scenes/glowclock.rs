@@ -17,8 +17,9 @@ use super::clocktime::{self, Moment};
 use super::night::{Flags, Grid};
 use super::points::GLYPHS;
 use super::sysfont;
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
 use crate::apps::Fresh;
+use crate::cpu::Frame;
 use crate::gpu::{FontSize, Gpu};
 use crate::noise::{hash, sstep};
 
@@ -131,7 +132,8 @@ struct GlowClock {
     dots: Dots,
 }
 
-pub fn glow_clock(gpu: &Gpu, to: Target, opts: &Opts, style: &str) -> Box<dyn Painter> {
+/// `gpu`: None draws on the CPU
+pub fn glow_clock(gpu: Device, to: Target, opts: &Opts, style: &str) -> Box<dyn Painter> {
     let kind = match style {
         "tube" => Kind::Tube,
         "eclipse" => Kind::Eclipse,
@@ -169,7 +171,7 @@ pub fn glow_clock(gpu: &Gpu, to: Target, opts: &Opts, style: &str) -> Box<dyn Pa
     let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
     let px = (h.min(w) / 128.0).clamp(4.0, 8.0);
     let glyphs = format!("{GLYPHS}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
-    let grid = Grid::new(Some(gpu), to, "glowclock", FontSize { rows: 1.0, min: px, max: px, line: 1.02 }, &glyphs, Flags::default());
+    let grid = Grid::new(gpu, to, "glowclock", FontSize { rows: 1.0, min: px, max: px, line: 1.02 }, &glyphs, Flags::default());
     let em = (w.min(h) * 0.022).clamp(13.0, 26.0);
     Box::new(GlowClock {
         kind,
@@ -498,6 +500,16 @@ fn join(from: Lit, to: &Lit, cells: usize) -> Old {
 
 impl Painter for GlowClock {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl GlowClock {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         // (a still shows the time it is made at, as the web's does)
         let moment = Moment::now();
@@ -534,15 +546,15 @@ impl Painter for GlowClock {
             for (k, &g) in spaced.iter().enumerate() {
                 self.grid.put_at(c0 + k as i32, r, g, ink);
             }
-            self.grid.draw(gpu, target, t as f32);
+            self.grid.draw_to(out, t as f32);
             return None;
         }
-        self.grid.draw(gpu, target, t as f32);
+        self.grid.draw_to(out, t as f32);
         // the date under the digits, then the waiting apps' dots
         let top = self.bottom * d.h as f64 + d.h as f64 * 0.075;
         let em = self.date.em as f64;
         let (dots, over) = self.dots.lay(apps, now, d.w as f64 / 2.0, top + (1.2 + 1.3 + 0.6) * em, em, look.cursor);
-        self.date.paint(gpu, target, &date, top as f32, col(self.low.map(|v| v * 0.62), 1.0), &dots);
+        self.date.paint_to(out, &date, top as f32, col(self.low.map(|v| v * 0.62), 1.0), &dots);
         over
     }
 }

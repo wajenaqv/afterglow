@@ -378,10 +378,11 @@ fn open_native(app: &AppHandle) {
     if let Some(track) = crate::nowplaying::now_playing_state(app.clone()).track {
         event("nowplaying", serde_json::to_value(track));
     }
-    // Settings → performance shows what draws each monitor
+    // Settings → performance shows what draws each monitor: for native
+    // walls the walls report it themselves (extras::wall_drawing)
     let mut renderers = host.renderers.lock().unwrap();
     for i in 0..screens.len() {
-        renderers.insert((label.clone(), i), "gpu".to_string());
+        renderers.insert((label.clone(), i), "native".to_string());
     }
 }
 
@@ -561,6 +562,9 @@ pub fn show_wallpaper(app: &AppHandle) {
         }
         return;
     }
+    // said in the log like a native switch, so tests can tell it happened
+    let why = crate::nativewall::why_web(&showing.wall, &showing.query).unwrap_or_default();
+    crate::alog!("afterglow: web wallpaper switched to {} ({why})", showing.wall);
     emit_to_walls(app, "wallpaper", showing);
 }
 
@@ -768,7 +772,10 @@ pub fn power_state(app: AppHandle) -> PowerState {
                 w: s.w,
                 h: s.h,
                 reason: reasons.get(&wall.label).and_then(|r| r.get(i)).copied().unwrap_or(""),
-                renderer: renderers.get(&(wall.label.clone(), i)).cloned().unwrap_or_default(),
+                renderer: match renderers.get(&(wall.label.clone(), i)).map(String::as_str) {
+                    Some("native") => crate::extras::wall_drawing().map(|d| d.renderer.to_string()).unwrap_or_default(),
+                    other => other.unwrap_or_default().to_string(),
+                },
             });
         }
     }

@@ -119,6 +119,29 @@ pub struct Drawing {
     pub on: String,
     /// why the CPU draws ("Rendering is set to CPU", or why the graphics card couldn't); "" on the graphics card
     pub why: String,
+    /// on the CPU: the wallpaper's frame rate there, and whether it is slowed
+    /// down (DEC-2: a heavy wallpaper draws slower or with less detail), for
+    /// Settings to say so on its card; None on the graphics card
+    pub cpu_rate: Option<scenes::CpuRate>,
+}
+
+/// When the graphics device was lost lately (driver update or crash, card
+/// removed). Each loss ends the walls and the app makes them, and so the
+/// device, again; once it has been lost twice in a minute the next walls draw
+/// on the CPU instead, if the wallpaper can be (WS2-5). Settings and the log
+/// say why (`Drawing::why`).
+static LOSSES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+const LOST_TWICE: &str = "the graphics device was lost twice in a minute";
+
+fn device_lost() {
+    LOSSES.lock().unwrap_or_else(|p| p.into_inner()).push(Instant::now());
+}
+
+/// Lost twice within the last minute?
+fn lost_lately() -> bool {
+    let mut losses = LOSSES.lock().unwrap_or_else(|p| p.into_inner());
+    losses.retain(|t| t.elapsed() < Duration::from_secs(60));
+    losses.len() >= 2
 }
 
 /// Can this wallpaper, with these options, be drawn on the CPU? (The app asks
@@ -162,7 +185,8 @@ fn refresh_hz() -> f64 {
 ///   surface        a window can't be drawn into
 ///   panic-start    a wallpaper panics while it's being made
 ///   panic          a wallpaper panics 3 s into drawing
-///   lost           the graphics device is lost 3 s into drawing
+///   lost           the graphics device is lost 3 s into drawing (twice in a
+///                  minute: the CPU draws, if the wallpaper has a CPU version)
 pub fn forced(what: &str) -> bool {
     static LIST: OnceLock<Vec<String>> = OnceLock::new();
     LIST.get_or_init(|| std::env::var("AFTERGLOW_FAIL").unwrap_or_default().split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect())
@@ -197,6 +221,7 @@ impl Walls {
                 // The thread's windows go with it (Windows destroys a thread's
                 // windows when it ends).
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, &said)));
+                crate::report::ended();
                 let reason = match result {
                     Ok(Ok(())) => String::new(),
                     Ok(Err(e)) => e,
@@ -453,6 +478,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, "Rendering is set to CPU".into());
         }
+        // a graphics device that keeps getting lost: the CPU draws (Rendering on automatic only)
+        if wanted == Renderer::Auto && can_cpu && lost_lately() {
+            return run_cpu(hwnds, &options, scene, rx, calls, status, drawing, LOST_TWICE.into());
+        }
 
         let instance = instance();
         // Each window gets a surface (wgpu draws straight into the window: a
@@ -489,6 +518,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 return Err(e);
             }
         };
+        // Settings' pictures draw on this device while the walls have it (no second one)
+        let _shared = crate::offscreen::ShareWalls::new(crate::headless::Headless::of(&adapter, &device, &queue));
         // the device lost (driver update or crash, card removed): the walls end and the app decides what next
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
@@ -535,7 +566,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
         }
         let card = adapter.get_info().name;
-        *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new() });
+        *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new(), cpu_rate: None });
+        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len(), cpu_rate: None });
         *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
@@ -611,6 +643,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 return Err(DESKTOP_RESTARTED.into());
             }
             if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
+                device_lost();
                 // the windows go when the thread ends
                 return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
             }
@@ -750,7 +783,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
     let _windows = Windows(hwnds.clone());
     REPAINT.with(|r| *r.borrow_mut() = Some(Vec::new()));
 
-    let cpu_fps = |scene: &Scene| scene.cpu.map_or(scene.fps, |c| c.fps.min(scene.fps));
+    let cpu_fps = |scene: &Scene, opts: &Opts| scene.cpu_rate(opts).map_or(scene.fps, |r| r.fps);
     let no_cpu = |scene: &Scene| format!("{} has no CPU renderer yet", scene.name);
     let mut opts = options.opts.clone();
     let mut monitors = Vec::new();
@@ -768,16 +801,17 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
     let tint_of = |opts: &Opts| opts.get("tint").cloned().unwrap_or_default();
     overlay.set_wall(scene.name, &tint_of(&opts));
     if options.stats {
-        println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene), monitors.len(), memory_mb());
+        println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene, &opts), monitors.len(), memory_mb());
     }
-    *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone() });
+    *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone(), cpu_rate: scene.cpu_rate(&opts) });
+    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len(), cpu_rate: scene.cpu_rate(&opts) });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
 
     let start = Instant::now();
     let mut fps = options.fps;
     let hz = refresh_hz();
-    let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, cpu_fps(scene)), hz);
-    let mut step = rate(fps, scene);
+    let rate = |fps: u32, scene: &Scene, opts: &Opts| crate::motion::whole_refreshes(fps.clamp(1, cpu_fps(scene, opts)), hz);
+    let mut step = rate(fps, scene, &opts);
     let mut apps = Apps::default();
     let mut paused = vec![false; monitors.len()];
     let mut hidden_at = vec![0.0f64; monitors.len()];
@@ -807,7 +841,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
                 }
                 Ok(Msg::Fps(f)) => {
                     fps = f;
-                    step = rate(fps, scene);
+                    step = rate(fps, scene, &opts);
                 }
                 Ok(Msg::Scene(name, new_opts)) => {
                     if let Some(s) = scenes::by_name(&name) {
@@ -819,8 +853,13 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
                         }
                         scene = s;
                         opts = new_opts;
-                        step = rate(fps, scene);
+                        step = rate(fps, scene, &opts);
                         overlay.set_wall(scene.name, &tint_of(&opts));
+                        // Settings shows the new wallpaper's rate (slowed or not)
+                        if let Some(d) = drawing.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+                            d.cpu_rate = scene.cpu_rate(&opts);
+                        }
+                        crate::report::rate(scene.cpu_rate(&opts));
                     }
                 }
                 Ok(Msg::Quit) | Err(TryRecvError::Disconnected) => break 'run,

@@ -128,13 +128,13 @@ unsafe extern "C" {
     fn pthread_main_np() -> i32;
 }
 
-fn is_main_thread() -> bool {
+pub(crate) fn is_main_thread() -> bool {
     unsafe { pthread_main_np() != 0 }
 }
 
 /// Run `f` on the main thread and wait for its answer. None: it panicked
 /// (a panic must not cross back through the C call; it's caught there).
-fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
+pub(crate) fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
     if is_main_thread() {
         // (a pool for the objects AppKit hands back for a moment, freed when it ends)
         return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| autoreleasepool(|_| f()))).ok();
@@ -156,7 +156,7 @@ fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
 }
 
 /// Run `f` on the main thread later (now, if this is the main thread)
-fn on_main_later(f: impl FnOnce() + Send + 'static) {
+pub(crate) fn on_main_later(f: impl FnOnce() + Send + 'static) {
     if is_main_thread() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
         return;
@@ -192,21 +192,21 @@ pub fn run_app(f: impl FnOnce() + Send + 'static) -> ! {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGPoint {
-    x: f64,
-    y: f64,
+pub(crate) struct CGPoint {
+    pub x: f64,
+    pub y: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGSize {
-    width: f64,
-    height: f64,
+pub(crate) struct CGSize {
+    pub width: f64,
+    pub height: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGRect {
-    origin: CGPoint,
-    size: CGSize,
+pub(crate) struct CGRect {
+    pub origin: CGPoint,
+    pub size: CGSize,
 }
 // how these look to Objective-C (msg_send! checks it)
 unsafe impl objc2::Encode for CGPoint {
@@ -226,6 +226,9 @@ unsafe extern "C" {
     fn CGDisplayIsAsleep(display: u32) -> u32;
     /// the Metal device driving a display (+1: ours to release)
     fn CGDirectDisplayCopyCurrentMetalDevice(display: u32) -> *mut AnyObject;
+    fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
+    fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> f64;
+    fn CGDisplayModeRelease(mode: *mut c_void);
 }
 // AppKit itself is linked by objc2's class! lookups at run time; the
 // framework must still be loaded, which this does
@@ -234,9 +237,9 @@ unsafe extern "C" {}
 
 const DESKTOP_WINDOW_LEVEL_KEY: i32 = 2; // kCGDesktopWindowLevelKey
 // NSWindowCollectionBehavior bits
-const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
-const STATIONARY: usize = 1 << 4;
-const IGNORES_CYCLE: usize = 1 << 6;
+pub(crate) const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+pub(crate) const STATIONARY: usize = 1 << 4;
+pub(crate) const IGNORES_CYCLE: usize = 1 << 6;
 
 /// An NSString as a Rust String
 unsafe fn rust_string(s: *mut AnyObject) -> Option<String> {
@@ -255,7 +258,7 @@ unsafe fn ns_string(s: &CStr) -> *mut AnyObject {
 /// One of our windows: an NSWindow, kept alive by this. Only ever touched on
 /// the main thread (moved there to be closed), which is what makes sending
 /// it to other threads all right.
-struct Window(Retained<AnyObject>);
+pub(crate) struct Window(pub(crate) Retained<AnyObject>);
 unsafe impl Send for Window {}
 
 /// What the main thread made for one monitor: its window, the surface wgpu
@@ -269,11 +272,37 @@ struct Made {
     display: u32,
     /// its screen's scale (backingScaleFactor)
     scale: f64,
+    /// its screen's refresh rate, Hz (0: unknown)
+    hz: f64,
+}
+
+/// A screen's refresh rate in Hz, 0 when macOS doesn't say. NSScreen's
+/// maximumFramesPerSecond (macOS 12+, 120 on a ProMotion screen), else the
+/// display mode's (which is 0 for many built-in screens). Main thread.
+unsafe fn refresh_hz(screen: *mut AnyObject, display: u32) -> f64 {
+    unsafe {
+        if !screen.is_null() {
+            let asks: bool = msg_send![&*screen, respondsToSelector: objc2::sel!(maximumFramesPerSecond)];
+            if asks {
+                let fps: isize = msg_send![&*screen, maximumFramesPerSecond];
+                if fps > 1 {
+                    return fps as f64;
+                }
+            }
+        }
+        let mode = CGDisplayCopyDisplayMode(display);
+        if mode.is_null() {
+            return 0.0;
+        }
+        let hz = CGDisplayModeGetRefreshRate(mode);
+        CGDisplayModeRelease(mode);
+        if hz > 1.0 { hz } else { 0.0 }
+    }
 }
 
 /// The height of the main screen, points: AppKit's y runs up from its bottom,
 /// Tauri's (and CoreGraphics') down from its top. Main thread.
-unsafe fn primary_height() -> f64 {
+pub(crate) unsafe fn primary_height() -> f64 {
     unsafe {
         let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
         if screens.is_null() {
@@ -406,6 +435,7 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
         let screen: *mut AnyObject = msg_send![&*window, screen];
         let display = display_id(screen);
         let scale: f64 = if screen.is_null() { s } else { msg_send![&*screen, backingScaleFactor] };
+        let hz = refresh_hz(screen, display);
         let surface = if forced("surface") {
             Err("AFTERGLOW_FAIL".to_string())
         } else {
@@ -418,7 +448,7 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
         };
         let window = Window(window);
         match surface {
-            Ok(surface) => Ok(Made { window, surface, frame, display, scale }),
+            Ok(surface) => Ok(Made { window, surface, frame, display, scale, hz }),
             Err(e) => {
                 close_here(vec![window]);
                 Err(format!("a wallpaper window can't be drawn into: {e}"))
@@ -459,7 +489,7 @@ fn close_here(windows: Vec<Window>) {
 }
 
 /// Close windows from any thread (on the main thread, now or soon)
-fn close_windows(windows: Vec<Window>) {
+pub(crate) fn close_windows(windows: Vec<Window>) {
     if !windows.is_empty() {
         on_main_later(move || close_here(windows));
     }
@@ -514,7 +544,7 @@ impl Walls {
         for m in made {
             windows.push(Window(m.window.0.clone()));
             theirs.push(m.window);
-            parts.push(Part { surface: m.surface, frame: m.frame, display: m.display, scale: m.scale });
+            parts.push(Part { surface: m.surface, frame: m.frame, display: m.display, scale: m.scale, hz: m.hz });
         }
         let status = Arc::new(Mutex::new(Status::Starting));
         let shared = status.clone();
@@ -524,6 +554,7 @@ impl Walls {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, instance, parts)));
             // (the surfaces are gone by now: they were run's)
             close_windows(theirs);
+            crate::report::ended();
             let reason = match result {
                 Ok(Ok(())) => String::new(),
                 Ok(Err(e)) => e,
@@ -629,6 +660,7 @@ struct Part {
     frame: CGRect,
     display: u32,
     scale: f64,
+    hz: f64,
 }
 
 /// One monitor's window and what draws into it
@@ -776,6 +808,11 @@ pub fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Res
 fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>, instance: wgpu::Instance, parts: Vec<Part>) -> Result<(), String> {
     let Calls { seen: on_seen, state, act, toggle } = calls;
     let (adapter, device, queue) = device(&instance, parts.first().map(|p| &p.surface))?;
+    // the main screen's refresh rate, as on Windows (the first screen's if it isn't one of ours)
+    let main = unsafe { CGMainDisplayID() };
+    let main_hz = parts.iter().find(|p| p.display == main).or(parts.first()).map_or(0.0, |p| p.hz);
+    // Settings' pictures draw on this device while the walls have it (no second one)
+    let _shared = crate::offscreen::ShareWalls::new(crate::headless::Headless::of(&adapter, &device, &queue));
     // the device lost (a GPU unplugged, a driver crash): the walls end and the app decides what next
     let lost = Arc::new(AtomicBool::new(false));
     let flag = lost.clone();
@@ -823,11 +860,14 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     if options.stats {
         println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
     }
+    crate::report::drawing(crate::report::Drawing { cpu: false, on: adapter.get_info().name, why: String::new(), monitors: monitors.len(), cpu_rate: None });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(adapter.get_info().name);
 
     let start = Instant::now();
     let mut fps = options.fps;
-    let rate = |fps: u32, scene: &Scene| Duration::from_secs_f64(1.0 / fps.clamp(1, scene.fps) as f64);
+    // frames a whole number of the main screen's refreshes apart (motion.rs)
+    let hz = main_hz;
+    let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, scene.fps), hz);
     let mut step = rate(fps, scene);
     let mut apps = Apps::default();
     let mut paused = vec![false; monitors.len()];

@@ -1,6 +1,7 @@
 // Settings → performance: is each monitor's wallpaper running, and if not, why;
 // the Pause switch; the rules that pause it; frame rate, OLED care and
-// rendering. Refreshed every 2 s while the page is open (host.rs power_state).
+// rendering. Refreshed every 2 s while the page is open (host.rs power_state,
+// and extras.rs wall_drawing: what draws the native walls, WS2-6).
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const setText = (el, text) => {
@@ -21,6 +22,7 @@ export function startPower({ invoke, inApp }) {
   const page = $("#page-performance");
   const note = $("#power-note");
   let state = null;
+  let drawing = null; // the native walls' report, or null (web wallpapers)
 
   $("#pause-now").addEventListener("click", () =>
     invoke("set_paused", { on: !state?.paused })
@@ -48,7 +50,14 @@ export function startPower({ invoke, inApp }) {
     $("#battery-rule").hidden = !state.has_battery;
     $("#awake-battery-row").hidden = !state.has_battery;
     setText($("#battery-also"), state.os === "macos" ? "and in Low Power Mode" : "");
-    // what really draws each monitor, as the wallpapers report it
+    // what really draws: the native walls say for every monitor at once, the
+    // card's name, or why the CPU; web wallpapers each report their own
+    if (drawing) {
+      const n = drawing.monitors > 1 ? ` (all ${drawing.monitors} monitors)` : "";
+      setText($("#running"), drawing.renderer === "gpu" ? `GPU, ${drawing.on}${n}` : `CPU${n}: ${drawing.why || "no usable graphics card"}`);
+      $("#running").className = drawing.renderer === "gpu" ? "on" : "";
+      return;
+    }
     const kinds = state.screens.map((s, i) => [i, s.renderer]).filter(([, r]) => r);
     const same = kinds.length && kinds.every(([, r]) => r === kinds[0][1]);
     const word = (r) => (r === "gpu" ? "GPU" : "CPU");
@@ -59,7 +68,7 @@ export function startPower({ invoke, inApp }) {
   async function refresh(always = false) {
     if (page.hidden && always !== true) return;
     try {
-      state = await invoke("power_state");
+      [state, drawing] = await Promise.all([invoke("power_state"), invoke("wall_drawing").catch(() => null)]);
       document.documentElement.dataset.os = state.os;
       paint();
     } catch (e) {

@@ -16,6 +16,7 @@
 //   endpoint.rs  the local endpoint for signals (POST 127.0.0.1:47811/signal)
 //   connectors/  watchers that turn other apps' activity into signals
 //   extras.rs    wallpaper rotation and saving a still as a PNG
+//   previews.rs  Settings' wallpaper cards drawn natively (stills, the one under the cursor live)
 //   updates.rs   in-app updates: daily check, the tray line, restart to update
 //   platform/    the per-OS part of putting a window behind the desktop icons
 //   logfile.rs   the log (afterglow.log in the settings folder) and the alog! macro
@@ -37,6 +38,7 @@ mod nativewall;
 mod jobs;
 mod nowplaying;
 mod platform;
+mod previews;
 mod settings;
 mod signals;
 mod tray;
@@ -44,7 +46,8 @@ mod updates;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    logfile::init(env!("CARGO_PKG_VERSION"));
+    let context = tauri::generate_context!();
+    logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
     tauri::Builder::default()
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
@@ -116,6 +119,17 @@ pub fn run() {
             connectors::steam::set_steam,
             extras::save_png,
             extras::save_still,
+            extras::wall_drawing,
+            previews::card_still,
+            previews::card_live,
+            previews::card_frame,
+            previews::card_live_stop,
+            previews::clock_styles,
+            previews::corners_live,
+            previews::corners_event,
+            previews::corners_state,
+            previews::corners_arrange,
+            previews::corners_frame,
             extras::open_stills_folder,
             extras::open_link,
             extras::set_clock,
@@ -153,6 +167,7 @@ pub fn run() {
             nowplaying::start(app.handle());
             calendar::start(app.handle());
             updates::start(app.handle());
+            tray::repoint_autostart(app.handle());
             // the first start after installing: Settings opens on the setup
             if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
                 tray::show_settings_on(app.handle(), "welcome");
@@ -160,7 +175,7 @@ pub fn run() {
             tray::READY.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building afterglow")
         .run(|app, event| match event {
             // Windows closing (Settings, or the wallpapers while monitors are

@@ -69,7 +69,7 @@ REPORT="$OUT/report.md"
 RESULTS="$OUT/results.txt"   # one line per check: PASS|FAIL|INFO <tab> name <tab> note
 : > "$RESULTS"
 SUPPORT="$HOME/Library/Application Support"
-LOG="$SUPPORT/com.wajenaqv.afterglow/afterglow.log"   # the log is always here, whatever the identifier (logfile.rs)
+LOG="$SUPPORT/$ID/afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 TEST_DIR="$SUPPORT/$ID"
 STORE="$SUPPORT/com.apple.wallpaper/Store/Index.plist"
 EXE="$ROOT/src-tauri/target/release/afterglow"

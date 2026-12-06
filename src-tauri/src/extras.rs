@@ -6,6 +6,8 @@
 //              Pictures/AfterGlow
 //   save_png   the same for a still the Settings page rendered itself (the web
 //              wallpapers, while they still exist)
+//   wall_drawing  what draws the native walls now: the graphics card (its
+//              name) or the CPU, and why (Settings → performance, WS2-6)
 
 use std::sync::Mutex;
 use std::thread;
@@ -174,7 +176,8 @@ pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String
 fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Result<(Vec<u8>, String), String> {
     use afterglow_native::offscreen::{self, Drawn, Offscreen};
     let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let shot = Offscreen::new().still(id, &opts, w, h, scale, at)?;
+    // on the walls' graphics device (or the CPU) if it can; else a device for this one still
+    let shot = Offscreen::on_walls().still(id, &opts, w, h, scale, at).or_else(|_| Offscreen::new().still(id, &opts, w, h, scale, at))?;
     let on = match shot.on {
         Drawn::Gpu(card) => card,
         Drawn::Cpu => "CPU".into(),
@@ -185,6 +188,34 @@ fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Res
 #[cfg(not(any(windows, target_os = "macos")))]
 fn draw_still(_id: &str, _query: &str, _w: u32, _h: u32, _scale: f32, _at: f64) -> Result<(Vec<u8>, String), String> {
     Err("no native wallpapers on this system".into())
+}
+
+/// What draws the native walls (Settings → performance)
+#[derive(Serialize)]
+pub struct WallDrawing {
+    /// "gpu" or "cpu"
+    pub renderer: &'static str,
+    /// the graphics card's name, or "CPU"
+    on: String,
+    /// why the CPU draws; "" on the graphics card
+    why: String,
+    /// how many monitors the walls draw
+    monitors: usize,
+}
+
+/// What draws the native walls now; null while they don't draw (web
+/// wallpapers, or starting)
+#[tauri::command]
+pub fn wall_drawing() -> Option<WallDrawing> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        if !crate::nativewall::mode() {
+            return None;
+        }
+        afterglow_native::report::now().map(|d| WallDrawing { renderer: if d.cpu { "cpu" } else { "gpu" }, on: d.on, why: d.why, monitors: d.monitors })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    None
 }
 
 fn base36(mut n: u64) -> String {
