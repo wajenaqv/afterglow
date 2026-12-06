@@ -153,7 +153,7 @@ bun run tauri dev      # run with hot reload
 bun run tauri build    # build an installer / app bundle
 ```
 
-Ideas and bugs are welcome in [issues](https://github.com/wajenaqv/afterglow/issues).
+Ideas and bugs are welcome in [issues](https://github.com/wajenaqv/afterglow/issues), and new wallpapers in pull requests: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <br>
 
