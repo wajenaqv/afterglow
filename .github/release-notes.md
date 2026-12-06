@@ -9,7 +9,7 @@ AfterGlow draws its wallpapers itself now. Until 0.1.25 each wallpaper was a web
 - **Settings previews:** the wallpaper cards and the first-run step show a still of each wallpaper, and the one under your cursor moves. AfterGlow draws them itself, so Settings no longer loads every wallpaper to show them.
 - **Edge light:** drawn by AfterGlow too, without a browser window per monitor.
 
-<!-- Mac: built for the Mac, not yet run on one. Either leave it out of the notes, or keep this line:
+<!-- Mac: built for the Mac, not yet run on one. Owner (2026-12-07): decide after the Mac run (WS4-9): say it's tested on a Mac, or keep this line:
 - **On a Mac:** the new drawing is built for the Mac too, but it's had less testing there than on Windows. If anything looks wrong, the way back below works on a Mac as well.
 -->
 
@@ -34,7 +34,7 @@ Easiest: paste this into PowerShell. It downloads the installer below, installs 
 irm https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.ps1 | iex
 ```
 
-Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. 0.2.0 is a new installer, so Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask. <!-- owner: not tried on a real update yet -->
+Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. 0.2.0 is a new installer, so Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask. <!-- owner (2026-12-07): test it first: an in-app update from 0.1.25 to a 0.2.0 build through a local update feed (WS9-7) -->
 
 ### macOS (Apple Silicon and Intel)
 
