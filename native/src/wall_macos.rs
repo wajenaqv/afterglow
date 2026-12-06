@@ -905,7 +905,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
             return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
         }
-        let t = now + 20.0;
+        let t = crate::motion::scene_time(now);
+        apps.quiet = crate::motion::reduced();
         apps.tidy(now);
         let mut over = None;
         let gpu = Gpu { device: &device, queue: &queue };
@@ -974,7 +975,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             println!("{:.1} s: {:.2} ms a frame, {footprint:.0} MB footprint, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
             (report, frames, busy) = (Instant::now(), 0, Duration::ZERO);
         }
-        next += step;
+        next += crate::motion::frame_step(step);
         let after = Instant::now();
         if next > after {
             std::thread::sleep(next - after);

@@ -115,6 +115,7 @@ pub fn run() {
             connectors::steam::steam_state,
             connectors::steam::set_steam,
             extras::save_png,
+            extras::save_still,
             extras::open_stills_folder,
             extras::open_link,
             extras::set_clock,

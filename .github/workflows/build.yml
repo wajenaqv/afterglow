@@ -46,6 +46,11 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # native/src/wallcolours.rs is made from src/wallpapers/palettes.js (WS8-2):
+      # a palette changed without making it again fails here
+      - name: wallpaper colours up to date
+        run: bun run colours -- --check
+
       # Unsigned builds: fine for personal use (v1). Signing comes later if ever public.
       - run: bun run tauri build ${{ matrix.args }}
 

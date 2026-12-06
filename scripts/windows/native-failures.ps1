@@ -21,7 +21,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Identifier = "com.wajenaqv.afterglow.nativetest",
     [int]$Port = 47833,
-    [string[]]$Cases = @("none", "adapter", "software-only", "device", "layer", "window", "surface", "panic-start", "panic", "lost"),
+    [string[]]$Cases = @("none", "adapter", "software-only", "device", "layer", "window", "surface", "panic-start", "panic", "lost", "explorer"),
     [int]$Timeout = 40,
     # the copy's saved wallpaper for this run (put back afterwards); jellyfish has no CPU version
     [string]$Wallpaper = "",
@@ -49,6 +49,8 @@ $expect = @{
     "panic-start"   = @("PANIC in thread afterglow walls") + $starting;
     "panic"         = @("native wall drawing on", "PANIC in thread afterglow walls", "drawing it again") + $repeats[3..4];
     "lost"          = $repeats;
+    # Explorer restarting (forced: the walls act as if their windows went): never a failure, drawn again once the desktop is there
+    "explorer"      = @("native wall drawing on", "drawing again once the desktop is back", "the desktop is back: drawing the walls again", "drawn natively", "drawing again once the desktop is back");
 }
 if ($Cpu) {
     $onCpu = @("native wall drawing on the CPU \(")

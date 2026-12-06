@@ -556,7 +556,9 @@ pub fn show_wallpaper(app: &AppHandle) {
     }
     if native {
         let fps = app.state::<Host>().settings.lock().unwrap().fps;
-        crate::nativewall::scene(&showing.wall, &showing.query, fps);
+        if !crate::nativewall::scene(&showing.wall, &showing.query, fps) {
+            rebuild(app);
+        }
         return;
     }
     emit_to_walls(app, "wallpaper", showing);

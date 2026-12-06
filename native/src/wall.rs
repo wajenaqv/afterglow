@@ -131,11 +131,32 @@ pub fn cpu_can_draw(scene: &str, opts: &Opts) -> bool {
 /// graphics card; the CPU's frames are always 0x00RRGGBB, see cpu::Frame)
 const CPU_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
+/// Why the walls ended when Explorer restarted: its desktop windows, and
+/// ours inside them, are gone. The app draws them again once the new
+/// desktop is there (`desktop_ready`), without counting it as a failure.
+pub const DESKTOP_RESTARTED: &str = "the desktop restarted (Explorer)";
+
+/// Is there a desktop to draw behind (Progman and its wallpaper layer)? Asking
+/// makes Explorer create the layer if it hasn't yet.
+pub fn desktop_ready() -> bool {
+    wallpaper_layer().is_some()
+}
+
+/// The main screen's refresh rate in Hz (0 when Windows doesn't say)
+fn refresh_hz() -> f64 {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    // SAFETY: a null device name means the main screen; mode is sized as Windows expects
+    let ok = unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    if ok.as_bool() && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency as f64 } else { 0.0 }
+}
+
 /// AFTERGLOW_FAIL=<what>[,<what>…] makes one step fail on purpose, to test what
 /// the app does then. What can fail:
 ///   adapter        no graphics adapter at all
 ///   software-only  only Windows' software adapter (a PC without a graphics card)
 ///   device         the graphics device can't be made
+///   explorer       after 3 s, as if Explorer had restarted (the windows gone)
 ///   layer          the desktop's wallpaper layer (WorkerW) isn't there
 ///   window         a wallpaper window can't be made
 ///   surface        a window can't be drawn into
@@ -529,7 +550,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
 
         let start = Instant::now();
         let mut fps = options.fps;
-        let rate = |fps: u32, scene: &Scene| Duration::from_secs_f64(1.0 / fps.clamp(1, scene.fps) as f64);
+        // whole screen refreshes of the main screen (Fifo presents on a refresh)
+        let hz = refresh_hz();
+        let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, scene.fps), hz);
         let mut step = rate(fps, scene);
         let mut apps = Apps::default();
         let mut paused = vec![false; monitors.len()];
@@ -594,11 +617,15 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             if now > 3.0 && forced("panic") {
                 panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
             }
+            if options.behind_icons && (monitors.iter().any(|m| !IsWindow(Some(m.hwnd)).as_bool()) || (now > 3.0 && forced("explorer"))) {
+                return Err(DESKTOP_RESTARTED.into());
+            }
             if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
                 // the windows go when the thread ends
                 return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
             }
-            let t = now + 20.0;
+            let t = crate::motion::scene_time(now);
+            apps.quiet = crate::motion::reduced();
             apps.tidy(now);
             let mut over = None;
             let gpu = Gpu { device: &device, queue: &queue };
@@ -657,7 +684,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 println!("{:.1} s: {:.2} ms a frame, {private:.0} MB private, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
                 (report, frames, busy) = (Instant::now(), 0, Duration::ZERO);
             }
-            next += step;
+            next += crate::motion::frame_step(step);
             let after = Instant::now();
             if next > after {
                 std::thread::sleep(next - after);
@@ -758,7 +785,8 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
 
     let start = Instant::now();
     let mut fps = options.fps;
-    let rate = |fps: u32, scene: &Scene| Duration::from_secs_f64(1.0 / fps.clamp(1, cpu_fps(scene)) as f64);
+    let hz = refresh_hz();
+    let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, cpu_fps(scene)), hz);
     let mut step = rate(fps, scene);
     let mut apps = Apps::default();
     let mut paused = vec![false; monitors.len()];
@@ -830,7 +858,12 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         if now > 3.0 && forced("panic") {
             panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
         }
-        let t = now + 20.0;
+        // SAFETY: IsWindow only looks the handle up
+        if options.behind_icons && (monitors.iter().any(|m| !unsafe { IsWindow(Some(m.hwnd)) }.as_bool()) || (now > 3.0 && forced("explorer"))) {
+            return Err(DESKTOP_RESTARTED.into());
+        }
+        let t = crate::motion::scene_time(now);
+        apps.quiet = crate::motion::reduced();
         apps.tidy(now);
         let mut over = None;
         let corners = overlay.active();
@@ -880,7 +913,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
             println!("{:.1} s: {:.2} ms a frame, CPU {load:.1}% of one core, {private:.0} MB private, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
             (report, frames, busy, cpu_then) = (Instant::now(), 0, Duration::ZERO, used);
         }
-        next += step;
+        next += crate::motion::frame_step(step);
         let after = Instant::now();
         if next > after {
             std::thread::sleep(next - after);

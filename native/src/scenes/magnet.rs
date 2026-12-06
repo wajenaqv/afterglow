@@ -11,7 +11,8 @@
 
 use super::strands::Strands;
 use super::techy::{self, Rgb, rgb64};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use crate::apps::Apps;
 use crate::noise::sstep;
@@ -58,6 +59,12 @@ struct Magnet {
 }
 
 pub fn magnet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make(Some(gpu), to, opts)
+}
+pub fn magnet_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts))
+}
+fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // palettes.js MAGNET: the two kinds of pole
     let (plus, minus) = match opts.get("tint").map(String::as_str) {
         Some("cool") => (c(110, 235, 225), c(90, 120, 255)),
@@ -100,6 +107,16 @@ fn dir_at(poles: &[Pole], x: f64, y: f64) -> Option<(f64, f64)> {
 
 impl Painter for Magnet {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Magnet {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, a, apps) = (look.t, look.now, self.strands.aspect, look.apps);
         let s = if a < 1.0 { 0.66 } else { 1.0 }; // a portrait screen: everything a little smaller
         let first_frame = self.last_t.is_none();
@@ -237,7 +254,7 @@ impl Painter for Magnet {
                 }
             }
         }
-        self.strands.end(gpu, target, t as f32);
+        self.strands.end(out, t as f32);
         techy::over(look.cursor, self.strands.h, &apps.waiting, |w| place(w.i, t, a), 0.08).map(|w| w.source.clone())
     }
 }
