@@ -20,6 +20,9 @@ You can build a wallpaper with `bun run dev` alone: open `http://localhost:5173/
 
 ## Adding a wallpaper
 
+> [!NOTE]
+> AfterGlow 0.2.0 moves the wallpapers to a native renderer. You only need to write the web version described here: once your wallpaper is merged, it gets ported to native for you.
+
 ### What makes an AfterGlow wallpaper
 
 - **Calm.** It sits behind someone's work all day. One subject on black, few colours, slow motion. If it catches your eye while you're reading, it's too busy.
