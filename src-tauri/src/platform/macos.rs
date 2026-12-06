@@ -516,7 +516,8 @@ fn visible_frames() -> Vec<(CGRect, CGRect)> {
     }
     let mut out: Vec<(CGRect, CGRect)> = Vec::new();
     unsafe {
-        if pthread_main_np() != 0 {
+        // as in running_apps: no main queue to hop to in a test
+        if cfg!(test) || pthread_main_np() != 0 {
             return visible_frames_here();
         }
         dispatch_sync_f(&_dispatch_main_q, &mut out as *mut _ as *mut c_void, work);
@@ -955,7 +956,9 @@ pub fn running_apps() -> Vec<crate::awake::RunningApp> {
     }
     let mut out: Vec<crate::awake::RunningApp> = Vec::new();
     unsafe {
-        if pthread_main_np() != 0 {
+        // In a test nothing runs the main queue (libtest parks the main
+        // thread), so a hop there would wait forever: read here instead.
+        if cfg!(test) || pthread_main_np() != 0 {
             return running_apps_here();
         }
         dispatch_sync_f(&_dispatch_main_q, &mut out as *mut _ as *mut c_void, work);
