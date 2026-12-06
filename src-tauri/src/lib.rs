@@ -44,7 +44,8 @@ mod updates;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    logfile::init(env!("CARGO_PKG_VERSION"));
+    let context = tauri::generate_context!();
+    logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
     tauri::Builder::default()
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
@@ -161,7 +162,7 @@ pub fn run() {
             tray::READY.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building afterglow")
         .run(|app, event| match event {
             // Windows closing (Settings, or the wallpapers while monitors are

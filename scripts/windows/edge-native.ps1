@@ -22,7 +22,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 $dir = Join-Path $env:APPDATA $Identifier
 $settings = Join-Path $dir "settings.json"
 if (-not (Test-Path $settings)) {

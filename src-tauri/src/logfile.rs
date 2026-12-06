@@ -5,7 +5,9 @@
 // The installed app has no console, so this is the only record of what it
 // did. A panic is written with where it happened and a backtrace; quitting
 // and exiting are written too, so a log that just stops means the app was
-// killed or crashed hard. Over 1 MB at start, the log moves to
+// killed or crashed hard. A test copy built with another identifier logs in
+// its own folder ($APPDATA<identifier>), so copies running side by side
+// don't mix their lines. Over 1 MB at start, the log moves to
 // afterglow.old.log (one old copy kept).
 
 use std::fs::{self, File, OpenOptions};
@@ -25,19 +27,19 @@ macro_rules! alog {
 
 /// The settings folder (the same one Tauri's app_config_dir gives), found
 /// without an AppHandle so the log starts before anything else
-fn folder() -> Option<PathBuf> {
+fn folder(identifier: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
     let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(not(any(windows, target_os = "macos")))]
     let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"));
-    base.map(|b| b.join("com.wajenaqv.afterglow"))
+    base.map(|b| b.join(identifier))
 }
 
 /// Open the log (call first thing) and catch panics into it
-pub fn init(version: &str) {
-    if let Some(dir) = folder() {
+pub fn init(version: &str, identifier: &str) {
+    if let Some(dir) = folder(identifier) {
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("afterglow.log");
         if fs::metadata(&path).map(|m| m.len() > MAX_BYTES).unwrap_or(false) {

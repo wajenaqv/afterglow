@@ -561,6 +561,9 @@ pub fn show_wallpaper(app: &AppHandle) {
         }
         return;
     }
+    // said in the log like a native switch, so tests can tell it happened
+    let why = crate::nativewall::why_web(&showing.wall, &showing.query).unwrap_or_default();
+    crate::alog!("afterglow: web wallpaper switched to {} ({why})", showing.wall);
     emit_to_walls(app, "wallpaper", showing);
 }
 

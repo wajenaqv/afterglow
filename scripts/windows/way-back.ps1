@@ -19,7 +19,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+# 0.1.24 always logs in the main folder; 0.2.0 in the identifier's own (logfile.rs)
+$oldLog = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$newLog = Join-Path $env:APPDATA "$Identifier\afterglow.log"
 $dir = Join-Path $env:APPDATA $Identifier
 $settings = Join-Path $dir "settings.json"
 $work = Join-Path $env:TEMP "afterglow-way-back"
@@ -38,6 +40,7 @@ function Restore-Desktop {
 # Runs one copy: start, wait, choose a wallpaper over the endpoint (which
 # saves the settings), stop. Returns the log lines it wrote.
 function Invoke-Copy($exe, $wallpaper, $name) {
+    $log = if ($exe -eq $Old) { $oldLog } else { $newLog }
     $from = if (Test-Path $log) { (Get-Content $log).Count } else { 0 }
     $env:AFTERGLOW_PORT = "$Port"
     $p = Start-Process -FilePath $exe -PassThru

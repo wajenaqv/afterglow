@@ -26,8 +26,7 @@
 # then pass src-tauri\target\release\afterglow.exe (or a copy of it) here.
 # Its settings are set for the run (pause rules off, jobs on) and put back.
 #
-# The log is always %APPDATA%\com.wajenaqv.afterglow\afterglow.log, whatever
-# the identifier (logfile.rs folder()). Started from the Claude app, APPDATA
+# The log is %APPDATA%\<identifier>\afterglow.log (each copy its own). Started from the Claude app, APPDATA
 # is its package copy of Roaming, so your own AfterGlow writes elsewhere; the
 # script reads only the lines written after it starts the copy.
 #
@@ -49,7 +48,7 @@ $ErrorActionPreference = "Stop"
 $Steps = @($Steps -split ","); $Wallpapers = @($Wallpapers -split "," | Where-Object { $_ })
 $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 # the wallpaper the copy starts on and comes back to: one with a native
 # version on the path tested (radar has a CPU version; jellyfish not yet)
 $homeWall = if ($Renderer -eq "cpu") { "radar" } else { "jellyfish" }
