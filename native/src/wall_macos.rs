@@ -128,13 +128,13 @@ unsafe extern "C" {
     fn pthread_main_np() -> i32;
 }
 
-fn is_main_thread() -> bool {
+pub(crate) fn is_main_thread() -> bool {
     unsafe { pthread_main_np() != 0 }
 }
 
 /// Run `f` on the main thread and wait for its answer. None: it panicked
 /// (a panic must not cross back through the C call; it's caught there).
-fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
+pub(crate) fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
     if is_main_thread() {
         // (a pool for the objects AppKit hands back for a moment, freed when it ends)
         return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| autoreleasepool(|_| f()))).ok();
@@ -156,7 +156,7 @@ fn on_main<R: Send, F: FnOnce() -> R + Send>(f: F) -> Option<R> {
 }
 
 /// Run `f` on the main thread later (now, if this is the main thread)
-fn on_main_later(f: impl FnOnce() + Send + 'static) {
+pub(crate) fn on_main_later(f: impl FnOnce() + Send + 'static) {
     if is_main_thread() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
         return;
@@ -192,21 +192,21 @@ pub fn run_app(f: impl FnOnce() + Send + 'static) -> ! {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGPoint {
-    x: f64,
-    y: f64,
+pub(crate) struct CGPoint {
+    pub x: f64,
+    pub y: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGSize {
-    width: f64,
-    height: f64,
+pub(crate) struct CGSize {
+    pub width: f64,
+    pub height: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct CGRect {
-    origin: CGPoint,
-    size: CGSize,
+pub(crate) struct CGRect {
+    pub origin: CGPoint,
+    pub size: CGSize,
 }
 // how these look to Objective-C (msg_send! checks it)
 unsafe impl objc2::Encode for CGPoint {
@@ -237,9 +237,9 @@ unsafe extern "C" {}
 
 const DESKTOP_WINDOW_LEVEL_KEY: i32 = 2; // kCGDesktopWindowLevelKey
 // NSWindowCollectionBehavior bits
-const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
-const STATIONARY: usize = 1 << 4;
-const IGNORES_CYCLE: usize = 1 << 6;
+pub(crate) const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+pub(crate) const STATIONARY: usize = 1 << 4;
+pub(crate) const IGNORES_CYCLE: usize = 1 << 6;
 
 /// An NSString as a Rust String
 unsafe fn rust_string(s: *mut AnyObject) -> Option<String> {
@@ -258,7 +258,7 @@ unsafe fn ns_string(s: &CStr) -> *mut AnyObject {
 /// One of our windows: an NSWindow, kept alive by this. Only ever touched on
 /// the main thread (moved there to be closed), which is what makes sending
 /// it to other threads all right.
-struct Window(Retained<AnyObject>);
+pub(crate) struct Window(pub(crate) Retained<AnyObject>);
 unsafe impl Send for Window {}
 
 /// What the main thread made for one monitor: its window, the surface wgpu
@@ -302,7 +302,7 @@ unsafe fn refresh_hz(screen: *mut AnyObject, display: u32) -> f64 {
 
 /// The height of the main screen, points: AppKit's y runs up from its bottom,
 /// Tauri's (and CoreGraphics') down from its top. Main thread.
-unsafe fn primary_height() -> f64 {
+pub(crate) unsafe fn primary_height() -> f64 {
     unsafe {
         let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
         if screens.is_null() {
@@ -489,7 +489,7 @@ fn close_here(windows: Vec<Window>) {
 }
 
 /// Close windows from any thread (on the main thread, now or soon)
-fn close_windows(windows: Vec<Window>) {
+pub(crate) fn close_windows(windows: Vec<Window>) {
     if !windows.is_empty() {
         on_main_later(move || close_here(windows));
     }

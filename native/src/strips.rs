@@ -11,7 +11,7 @@
 //!
 //! One thread for every strip (a window's messages must be read on the thread
 //! that made it); the app talks to it through `Strips`, which ends the thread
-//! when dropped. The same API is meant for a Mac version (strips_macos.rs).
+//! when dropped. The Mac version (strips_macos.rs) has the same API.
 
 use crate::edge::{Canvas, Lights, Look};
 use std::collections::HashMap;
