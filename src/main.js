@@ -792,7 +792,7 @@ themeButtons.forEach((b) =>
 );
 
 // ---- the system wallpaper while AfterGlow runs (syswall.rs) ----
-const syswallButtons = $("#syswall button");
+const syswallButtons = [...document.querySelectorAll("#syswall button")];
 function showSyswall(mode) {
   syswallButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === mode)));
 }
