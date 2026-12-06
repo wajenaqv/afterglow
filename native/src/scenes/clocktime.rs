@@ -198,9 +198,30 @@ fn system_twelve() -> bool {
 }
 
 /// The place the time zone is named after ("Europe/Amsterdam" -> "amsterdam"), or nothing
+///
+/// From Windows' own ICU (a plain C call), not WinRT's Calendar: windows-rs
+/// keeps a WinRT class factory for the whole process, and one made on a walls
+/// thread that has since ended can point into a library COM has unloaded. The
+/// walls woken from sleep then crashed reading it (an access violation in the
+/// clock's scene, 2026-12-06). Loaded when needed (icu.dll since Windows 10
+/// 1903, icuin.dll before), so a Windows without it just shows no place.
 #[cfg(windows)]
 pub fn place() -> String {
-    let zone = windows::Globalization::Calendar::new().and_then(|c| c.GetTimeZone()).map(|z| z.to_string()).unwrap_or_default();
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::core::{s, w};
+    type DefaultZone = unsafe extern "C" fn(*mut u16, i32, *mut i32) -> i32;
+    let zone = unsafe {
+        let lib = LoadLibraryW(w!("icu.dll")).or_else(|_| LoadLibraryW(w!("icuin.dll")));
+        let call = lib.ok().and_then(|lib| GetProcAddress(lib, s!("ucal_getDefaultTimeZone")));
+        call.map(|f| {
+            let f: DefaultZone = std::mem::transmute(f);
+            let mut text = [0u16; 128];
+            let mut status = 0i32; // U_ZERO_ERROR; above zero is a failure
+            let n = f(text.as_mut_ptr(), text.len() as i32, &mut status);
+            if status > 0 || n <= 0 { String::new() } else { String::from_utf16_lossy(&text[..(n as usize).min(text.len())]) }
+        })
+    }
+    .unwrap_or_default();
     zone.rsplit('/').next().unwrap_or("").replace('_', " ").to_lowercase()
 }
 #[cfg(target_os = "macos")]
@@ -242,3 +263,20 @@ pub fn palette(opts: &Opts) -> [[f64; 3]; 2] {
 pub const BRAND: [[f64; 3]; 2] = [[255.0, 255.0, 255.0], [51.0, 255.0, 153.0]];
 /// brand.css --dim
 pub const BRAND_DIM: [f64; 3] = [77.0, 143.0, 110.0];
+
+#[cfg(test)]
+mod tests {
+    /// The zone's place, as the clock shows it ("dubai", "new york"), from any
+    /// thread, again and again (the WinRT way crashed on a later thread)
+    #[cfg(windows)]
+    #[test]
+    fn place_is_the_zone_city_from_any_thread() {
+        let first = super::place();
+        println!("place: {first:?}");
+        assert!(!first.contains('/') && !first.contains('_') && first == first.to_lowercase());
+        for _ in 0..3 {
+            let again = std::thread::spawn(super::place).join().unwrap();
+            assert_eq!(again, first);
+        }
+    }
+}

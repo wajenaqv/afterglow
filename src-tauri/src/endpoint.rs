@@ -24,6 +24,8 @@ pub const PORT: u16 = 47811;
 const MAX_BODY: u64 = 4096;
 /// A hook event can carry a whole tool result (dropped unread)
 const MAX_HOOK: u64 = 16 * 1024 * 1024;
+/// A request slower than this is logged
+const SLOW_MS: u128 = 250;
 
 /// (AFTERGLOW_PORT overrides it, to test a second copy beside a running one)
 fn port() -> u16 {
@@ -44,6 +46,7 @@ pub fn start(app: &AppHandle) {
     thread::spawn(move || {
         let json = Header::from_bytes("Content-Type", "application/json").unwrap();
         for mut req in server.incoming_requests() {
+            let took = std::time::Instant::now();
             let from_a_web_page = req.headers().iter().any(|h| h.field.equiv("Origin"));
             let reply = |status: u16, body: String| Response::from_string(body).with_status_code(status).with_header(json.clone());
             let response = if from_a_web_page {
@@ -94,7 +97,13 @@ pub fn start(app: &AppHandle) {
             } else {
                 reply(404, r#"{"error":"POST /signal, /command or /job"}"#.into())
             };
+            let (method, url) = (req.method().to_string(), req.url().to_string());
             let _ = req.respond(response);
+            // requests are answered one at a time: a slow one holds up the next
+            let ms = took.elapsed().as_millis();
+            if ms >= SLOW_MS {
+                crate::alog!("afterglow: endpoint: {method} {url} took {ms} ms");
+            }
         }
     });
 }
