@@ -16,6 +16,7 @@
 #   jobs        a job starting, needing you and ending
 #   pause       pause, a message held while paused and replayed on resume, toggle-pause
 #   sleep       every monitor covered by a window: the walls sleep, and wake when uncovered
+#   clockwake   the clock asleep, a message held, the wake: still running (a crash, 2026-12-06)
 #   alive       still running, no panic in the log
 # The copy is ended with Stop-Process at the end (Quit from the tray is on the
 # manual checklist) and Windows' own desktop picture put back.
@@ -39,7 +40,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Identifier = "com.wajenaqv.afterglow.apptest",
     [int]$Port = 47834,
-    [string[]]$Steps = @("start", "double", "wallpapers", "step", "signals", "jobs", "pause", "sleep", "alive"),
+    [string[]]$Steps = @("start", "double", "wallpapers", "step", "signals", "jobs", "pause", "sleep", "clockwake", "alive"),
     [ValidateSet("auto", "gpu", "cpu")][string]$Renderer = "auto",
     [string[]]$Wallpapers = @(),
     [int]$Timeout = 20,
@@ -357,6 +358,24 @@ try {
         } else {
             Add-Result "sleep" "covered: the walls sleep" $false "skipped: the desktop was already covered by other windows when it started"
         }
+    }
+
+    if ($Steps -contains "clockwake") {
+        # 2026-12-06: the clock, a message held while the walls slept, then the
+        # wake: the app died ~4 s after the replay (an access violation making
+        # the clock's scene: a WinRT factory cached on an ended walls thread)
+        if (-not ($Steps -contains "sleep")) { Stop-Copy; [void](Start-Copy $true); [void](Wait-Log @("drawn") 0 30) }
+        [void](Send-Command "wallpaper" "clock")
+        Start-Sleep -Seconds 3
+        $mark = Get-Mark
+        $cover = Start-Cover 15
+        $asleep = Wait-Log @("asleep: covered for 3 s") $mark 10
+        [void](Send-Post "/signal" @{ source = "whatsapp"; kind = "flash" })
+        $cover.WaitForExit(25000) | Out-Null
+        $back = Wait-Log @("awake as", "clock drawn natively", "you're back: replaying") $mark 15
+        Start-Sleep -Seconds 10
+        $how = if (-not $asleep.Count) { "the walls didn't sleep under the cover" } elseif ($script:proc.HasExited) { "ended with $($script:proc.ExitCode)" } else { $back | Select-Object -Last 1 }
+        Add-Result "clockwake" "the clock wakes with a held message and keeps running" ($asleep.Count -eq 1 -and $back.Count -eq 3 -and -not $script:proc.HasExited) $how
     }
 
     if ($Steps -contains "alive") {
