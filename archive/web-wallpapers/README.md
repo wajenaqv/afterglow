@@ -4,16 +4,15 @@ Reference only: nothing here is built, tested or shipped. Since 0.2.0 every
 wallpaper, the corners over it and the edge strips are drawn natively
 (`native/`, wgpu or the CPU), on Windows and macOS. This is the WebGL2 /
 canvas 2D code that drew them in webviews up to 0.1.x, kept so a native
-port can be checked against where it came from (owner, DEC-4, 2026-12-07:
-archive, not delete). Moved here in WS8-1.
+port can be checked against where it came from. Moved here for 0.2.0.
 
 | here | was | what it is |
 |---|---|---|
 | `wallpapers/*.html` | `wallpapers/` | one page per wallpaper, `host.html` (the wallpaper window: a frame per monitor) and `edge.html` (an edge strip) |
 | `src/wallpapers/*.js`, `wallpaper.css` | `src/wallpapers/` | the scenes and their two renderers (WebGL2 `*-gl.js`, canvas 2D), the shared parts (`common.js`, `waiting.js`, `gpu.js`, `glyph-atlas.js`, `oled.js`) and `host.js` |
-| `tools/references.html`, `references.js` | `tools/` | made the 0.1.24 reference stills in `test-references/` (WS10-2) |
+| `tools/references.html`, `references.js` | `tools/` | made the 0.1.24 reference stills in `test-references/` |
 | `tools/chrome-ink.js` | `tools/` | measured Chrome's ink per glyph for `native/src/ink.rs` |
-| `tools/edge-compare.js` | `tools/` | the edge strip's looks, web next to native (WS6-2) |
+| `tools/edge-compare.js` | `tools/` | the edge strip's looks, web next to native |
 | `vite.config.js` | `vite.config.js` | the build as it was: every page above as an input, and the dev server's reference-still plugin (`?__now`, `?__seed`, `?__virtual`, `?__dpr`) |
 
 What Settings still uses stayed in `src/wallpapers/`: `catalog.js`,

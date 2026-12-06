@@ -1,5 +1,3 @@
-<!-- DRAFT for 0.2.0 (not published). Numbers: docs/release-0.2.0-numbers.md (measured against 0.1.24); way back: docs/way-back-to-0.1.24.md, here naming 0.1.25. -->
-
 ### What's new
 
 AfterGlow draws its wallpapers itself now. Until 0.1.25 each wallpaper was a web page running in a hidden browser (WebView2 on Windows); in 0.2.0 the same wallpapers are drawn by AfterGlow's own code, straight on the graphics card. They look the same as before, ink included: every wallpaper was compared picture by picture against the web versions.
@@ -30,7 +28,7 @@ Easiest: paste this into PowerShell. It downloads the installer below, installs 
 irm https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.ps1 | iex
 ```
 
-Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. 0.2.0 is a new installer, so Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask. <!-- owner (2026-12-07): test it first (WS9-7). Tested 2026-12-07 through a local update feed, with a test copy 0.1.90 → 0.1.91 (own identifier, throwaway key): no SmartScreen, no warning, back on the new version in ~3 s with settings kept; the downloaded installer has no Mark of the Web. With the mark added by hand, Windows does hold it behind "Open File - Security Warning", so the sentence holds only because the updater's download is unmarked. Not tried: the real 0.1.25 → 0.2.0 pair. Details in docs/releasing.md. -->
+Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. 0.2.0 is a new installer, so Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask.
 
 ### macOS (Apple Silicon and Intel)
 

@@ -18,6 +18,22 @@ bun run sheets compare <id>   # a wallpaper drawn off screen, GPU and CPU side b
 
 How the app fits together: [docs/architecture.md](docs/architecture.md).
 
+### Running the tests
+
+CI runs the first four on every push and pull request, without a graphics card.
+
+| Command | What it checks |
+|---|---|
+| `cargo test --manifest-path src-tauri/Cargo.toml --lib` | the app's unit tests |
+| `bun run test:logic` | the wallpapers' logic: waiting apps, hover-to-dismiss on a simulated clock, corners layout, cursor mapping, old settings files |
+| `bun run test:pictures` | every wallpaper's stills, GPU and CPU, against the reference pictures ([test-references/README.md](test-references/README.md)) |
+| `bun run test:reactions` | messages, waiting apps and flashes drawn where and when they should be |
+| `bun run test:app -- -Exe <copy> -Identifier <id>` | Windows: a release build driven through the local endpoint (start, every wallpaper, signals, pause, quit) |
+| `bun run test:perf -- -Exe <copy> -Identifier <id>` | Windows: memory and CPU per wallpaper, to a CSV |
+| `bun run test:soak -- -Exe <copy> -Hours 24` | Windows: a long run, watching memory, handles and the log |
+
+For the last three, build a test copy with an identifier of its own, so it keeps its own settings and never hands over to your installed AfterGlow: `bun run tauri build --no-bundle --config '{"identifier":"com.wajenaqv.afterglow.mytest"}'`, then pass a copy of `src-tauri/target/release/afterglow.exe`. On a Mac, `scripts/macos/native-check.sh` runs the lot.
+
 ## Adding a wallpaper
 
 > [!NOTE]

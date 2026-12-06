@@ -474,5 +474,5 @@ mins=$(( ($(date +%s) - BEGAN + 59) / 60 ))
 echo
 echo "$pass passed, $fail failed, $mins min."
 echo "Report: $REPORT"
-echo "Next: the checks that need eyes, docs/macos-native-checklist.md"
+echo "Next: look at it on the desktop (behind the icons, every Space, hover, Quit)."
 [ "$fail" -eq 0 ]

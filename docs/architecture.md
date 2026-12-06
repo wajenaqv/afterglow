@@ -1,6 +1,6 @@
 # Architecture
 
-AfterGlow is a Tauri v2 app: Rust for the windows, tray and connectors, vanilla JS (Vite) for the wallpapers and Settings. Each file says more at the top.
+AfterGlow is a Tauri v2 app: Rust for the windows, tray, connectors and the wallpapers themselves (`native/`, drawn with wgpu or on the CPU), vanilla JS (Vite) for the Settings window. Each file says more at the top.
 
 ```
 src-tauri/src/

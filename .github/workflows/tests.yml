@@ -1,10 +1,10 @@
 name: tests
 
-# The test layers CI can run without a graphics card (WS10-10), on every push:
+# The tests CI can run without a graphics card, on every push:
 # Windows draws on its software adapter (WARP) and on the native CPU renderer;
 # the Mac runs the unit tests and the hover test (which skips itself when the
 # runner has no Metal device). The app's own unit tests run in build.yml.
-# See docs/checklists/README.md for every layer.
+# CONTRIBUTING.md ("Running the tests") lists every test command.
 
 on:
   push:
