@@ -41,7 +41,7 @@ drape__default__1920x1080__gpu__t40  # light x1.033, grid 3.2%: about 3.5% brigh
 drape__tint=green__1920x1080__gpu__t40  # light x1.032, grid 3.5%: about 3.5% brighter than the web
 drape__tint=grey__1920x1080__gpu__t40  # light x1.038, grid 4.4%: about 3.5% brighter than the web
 drape__tint=warm__1920x1080__gpu__t40  # light x1.034, grid 3.4%: about 3.5% brighter than the web
-impossible__object=stairs__1920x1080__gpu__t40  # light x0.959, grid 4.4%: stairs about 4% darker than the web
+impossible__object=stairs__1920x1080__gpu__t40  # light x0.959, grid 4.4%: glyph ink, not the shape: every face box is x0.93-0.97 the web's and the lights x1.0; faces, groove and gradients are the web's; the other objects are x0.977-0.988 (WS1)
 marble__tint=green__1920x1080__gpu__t40  # light x1.042, grid 4.4%: this tint brighter than the web
 marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web
 radar__default__1920x1080__gpu__t137  # light x1.039, grid 4.4%: 3-4% brighter than the web
