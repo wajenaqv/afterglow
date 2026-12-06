@@ -131,6 +131,17 @@ pub fn cpu_can_draw(scene: &str, opts: &Opts) -> bool {
 /// graphics card; the CPU's frames are always 0x00RRGGBB, see cpu::Frame)
 const CPU_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
+/// Why the walls ended when Explorer restarted: its desktop windows, and
+/// ours inside them, are gone. The app draws them again once the new
+/// desktop is there (`desktop_ready`), without counting it as a failure.
+pub const DESKTOP_RESTARTED: &str = "the desktop restarted (Explorer)";
+
+/// Is there a desktop to draw behind (Progman and its wallpaper layer)? Asking
+/// makes Explorer create the layer if it hasn't yet.
+pub fn desktop_ready() -> bool {
+    wallpaper_layer().is_some()
+}
+
 /// The main screen's refresh rate in Hz (0 when Windows doesn't say)
 fn refresh_hz() -> f64 {
     use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
@@ -145,6 +156,7 @@ fn refresh_hz() -> f64 {
 ///   adapter        no graphics adapter at all
 ///   software-only  only Windows' software adapter (a PC without a graphics card)
 ///   device         the graphics device can't be made
+///   explorer       after 3 s, as if Explorer had restarted (the windows gone)
 ///   layer          the desktop's wallpaper layer (WorkerW) isn't there
 ///   window         a wallpaper window can't be made
 ///   surface        a window can't be drawn into
@@ -595,6 +607,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             if now > 3.0 && forced("panic") {
                 panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
             }
+            if options.behind_icons && (monitors.iter().any(|m| !IsWindow(Some(m.hwnd)).as_bool()) || (now > 3.0 && forced("explorer"))) {
+                return Err(DESKTOP_RESTARTED.into());
+            }
             if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
                 // the windows go when the thread ends
                 return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
@@ -832,6 +847,10 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         let now = start.elapsed().as_secs_f64();
         if now > 3.0 && forced("panic") {
             panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
+        }
+        // SAFETY: IsWindow only looks the handle up
+        if options.behind_icons && (monitors.iter().any(|m| !unsafe { IsWindow(Some(m.hwnd)) }.as_bool()) || (now > 3.0 && forced("explorer"))) {
+            return Err(DESKTOP_RESTARTED.into());
         }
         let t = crate::motion::scene_time(now);
         apps.quiet = crate::motion::reduced();

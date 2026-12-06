@@ -56,6 +56,9 @@ mod imp {
     const MAX_FAILURES: usize = 3;
     /// The card the walls draw on has been logged (once per open)
     static LOGGED: AtomicBool = AtomicBool::new(false);
+    /// Explorer restarted and took the walls' windows with it: draw them again
+    /// once its new desktop is there (not a failure)
+    static DESKTOP_GONE: AtomicBool = AtomicBool::new(false);
     /// The walls have found no usable graphics card and draw on the CPU
     /// (Rendering on automatic). Kept until AfterGlow restarts: a wallpaper
     /// with no CPU version yet is then a web one, not a failure.
@@ -109,6 +112,15 @@ mod imp {
     /// again, natively or (after repeats, or a failure while starting) as web
     /// wallpapers. `rebuild` makes the wallpaper windows again.
     pub fn watch(rebuild: impl FnOnce()) {
+        #[cfg(windows)]
+        if DESKTOP_GONE.load(Ordering::Relaxed) {
+            if afterglow_native::wall::desktop_ready() {
+                DESKTOP_GONE.store(false, Ordering::Relaxed);
+                crate::alog!("afterglow: the desktop is back: drawing the walls again");
+                rebuild();
+            }
+            return;
+        }
         let ended = {
             let mut walls = WALLS.lock().unwrap();
             match walls.as_ref().map(|w| w.status()) {
@@ -127,6 +139,12 @@ mod imp {
         };
         let Some((reason, ran)) = ended else { return };
         let reason = if reason.is_empty() { "closed".to_string() } else { reason };
+        #[cfg(windows)]
+        if reason == afterglow_native::wall::DESKTOP_RESTARTED {
+            crate::alog!("afterglow: native wall stopped ({reason}): drawing again once the desktop is back");
+            DESKTOP_GONE.store(true, Ordering::Relaxed);
+            return;
+        }
         let again = ran && {
             let mut failures = FAILURES.lock().unwrap();
             failures.retain(|t| t.elapsed() < Duration::from_secs(60));
