@@ -1,8 +1,8 @@
 //! What each wallpaper is drawn in, as the corner clock's two colours [top,
 //! low] (0..255): light at the top of the digits into the colour at the bottom.
 //! Made from src/wallpapers/clockcolours.js and palettes.js (the wallpapers'
-//! own palettes); made again with native/wallcolours.mjs (node, given the repo folder) when a
-//! palette changes.
+//! own palettes) by native/wallcolours.mjs: don't edit it by hand, run
+//! bun run colours when a palette changes (CI fails while it's out of date).
 
 pub type Pair = [[u8; 3]; 2];
 

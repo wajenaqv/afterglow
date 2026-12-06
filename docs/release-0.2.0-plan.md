@@ -145,7 +145,7 @@ Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported 
 
 - Delete from the app: `wallpapers/*.html`, `src/wallpapers/` scene and renderer code, `host.js`, the wallpaper windows' webview path in `host.rs`, the WebGL settings.
 - Keep what Settings itself needs.
-- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them.
+- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them. Done 2026-12-06 (WS8-2): `bun run colours` makes it, and CI fails (`bun run colours -- --check`) while it is out of date, so palettes.js owns them for now. Removing the web engine must keep `palettes.js` and `clockcolours.js` (Settings' clock page uses them too); moving the colours into Rust for good is a later choice.
 - Update CLAUDE.md's "Rules for wallpapers": a new wallpaper needs a native GPU and a native CPU renderer that match.
 
 **Done when:** a release build contains no wallpaper JavaScript. The installer will likely grow, not shrink: the wallpaper JS is about 1.3 MB in `dist/`, and wgpu alone makes the native test program 6.5 MB. The gain is memory and CPU, not download size.

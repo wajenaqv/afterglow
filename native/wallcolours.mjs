@@ -1,13 +1,16 @@
 // Makes native/src/wallcolours.rs from src/wallpapers/clockcolours.js + palettes.js
-// run: node native/wallcolours.mjs <repo folder>  (it leaves two .mjs copies beside itself; delete them)
+// (palettes.js is the one place for wallpaper colours; the Rust file is made from it).
+//
+//   bun run colours             write it again (after a palette changes)
+//   bun run colours -- --check  fail if it's out of date (CI runs this on every build)
+//
+// (node works too: node native/wallcolours.mjs [--check])
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL, fileURLToPath } from "node:url";
-const root = process.argv[2];
-const here = path.dirname(fileURLToPath(import.meta.url));
-fs.copyFileSync(path.join(root, "src/wallpapers/palettes.js"), path.join(here, "palettes.mjs"));
-fs.writeFileSync(path.join(here, "clockcolours.mjs"), fs.readFileSync(path.join(root, "src/wallpapers/clockcolours.js"), "utf8").replace("./palettes.js", "./palettes.mjs"));
-const { wallColours } = await import(pathToFileURL(path.join(here, "clockcolours.mjs")).href);
+import { fileURLToPath } from "node:url";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const check = process.argv.includes("--check");
+const { wallColours } = await import("../src/wallpapers/clockcolours.js");
 
 const WALLS = ["jellyfish", "big-jellyfish", "paws", "cloudsea", "shimmer", "pond", "sakura", "constellation", "blackhole", "planet", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "radar", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
 const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet"];
@@ -35,8 +38,8 @@ const fallback = lit(wallColours("no such wallpaper", "natural"));
 const out = `//! What each wallpaper is drawn in, as the corner clock's two colours [top,
 //! low] (0..255): light at the top of the digits into the colour at the bottom.
 //! Made from src/wallpapers/clockcolours.js and palettes.js (the wallpapers'
-//! own palettes); made again with native/wallcolours.mjs (node, given the repo folder) when a
-//! palette changes.
+//! own palettes) by native/wallcolours.mjs: don't edit it by hand, run
+//! bun run colours when a palette changes (CI fails while it's out of date).
 
 pub type Pair = [[u8; 3]; 2];
 
@@ -68,5 +71,16 @@ pub fn legible(c: [u8; 3]) -> [u8; 3] {
     out.map(|v| v.round().clamp(0.0, 255.0) as u8)
 }
 `;
-fs.writeFileSync(path.join(root, "native/src/wallcolours.rs"), out);
-console.log(out.split("\n").length, "lines");
+const file = path.join(root, "native/src/wallcolours.rs");
+if (check) {
+  // line endings as git may have checked them out
+  const now = fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : "";
+  if (now !== out) {
+    console.error("native/src/wallcolours.rs is out of date with src/wallpapers/palettes.js: run `bun run colours` and commit it");
+    process.exit(1);
+  }
+  console.log("native/src/wallcolours.rs is up to date");
+} else {
+  fs.writeFileSync(file, out);
+  console.log(out.split("\n").length, "lines");
+}
