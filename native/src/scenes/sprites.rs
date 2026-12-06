@@ -98,7 +98,7 @@ impl Sprites {
             Some(gpu) => Draws::Gpu(GpuSprites::new(gpu, to, &dims, glyphs, font, most)),
             None => {
                 let atlas = atlas_pixels(&dims, glyphs, font);
-                Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()) })
+                Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()), ready: Mutex::new(None) })
             }
         };
         let centres = glyphs.chars().map(|c| ink_centre(&dims, c, font)).map(|(x, y)| (x / dims.dpr, y / dims.dpr)).collect();
@@ -398,6 +398,9 @@ struct CpuSprites {
     glow: Option<CpuGlow>,
     /// kept layers already drawn (`kept_pic`): which ones, and their picture
     kept: Mutex<Vec<(Vec<(usize, u32, u32)>, Arc<KeptPic>)>>,
+    /// a kept picture laid over the frame's background once (`over_bg`):
+    /// which picture, on which background, and the frame that makes
+    ready: Mutex<Option<(Arc<KeptPic>, u32, Arc<Vec<u32>>)>>,
 }
 
 /// The glow's small picture: `w` by `h`, blurred by `sigma` of its pixels
@@ -476,13 +479,22 @@ struct KeptPic {
 
 /// A kept picture laid over the frame's rows in this band: c + dst (1 - a), in whole numbers
 fn show_kept(band: &mut [u32], rows: &Range<usize>, fw: usize, pic: &KeptPic) {
+    show_kept_in(band, rows, fw, pic, (0, 0, usize::MAX, usize::MAX));
+}
+
+/// The same, only inside the box (x0, y0, x1, y1) of the frame, device px
+fn show_kept_in(band: &mut [u32], rows: &Range<usize>, fw: usize, pic: &KeptPic, (bx0, by0, bx1, by1): (usize, usize, usize, usize)) {
     if pic.fw != fw {
         return;
     }
     let w = pic.x1 - pic.x0;
-    for py in pic.y0.max(rows.start)..pic.y1.min(rows.end) {
-        let src = &pic.px[(py - pic.y0) * w..(py - pic.y0 + 1) * w];
-        let line = &mut band[(py - rows.start) * fw + pic.x0..(py - rows.start) * fw + pic.x1];
+    let (x0, x1) = (pic.x0.max(bx0), pic.x1.min(bx1));
+    if x0 >= x1 {
+        return;
+    }
+    for py in pic.y0.max(rows.start).max(by0)..pic.y1.min(rows.end).min(by1) {
+        let src = &pic.px[(py - pic.y0) * w + (x0 - pic.x0)..(py - pic.y0) * w + (x1 - pic.x0)];
+        let line = &mut band[(py - rows.start) * fw + x0..(py - rows.start) * fw + x1];
         for (dst, s) in line.iter_mut().zip(src) {
             if s[3] == 0 && s[0] == 0 && s[1] == 0 && s[2] == 0 {
                 continue;
@@ -576,11 +588,42 @@ impl CpuSprites {
             }
         }
         flush(&mut run, &mut key, &mut parts);
-        let glow = self.glow.as_ref().filter(|_| parts.iter().any(|p| matches!(p, Part::Glow))).map(|g| self.glow_pic(g, dims, glow_from, frame.w, frame.h));
+        // no character glowing: no glow to work out (an empty one lights nothing)
+        let glow = self.glow.as_ref().filter(|_| !glow_from.is_empty() && parts.iter().any(|p| matches!(p, Part::Glow))).map(|g| self.glow_pic(g, dims, glow_from, frame.w, frame.h));
         let bg = bg.map(|c| cpu::pack(cpu::byte(c[0] as f32), cpu::byte(c[1] as f32), cpu::byte(c[2] as f32)));
         let fw = frame.w;
+        // A frame that starts from a background and ends with its one kept
+        // layer (heywajih's CRT): every pixel the other layers can't reach comes
+        // out as the kept picture over the background, the same each frame. So
+        // that is laid once (`over_bg`) and copied; only the box the other
+        // layers can reach is cleared, drawn and has the kept picture laid over.
+        let ready = match (bg, parts.last()) {
+            (Some(bg), Some(Part::Kept(pic))) if pic.fw == fw && pic.fh == frame.h && parts.iter().filter(|p| matches!(p, Part::Kept(_))).count() == 1 => {
+                Some((self.over_bg(pic, bg), pic.clone(), self.reach(&parts, glow.as_ref(), dims.dpr, fw, frame.h)))
+            }
+            _ => None,
+        };
         cpu::in_bands(&mut frame.px, fw, |y0, band| {
             let rows = y0..y0 + band.len() / fw;
+            if let (Some((ready, pic, reach)), Some(bg)) = (&ready, bg) {
+                band.copy_from_slice(&ready[y0 * fw..y0 * fw + band.len()]);
+                let Some((x0, ry0, x1, ry1)) = *reach else { return };
+                for py in ry0.max(rows.start)..ry1.min(rows.end) {
+                    band[(py - rows.start) * fw + x0..(py - rows.start) * fw + x1].fill(bg);
+                }
+                for part in &parts[..parts.len() - 1] {
+                    match part {
+                        Part::Glow => {
+                            if let Some(g) = &glow {
+                                show_glow(band, &rows, fw, g);
+                            }
+                        }
+                        _ => self.draw_part(band, &rows, fw, dims.dpr, part),
+                    }
+                }
+                show_kept_in(band, &rows, fw, pic, (x0, ry0, x1, ry1));
+                return;
+            }
             if let Some(bg) = bg {
                 band.fill(bg);
             }
@@ -619,6 +662,66 @@ impl CpuSprites {
     /// rock) laid over each other once into a picture of their own, and kept
     /// for the next frames: each frame then lays one picture over instead of
     /// drawing them all again.
+    /// A kept picture over a frame of the background colour `bg` (packed),
+    /// laid once and kept while the picture and background stay the same
+    fn over_bg(&self, pic: &Arc<KeptPic>, bg: u32) -> Arc<Vec<u32>> {
+        let mut ready = self.ready.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((p, b, px)) = &*ready {
+            if Arc::ptr_eq(p, pic) && *b == bg {
+                return px.clone();
+            }
+        }
+        let fw = pic.fw;
+        let mut px = vec![bg; fw * pic.fh];
+        cpu::in_bands(&mut px, fw, |y0, band| show_kept(band, &(y0..y0 + band.len() / fw), fw, pic));
+        let px = Arc::new(px);
+        *ready = Some((pic.clone(), bg, px.clone()));
+        px
+    }
+
+    /// The box of the frame (device px: x0, y0, x1, y1) that the parts other
+    /// than kept ones can draw in: characters' slots, triangles' corners and
+    /// the glow's reach, a pixel wider each way. None: they draw nothing.
+    fn reach(&self, parts: &[Part], glow: Option<&GlowPic>, dpr: f32, fw: usize, fh: usize) -> Option<(usize, usize, usize, usize)> {
+        let (sw, sh) = (self.atlas.slot_w as f32, self.atlas.slot_h as f32);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let mut add = |ax: f32, ay: f32, bx: f32, by: f32| {
+            x0 = x0.min(ax);
+            y0 = y0.min(ay);
+            x1 = x1.max(bx);
+            y1 = y1.max(by);
+        };
+        for part in parts {
+            match part {
+                Part::Chars(sprites) => {
+                    for s in sprites.iter().filter(|s| s.col[3] > 0.0) {
+                        let (x, y) = (s.at[0] * dpr, s.at[1] * dpr);
+                        add(x, y, x + sw, y + sh);
+                    }
+                }
+                Part::Flat(corners) => {
+                    for c in *corners {
+                        let (x, y) = (c.p[0] * dpr, c.p[1] * dpr);
+                        add(x, y, x, y);
+                    }
+                }
+                Part::Glow => {
+                    if let Some(g) = glow {
+                        let (a, b, c, d) = g.reach;
+                        add(a as f32, b as f32, c as f32, d as f32);
+                    }
+                }
+                Part::Kept(_) => {}
+            }
+        }
+        if x0 > x1 || y0 > y1 {
+            return None;
+        }
+        let clamp = |v: f32, max: usize| (v.max(0.0) as usize).min(max);
+        let b = (clamp(x0.floor() - 1.0, fw), clamp(y0.floor() - 1.0, fh), clamp(x1.ceil() + 2.0, fw), clamp(y1.ceil() + 2.0, fh));
+        (b.0 < b.2 && b.1 < b.3).then_some(b)
+    }
+
     fn kept_pic(&self, key: Vec<(usize, u32, u32)>, run: &[Part], w: usize, h: usize, dpr: f32) -> Arc<KeptPic> {
         // (a Mutex: paint gets `&self`, and the cache changes behind it)
         let mut kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
@@ -925,6 +1028,48 @@ fn triangle<P: Blend>(band: &mut [P], rows: &Range<usize>, fw: usize, dpr: f32, 
                 [0, 1, 2, 3].map(|k| ca[k] * ka + cb[k] * kb + cc[k] * kc)
             };
             dst.blend([col[0], col[1], col[2]], col[3]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gpu::FONT_REGULAR;
+
+    /// The CPU's short way (the kept layer over the background laid once, the
+    /// rest drawn only where it can reach) draws the same pixels as the long
+    /// way (background, every layer, the kept layer over all of it): the
+    /// picture tests' stills have no CRT layer, so this is where it's checked
+    #[test]
+    fn a_ready_background_draws_the_same_pixels() {
+        let (w, h) = (900u32, 500u32);
+        for dpr in [1.0f32, 1.5] {
+            let to = Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w: w, px_h: h, dpr };
+            let (cw, ch) = (w as f32 / dpr, h as f32 / dpr);
+            let px = 22.0;
+            let dims = Dims { w: cw, h: ch, dpr, font_px: px, cw: px * 0.6, ch: px, cols: (cw / (px * 0.6)).ceil() as u32, rows: (ch / px).ceil() as u32, fill: false };
+            let sprites = Sprites::new(None, to, dims, "0123456789:#@", FONT_REGULAR, 2000).with_glow(None, to, 6.0);
+            // heywajih's CRT layer: scanlines every 3 px and the corners darkened
+            let crt = super::super::clock::crt_layer(cw as f64, ch as f64);
+            let kept = sprites.keep_triangles(None, &crt);
+            let chars: Vec<Sprite> = (0..40).map(|i| sprites.on_grid(8.0 + (i % 20) as f32, 6.0 + (i / 20) as f32, "0123456789:#@".chars().nth(i % 13).unwrap(), [0.3, 0.9, 0.5, 1.0])).collect();
+            let shine: Vec<Sprite> = chars[3..9].iter().map(|s| Sprite { col: [0.2, 0.6, 0.3, 0.45], ..*s }).collect();
+            // a dot under it all, partly off the left edge
+            let dot = [Corner { p: [-4.0, 300.0], col: [0.5, 0.2, 0.9, 1.0] }, Corner { p: [30.0, 290.0], col: [0.5, 0.2, 0.9, 1.0] }, Corner { p: [12.0, 320.0], col: [0.5, 0.2, 0.9, 1.0] }];
+            for glow in [&shine[..], &[][..]] {
+                let layers = [Layer::Chars(&chars), Layer::Glow(glow), Layer::Chars(&chars[..10]), Layer::Flat(&dot), Layer::KeptFlat(&kept, 0..crt.len() as u32)];
+                let mut long = Frame::new(w as usize, h as usize);
+                long.px.fill(cpu::pack(0, 0, 0));
+                sprites.paint_to(&mut Out::Cpu(&mut long), None, &layers);
+                // twice: the second frame uses the background kept from the first
+                for _ in 0..2 {
+                    let mut short = Frame::new(w as usize, h as usize);
+                    sprites.paint_to(&mut Out::Cpu(&mut short), Some([0.0; 3]), &layers);
+                    let differ = short.px.iter().zip(&long.px).filter(|(a, b)| a != b).count();
+                    assert_eq!(differ, 0, "dpr {dpr}, glow {}: {differ} pixels differ", glow.len());
+                }
+            }
         }
     }
 }
