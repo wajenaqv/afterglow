@@ -85,7 +85,7 @@ The web CPU renderers in `src/wallpapers/*.js` are the reference for each port: 
 
 ### 3. Native by default on Windows (M)
 
-- Remove `AFTERGLOW_NATIVE`; the app always uses `native/`.
+- Remove `AFTERGLOW_NATIVE`; the app always uses `native/`. Done 2026-12-06: native is the default on Windows; `AFTERGLOW_NATIVE=0` forces the web wallpapers, and macOS still needs `=1` until WS4 has run on a Mac.
 - Monitor scales other than 100%, and mixed scales: text sizes, overlay positions, cursor mapping, the black hole's lines.
 - Monitors plugged in, unplugged, rotated, resolution changed while running.
 - Sleep and wake of the wall windows when covered, fullscreen games (Overwatch, CS2), battery, tray pause, OLED care's shift and cover seen live, rotation, the card's rest-to-pause run to the end.

@@ -1,9 +1,11 @@
 // Wallpapers drawn natively (the `native/` crate: wgpu, no webview) instead of
 // in host.html, on Windows and macOS (native/src/wall.rs and wall_macos.rs: the
 // same API), and only for the wallpapers that crate has
-// (afterglow_native::scenes::ALL), behind a switch while the rest are moved over:
+// (afterglow_native::scenes::ALL). On by default on Windows; on macOS only with
+// the switch until it has been run on a Mac (WS4):
 //
-//   AFTERGLOW_NATIVE=1   draw those natively; every other wallpaper as before
+//   AFTERGLOW_NATIVE=1   draw natively (macOS: needed; Windows: the default)
+//   AFTERGLOW_NATIVE=0   always the web wallpapers (to compare, or a way out)
 //
 // host.rs decides when (build_walls, sleep/wake, pause, the cursor) and calls
 // in here; this file only passes things on to the walls' own thread.
@@ -76,9 +78,18 @@ mod imp {
         }
     }
 
+    /// Native drawing on at all: AFTERGLOW_NATIVE=1/0 decides, else on for Windows only
+    fn switched_on() -> bool {
+        match std::env::var("AFTERGLOW_NATIVE").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => cfg!(windows),
+        }
+    }
+
     /// Why `wall` is drawn as a web wallpaper (None: natively)
     pub fn why_web(wall: &str, query: &str) -> Option<String> {
-        if !std::env::var("AFTERGLOW_NATIVE").is_ok_and(|v| v == "1") {
+        if !switched_on() {
             return Some("native drawing not switched on".into());
         }
         if afterglow_native::scenes::by_name(wall).is_none() {
