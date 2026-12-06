@@ -146,7 +146,7 @@ if [ $QUICK -eq 0 ]; then
     KNOWN=1 run_step "reaction tests on Metal" reactions cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --test-threads 1 --nocapture
     KNOWN=1 run_step "picture tests on Metal" pictures cargo run --manifest-path native/Cargo.toml --profile pictures --bin pictures -- --out "$OUT/pictures"
     record INFO "pictures: how many pass (Windows: 173 of 238)" "$(grep -E "stills pass" "$OUT/pictures.txt" | tail -1 | cut -d";" -f1)"
-    run_step "test program behind the icons, 30 s" program-wallpaper cargo run --release --manifest-path native/Cargo.toml -- --wallpaper --demo --scene jellyfish --seconds 30
+    run_step "test program behind the icons, 30 s" program-wallpaper cargo run --release --manifest-path native/Cargo.toml --bin afterglow-native -- --wallpaper --demo --scene jellyfish --seconds 30
 fi
 
 # ---- the test copy ----
@@ -155,7 +155,7 @@ fi
 write_settings() {
     mkdir -p "$TEST_DIR"
     cat > "$TEST_DIR/settings.json" << EOF
-{"wallpaper":"$1","renderer":"auto","pause_fullscreen":false,"pause_on_battery":false,"pause_covered":false,"setup_done":true,"apps_setup_done":true,"check_updates":false}
+{"wallpaper":"$1","renderer":"auto","pause_fullscreen":false,"pause_on_battery":false,"pause_covered":false,"setup_done":true,"apps_setup_done":true,"check_updates":false,"jobs":{"on":true}}
 EOF
 }
 
@@ -195,7 +195,7 @@ wait_for() {
 }
 
 start_app() {   # env assignments as arguments: AFTERGLOW_NATIVE=1 ...
-    env AFTERGLOW_PORT=$PORT "$@" "$EXE" > /dev/null 2>&1 &
+    env AFTERGLOW_PORT=$PORT AFTERGLOW_AWAY_SECS=100000 "$@" "$EXE" > /dev/null 2>&1 &
     APP_PID=$!
 }
 stop_app() {
@@ -299,7 +299,7 @@ if alive; then
     for w in $NATIVE_WALLS; do
         FROM2=$(log_lines)
         post /command "{\"do\":\"wallpaper\",\"id\":\"$w\"}" > /dev/null
-        n=$(wait_for "$FROM2" 15 "$w drawn natively")
+        n=$(wait_for "$FROM2" 15 "($w drawn natively|native wall switched to $w\$)")
         sleep 4
         if [ "$n" -ne 1 ] || ! alive || since "$FROM2" | grep -qE "$BAD"; then failed="$failed $w"; fi
         alive || break
@@ -357,6 +357,9 @@ numbers_for() {   # native|web
         # shellcheck disable=SC2086
         local m
         m=$(measure 20 $pids)
+        if since "$from" | grep -qE 'native wall shown per monitor: .*false|shown: false \(false: hidden'; then
+            m="$m, NOT VALID: hidden under a fullscreen app"
+        fi
         record INFO "numbers $kind $w" "$m"
         printf '| %s | %s | %s |\n' "$w" "$kind" "$m" >> "$OUT/numbers.md"
         stop_app

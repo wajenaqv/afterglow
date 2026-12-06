@@ -833,6 +833,11 @@ fn fullscreen_loop(app: AppHandle) {
                 // (a hidden one is told again each time: windows still opening miss it)
                 let hidden = each.iter().any(|&on| !on);
                 if hidden || native_shown.as_ref() != Some(&(wall.label.clone(), each.clone())) {
+                    // logged on a change only (the Mac kit reads it: numbers
+                    // taken under a fullscreen app measure a hidden wall)
+                    if native_shown.as_ref().map(|(_, was)| was) != Some(&each) {
+                        crate::alog!("afterglow: native wall shown per monitor: {each:?} (false: hidden under a fullscreen app)");
+                    }
                     crate::nativewall::show(each.clone());
                     native_shown = Some((wall.label.clone(), each));
                 }
@@ -843,6 +848,7 @@ fn fullscreen_loop(app: AppHandle) {
                 continue;
             }
             shown.insert(wall.label.clone(), visible);
+            crate::alog!("afterglow: {} shown: {visible} (false: hidden under a fullscreen app)", wall.label);
             if let Some(window) = app.get_webview_window(&wall.label) {
                 // AppKit calls belong on the main thread
                 let w = window.clone();
