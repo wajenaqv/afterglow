@@ -345,9 +345,13 @@ fn make(gpu: Device, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
         j.tilt = 0.08;
         j.tentacles = 13;
         // ?hue picks its colour; otherwise it's random each time it starts
-        j.hue = match opts.get("hue").and_then(|v| v.parse::<f64>().ok()) {
-            Some(h) => h.clamp(1.0, 6.0).round() as usize - 1,
-            None => (roll(&mut dice) * 6.0) as usize,
+        // (`still_hue`: the picture tests' moment's pick, any whole number, taken
+        // modulo the palette's size as jellyfish.js does: grey has 5 hues, not 6)
+        let still_hue = opts.get("still_hue").and_then(|v| v.parse::<usize>().ok());
+        j.hue = match (opts.get("hue").and_then(|v| v.parse::<f64>().ok()), still_hue) {
+            (Some(h), _) => h.clamp(1.0, 6.0).round() as usize - 1,
+            (None, Some(h)) => h % tint.hues.len(),
+            (None, None) => (roll(&mut dice) * 6.0) as usize,
         };
     }
     // Marine snow: x as a fraction of the visible width, so it fills wide screens too

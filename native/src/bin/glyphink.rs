@@ -4,7 +4,8 @@
 //!   cargo run --release --bin glyphink -- <chrome-ink.txt> <glyph-ink.txt>
 //!
 //! For each weight, size and character: rasterise it as the atlas does, and
-//! find the k and g that bring its ink at the 16 levels nearest Chrome's.
+//! find the shift (ink::SHIFTS_TRIED) and the k and g that bring its ink at
+//! the 16 levels nearest Chrome's.
 
 use afterglow_native::gpu::{FONT_BOLD, FONT_REGULAR};
 use afterglow_native::ink::{self, FIRST, LAST};
@@ -17,6 +18,11 @@ use std::collections::HashMap;
 /// (195 pass), 0.99 x1.003 (204), 0.985 x0.998 with the least difference
 /// (204; light off by 0.89% on average, boxes 1.77%). Clocks and sakura left out.
 const CALIBRATE: f32 = 0.985;
+
+/// A shift is taken only where its fit's error is under this share of the
+/// unshifted fit's: it pays off for stems ('|' at 7.2 px: 0.003 against 0.114),
+/// while small gains only moved the dim points family's glyphs about.
+const SHIFT_WINS: f32 = 0.5;
 
 /// One weight and size of Chrome's table: each character's ink at the 16 levels
 struct Measured {
@@ -55,10 +61,25 @@ fn main() {
                     let mut line = format!("{} {}", m.weight, m.px);
                     for code in FIRST..=LAST {
                         let chr = char::from_u32(code).unwrap();
-                        let (_, raw) = font.rasterize(chr, m.px);
                         let chrome = m.ink.get(&code).map(|c| c.iter().map(|v| v * CALIBRATE).collect::<Vec<f32>>());
-                        let (k, g) = chrome.map_or((1.0, 1.0), |c| ink::fit(&raw, &c));
-                        line += &format!(" {k:.2} {g:.3}");
+                        // each shift with its best k and g; a shift wins only if it fits
+                        // much nearer than no shift (SHIFT_WINS); the unshifted fit is kept
+                        // too, for cells too narrow for the shift
+                        let (mut best, mut plain) = ((1.0, 1.0, 0, f32::MAX), (1.0, 1.0, f32::MAX));
+                        if let Some(c) = &chrome {
+                            for dx in ink::SHIFTS_TRIED {
+                                let (.., raw) = ink::shifted(&font, chr, m.px, dx);
+                                let (k, g, e) = ink::fit(&raw, c);
+                                if dx == 0 {
+                                    plain = (k, g, e);
+                                    best = (k, g, 0, e);
+                                } else if e < best.3 && e < plain.2 * SHIFT_WINS {
+                                    best = (k, g, dx, e);
+                                }
+                            }
+                        }
+                        let (k, g, dx, _) = best;
+                        line += &format!(" {k:.2} {g:.3} {dx} {:.2} {:.3}", plain.0, plain.1);
                     }
                     line
                 })
@@ -68,7 +89,7 @@ fn main() {
     });
     let head = format!(
         "# Each character's ink against Chrome's (src/ink.rs): made by `bun tools/chrome-ink.js`, do not edit by hand.\n\
-         # <weight> <device px>, then k and g for each character from code {FIRST} to {LAST}; the atlas holds min(1, g * coverage^k).\n\
+         # <weight> <device px>, then k, g, dx, k0 and g0 for each character from code {FIRST} to {LAST}; the atlas holds min(1, g * coverage^k) of the glyph drawn dx/4 px right (k0, g0: not shifted).\n\
          # Fitted for the ink curve {:?}, to Chrome's ink x{CALIBRATE} (glyphink.rs CALIBRATE), from its table:\n{source}",
         *afterglow_native::gpu::INK
     );
