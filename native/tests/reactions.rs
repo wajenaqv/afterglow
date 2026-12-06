@@ -156,9 +156,20 @@ fn echo_swells_a_waiting_apps_light() {
     // waiting from 1 s: the first echo starts 3 s later and is at its top 0.8 s into it
     let at = [3.5, 4.8];
     for scene in scenes_to_test().into_iter().filter(|s| !NO_WAITING.contains(&s.name)) {
-        let with = run(&h, scene, &[(0.5, Reaction::Echo(true)), (1.0, lantern("gmail", RED))], &at, None);
-        let without = run(&h, scene, &[(1.0, lantern("gmail", RED))], &at, None);
-        let (before, top) = (diff(&with[0], &without[0]), diff(&with[1], &without[1]));
+        // On the software adapter (CI) jellyfish now and then draws two equal
+        // runs differently; then "before it" is large and the echo is lost in
+        // it. Such a pair says nothing, so it is drawn again (at most 3 times).
+        let mut tries = 0;
+        let (before, top) = loop {
+            tries += 1;
+            let with = run(&h, scene, &[(0.5, Reaction::Echo(true)), (1.0, lantern("gmail", RED))], &at, None);
+            let without = run(&h, scene, &[(1.0, lantern("gmail", RED))], &at, None);
+            let (before, top) = (diff(&with[0], &without[0]), diff(&with[1], &without[1]));
+            if before.size < SEEN || tries == 3 {
+                break (before, top);
+            }
+            println!("{:18} echo: not repeatable (before it {:.3}), drawn again", scene.name, before.size);
+        };
         println!("{:18} echo: before it {:.3}, at its top {:.3} (lighter by {:.3})", scene.name, before.size, top.size, top.light);
         let floor = SEEN.max(before.size * 3.0);
         // magnet opts out, as on the web (magnet.js trackApps echo: false): a waiting app is a charge
