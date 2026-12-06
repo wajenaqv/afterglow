@@ -880,6 +880,13 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     // the waiting app the cursor is on, and since when
     let mut resting: Option<(String, Instant)> = None;
     let (mut next, mut report, mut frames, mut busy) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO);
+    // The scenes' own clock. macOS hands out no drawable while it slides
+    // between Spaces (a few hundred ms), so a frame can stall; on real time
+    // the scene then leapt ahead. This clock moves on at most 0.1 s a frame,
+    // so the picture carries on from where it stopped. Reactions keep real time.
+    let (mut clock, mut clock_at) = (0.0f64, 0.0f64);
+    // AFTERGLOW_SLOW=1: print frames that stall (to stderr), for looking into lag
+    let slow = std::env::var_os("AFTERGLOW_SLOW").is_some();
     'run: loop {
         // what the app has to say
         loop {
@@ -935,7 +942,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         if lost.load(Ordering::Relaxed) || (now > 3.0 && forced("lost")) {
             return Err(format!("the graphics device was lost{}", if forced("lost") { " (AFTERGLOW_FAIL)" } else { "" }));
         }
-        let t = crate::motion::scene_time(now);
+        clock += (now - clock_at).min(0.1);
+        clock_at = now;
+        let t = crate::motion::scene_time(clock);
         apps.quiet = crate::motion::reduced();
         apps.tidy(now);
         let mut over = None;
@@ -967,7 +976,12 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             // the wallpaper hears the cursor where its own picture is (OLED care may have moved it)
             let look = Look { t, now, apps: &apps, cursor: here.map(|(x, y)| (x - shift.0 as f32, y - shift.1 as f32)) };
-            match m.surface.get_current_texture() {
+            let waited = Instant::now();
+            let got = m.surface.get_current_texture();
+            if slow && waited.elapsed() > Duration::from_millis(20) {
+                eprintln!("slow: {:.0} ms waiting for monitor {i}'s drawable at {now:.2} s", waited.elapsed().as_secs_f64() * 1000.0);
+            }
+            match got {
                 wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                     let screen = frame.texture.create_view(&Default::default());
                     // a paused wallpaper is drawn once more, into its picture, and then left alone
@@ -998,6 +1012,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             (None, _) => resting = None,
         }
 
+        if slow && began.elapsed() > Duration::from_millis(40) {
+            eprintln!("slow: frame took {:.0} ms at {now:.2} s", began.elapsed().as_secs_f64() * 1000.0);
+        }
         busy += began.elapsed();
         frames += 1;
         if options.stats && report.elapsed() >= Duration::from_secs(5) {
