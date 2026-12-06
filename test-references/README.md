@@ -34,7 +34,8 @@ The frozen clock and seeded random come from the dev server (`vite.config.js`, `
 
 - `-- --full <dir>` (or `AFTERGLOW_REFS_FULL`): where `full/` is, for pixel differences. In a worktree, point it at the main checkout's `test-references/full`.
 - `-- --only <text>`: only the stills whose name has it.
-- `-- --renderer cpu`: the slot for WS1's native CPU renderer (not built yet). The 1920x1080 `cpu` references (the web's canvas renderer) are what it must match; a GPU run skips them.
+- `-- --renderer cpu`: WS1's native CPU renderer draws every still whose wallpaper and options have a CPU version (the others are skipped and counted), against every reference including the web's canvas (`cpu`) ones, which a GPU run skips. Each is also drawn on the graphics card and compared with it, with the same limits (`--no-gpu`: not). About 20 s.
+- `-- --known <file>`: stills known to fail, one name a line (`#` starts a note). They are reported as known and don't fail the run; a new failure does, and so does a known one that passes again (take it off the list). CI uses `known-gpu.txt` and `known-cpu.txt` here.
 
 Test-only hooks (the app never uses them): the clock is frozen at the references' 10:08 on Saturday 5 December 2026 in Dubai (`clocktime::freeze`), and the big jelly gets the hue the web's still mode picks (`floor(at * 7.3)`), passed as `?hue`.
 

@@ -45,3 +45,6 @@ docs/demo/
 
 # WS10-2 reference stills at full size (small/ and manifest.json are committed)
 test-references/full/
+
+# perf-suite.ps1 results, kept on the machine that measured
+/perf/
