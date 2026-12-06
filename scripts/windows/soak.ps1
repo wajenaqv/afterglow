@@ -68,7 +68,7 @@ if (-not $Wallpapers.Count) {
 $total = if ($Hours -gt 0) { $Hours * 3600 } elseif ($Minutes -gt 0) { $Minutes * 60 } else { 3600 }
 $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 $folder = Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent) "perf"
 $stamp = Get-Date -Format "yyyy-MM-dd-HHmm"
 if (-not $Out) { $Out = Join-Path $folder "soak-$stamp.csv" }
