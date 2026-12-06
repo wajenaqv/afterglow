@@ -55,9 +55,6 @@ sakura__tint=cool__1920x1080__gpu__t40  # light x1.073, grid 15.3%: random falli
 sakura__tint=green__1920x1080__gpu__t40  # light x1.063, grid 15.2%: random falling petals on a very dark picture
 sakura__tint=grey__1920x1080__gpu__t40  # light x1.069, grid 15.5%: random falling petals on a very dark picture
 sakura__tint=warm__1920x1080__gpu__t40  # light x1.055, grid 15.2%: random falling petals on a very dark picture
-silicon__crt=0__1920x1080__gpu__t40  # light x0.959, grid 5.6%: crt=0 darker than the web
-silicon-dark__crt=0__1920x1080__gpu__t40  # light x0.960, grid 4.6%: crt=0 darker than the web
-silicon-processor__crt=0__1920x1080__gpu__t40  # light x0.935, grid 6.8%: crt=0 darker than the web
 silk__default__1080x1920__gpu__t40  # light x1.032, grid 3.2%: portrait layout differs from the web
 silk__default__1920x1080__gpu__t137  # light x1.030, grid 3.1%: about 3.5% brighter than the web
 silk__default__1920x1080__gpu__t40  # light x1.031, grid 3.2%: about 3.5% brighter than the web
