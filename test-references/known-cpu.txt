@@ -63,3 +63,7 @@ silicon-dark__crt=0__1920x1080__gpu__t40  # light x0.969, grid 4.1%: crt=0 darke
 silicon-dark__default__1920x1080__cpu__t40  # light x0.943, grid 5.5%: against the web's canvas still; differs from the web
 silicon-processor__crt=0__1920x1080__gpu__t40  # light x0.938, grid 6.4%: crt=0 darker than the web
 silicon-processor__default__1920x1080__cpu__t40  # light x0.934, grid 6.7%: against the web's canvas still; differs from the web
+currents__default__1920x1080__cpu__t40  # light x0.779, grid 30.7%: darker than the web's CPU version; same as the GPU (0.5%)
+magnet__default__1920x1080__cpu__t40  # light x0.719, grid 32.6%: darker than the web's CPU version; same as the GPU (0.4%)
+marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: this tint brighter than the web (as on the GPU)
+marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web (as on the GPU)

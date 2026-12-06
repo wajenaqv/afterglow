@@ -223,7 +223,8 @@ try {
 
     if ($Steps -contains "wallpapers") {
         # Each switch shows in the log: "native wall switched to <id>" (native to
-        # native), or "<id> drawn ..." when the walls are built again. One that
+        # native), "web wallpaper switched to <id> (why)" (web to web), or
+        # "<id> drawn ..." when the walls are built again. One that
         # fails shows too: the walls stop, a panic, or web wallpapers instead.
         # So: the switch is logged, then 3 s with no trouble, and still running.
         $trouble = "PANIC|native wall stopped|couldn't start|drawn as a web wallpaper|drawn natively on"
@@ -238,7 +239,7 @@ try {
             # ("drawn natively on"): both expected there, and reported
             $expected = if ($Renderer -eq "cpu") { "no native CPU version yet|drawn natively on" } else { "^$" }
             $bad = @($lines | Where-Object { $_ -match $trouble -and $_ -notmatch $expected })
-            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|afterglow: $([regex]::Escape($w)) drawn " })
+            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|web wallpaper switched to $([regex]::Escape($w)) \(|afterglow: $([regex]::Escape($w)) drawn " })
             $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "drawn as a web" })
             $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif (-not $shown.Count) { "no switch in the log" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
             Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and $shown.Count -and -not $bad.Count -and -not $script:proc.HasExited) $how
