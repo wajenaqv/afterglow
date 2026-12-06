@@ -104,7 +104,7 @@ impl Sprites {
             Some(gpu) => Draws::Gpu(GpuSprites::new(gpu, to, &dims, upload_atlas(gpu, atlas_pixels_around(&dims, glyphs, font, pad)), most)),
             None => {
                 let atlas = atlas_pixels_around(&dims, glyphs, font, pad);
-                Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()), ready: Mutex::new(None) })
+                Draws::Cpu(CpuSprites { ink: ink_rows(&atlas), atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()), ready: Mutex::new(None) })
             }
         };
         let centres = glyphs.chars().map(|c| ink_centre(&dims, c, font)).map(|(x, y)| (x / dims.dpr, y / dims.dpr)).collect();
@@ -400,6 +400,8 @@ impl GpuSprites {
 /// What the CPU draws with: the atlas as it is, and the ink weight's tables
 struct CpuSprites {
     atlas: AtlasPixels,
+    /// per atlas column: the rows it has ink in (first, last + 1; equal: none)
+    ink: Vec<(usize, usize)>,
     cover: Cover,
     glow: Option<CpuGlow>,
     /// kept layers already drawn (`kept_pic`): which ones, and their picture
@@ -513,6 +515,19 @@ fn show_kept_in(band: &mut [u32], rows: &Range<usize>, fw: usize, pic: &KeptPic,
     }
 }
 
+/// For each column of the atlas, the rows it has ink in: (first, last + 1), or (0, 0) for none
+fn ink_rows(atlas: &AtlasPixels) -> Vec<(usize, usize)> {
+    (0..atlas.w)
+        .map(|x| {
+            let mut rows = (0..atlas.h).filter(|&y| atlas.px[y * atlas.w + x] != 0);
+            match rows.next() {
+                Some(first) => (first, rows.last().unwrap_or(first) + 1),
+                None => (0, 0),
+            }
+        })
+        .collect()
+}
+
 /// An 8-bit picture's rounding (the GPU's glow pictures are 8-bit)
 #[inline]
 fn eight(v: f32) -> f32 {
@@ -609,7 +624,11 @@ impl CpuSprites {
             }
             _ => None,
         };
-        cpu::in_bands(&mut frame.px, fw, |y0, band| {
+        // A few characters over what is there already (a date line): less work
+        // than starting the threads, so drawn on this one
+        let slot = self.atlas.slot_w * self.atlas.slot_h;
+        let few = bg.is_none() && glow.is_none() && ready.is_none() && parts.iter().map(|p| match p { Part::Chars(c) => c.len() * slot, Part::Flat(f) => f.len() * 64, _ => usize::MAX / 8 }).sum::<usize>() < 200_000;
+        let draw = |y0: usize, band: &mut [u32]| {
             let rows = y0..y0 + band.len() / fw;
             if let (Some((ready, pic, reach)), Some(bg)) = (&ready, bg) {
                 band.copy_from_slice(&ready[y0 * fw..y0 * fw + band.len()]);
@@ -617,11 +636,12 @@ impl CpuSprites {
                 for py in ry0.max(rows.start)..ry1.min(rows.end) {
                     band[(py - rows.start) * fw + x0..(py - rows.start) * fw + x1].fill(bg);
                 }
-                for part in &parts[..parts.len() - 1] {
+                for (i, part) in parts[..parts.len() - 1].iter().enumerate() {
                     match part {
                         Part::Glow => {
                             if let Some(g) = &glow {
-                                show_glow(band, &rows, fw, g);
+                                // first: over the background only (the box was just cleared to it)
+                                show_glow(band, &rows, fw, g, (i == 0).then_some(bg));
                             }
                         }
                         _ => self.draw_part(band, &rows, fw, dims.dpr, part),
@@ -633,18 +653,24 @@ impl CpuSprites {
             if let Some(bg) = bg {
                 band.fill(bg);
             }
-            for part in &parts {
+            for (i, part) in parts.iter().enumerate() {
                 match part {
                     Part::Glow => {
                         if let Some(g) = &glow {
-                            show_glow(band, &rows, fw, g);
+                            // first: over the background only (the band was just filled with it)
+                            show_glow(band, &rows, fw, g, bg.filter(|_| i == 0));
                         }
                     }
                     Part::Kept(pic) => show_kept(band, &rows, fw, pic),
                     _ => self.draw_part(band, &rows, fw, dims.dpr, part),
                 }
             }
-        });
+        };
+        if few {
+            draw(0, &mut frame.px);
+        } else {
+            cpu::in_bands(&mut frame.px, fw, draw);
+        }
     }
 
     /// Characters or triangles over the rows of a band, into the frame or a kept picture
@@ -782,18 +808,36 @@ impl CpuSprites {
         // bilinear lookup of `sample`, with the row's work done once.
         let tx0 = base + px0 as f32 - x0;
         let (xi0, fx) = (tx0.floor() as i64, tx0 - tx0.floor());
+        // Most of a slot is the room round the character, with no ink: only the
+        // pixels whose four texels can hold ink are visited (`ink`: the rows
+        // each atlas column has ink in). The others would all be skipped below.
+        let clamp_x = |xi: i64| xi.clamp(0, last) as usize;
+        let inked = |k: usize| {
+            let xi = xi0 + k as i64;
+            let (a, b) = (self.ink[clamp_x(xi)], self.ink[clamp_x(xi + 1)]);
+            (a.0 < a.1 || b.0 < b.1).then(|| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        let n = px1 - px0;
+        let Some(k0) = (0..n).find(|&k| inked(k).is_some()) else { return };
+        let k1 = (k0..n).rev().find(|&k| inked(k).is_some()).map_or(k0, |k| k + 1);
+        // and the rows the ink of those columns spans
+        let (ink_y0, ink_y1) = (k0..k1).filter_map(inked).fold((usize::MAX, 0), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
+        let in_ink = |y: i64| (ink_y0..ink_y1).contains(&(y.clamp(0, atlas.h as i64 - 1) as usize));
         for py in py0.max(rows.start)..py1 {
-            let line = &mut band[(py - rows.start) * fw + px0..(py - rows.start) * fw + px1];
             // the texel under the pixel's middle: (py + 0.5) - y0, less half a texel
             let ty = py as f32 - y0;
             let (yi, fy) = (ty.floor() as i64, ty - ty.floor());
+            if !in_ink(yi) && !in_ink(yi + 1) {
+                continue;
+            }
+            let line = &mut band[(py - rows.start) * fw + px0 + k0..(py - rows.start) * fw + px0 + k1];
             let row = |y: i64| {
                 let start = y.clamp(0, atlas.h as i64 - 1) as usize * atlas.w;
                 &atlas.px[start..start + atlas.w]
             };
             let (top, low) = (row(yi), row(yi + 1));
             for (k, dst) in line.iter_mut().enumerate() {
-                let xi = xi0 + k as i64;
+                let xi = xi0 + (k0 + k) as i64;
                 let (xa, xb) = (xi.clamp(0, last) as usize, (xi + 1).clamp(0, last) as usize);
                 let (p, q, r, s4) = (top[xa], top[xb], low[xa], low[xb]);
                 if p == 0 && q == 0 && r == 0 && s4 == 0 {
@@ -823,41 +867,56 @@ impl CpuSprites {
         // (sprites.wgsl fs_gsource): n by n taps across it, kept inside the slot
         let n = ((sx.max(sy) * dims.dpr).ceil() as usize).clamp(1, 16);
         let (tw, th) = (sx * dims.dpr / n as f32, sy * dims.dpr / n as f32);
-        for s in sprites {
-            if s.col[3] <= 0.0 {
-                continue;
-            }
-            let level = cpu::glyphs::level([s.col[0], s.col[1], s.col[2]]);
-            let base = s.at[2].max(0.0).floor() * sw;
-            // small pixels whose middles fall inside the character's slot (CSS px)
-            let (qw, qh) = (sw / dims.dpr, sh / dims.dpr);
-            let i0 = ((s.at[0] / sx - 0.5).ceil().max(0.0) as usize).min(w);
-            let i1 = (((s.at[0] + qw) / sx - 0.5).ceil().max(0.0) as usize).min(w);
-            let j0 = ((s.at[1] / sy - 0.5).ceil().max(0.0) as usize).min(h);
-            let j1 = (((s.at[1] + qh) / sy - 0.5).ceil().max(0.0) as usize).min(h);
-            for j in j0..j1 {
-                let ty = ((j as f32 + 0.5) * sy - s.at[1]) * dims.dpr - 0.5;
-                for i in i0..i1 {
-                    let tx = ((i as f32 + 0.5) * sx - s.at[0]) * dims.dpr - 0.5;
-                    let mut a = 0.0;
-                    for v in 0..n {
-                        let y = (ty + (v as f32 + 0.5 - n as f32 / 2.0) * th).clamp(0.0, sh - 1.0);
-                        for u in 0..n {
-                            let x = (tx + (u as f32 + 0.5 - n as f32 / 2.0) * tw).clamp(0.0, sw - 1.0);
-                            a += self.alpha(level, base + x, y, s.col[3]);
+        // The rows shared out over the threads in strips (the characters are
+        // bunched up, so a thread takes the next strip when it is done): each
+        // strip lays every character over its own rows, in the same order as
+        // one thread would, so the sums come out the same.
+        let strip = h.div_ceil(cpu::threads() * 4).max(1);
+        let lay = |_: usize, first: usize, band: &mut [[f32; 4]]| {
+            let rows = first..first + band.len() / w;
+            for s in sprites {
+                if s.col[3] <= 0.0 {
+                    continue;
+                }
+                let level = cpu::glyphs::level([s.col[0], s.col[1], s.col[2]]);
+                let base = s.at[2].max(0.0).floor() * sw;
+                // small pixels whose middles fall inside the character's slot (CSS px)
+                let (qw, qh) = (sw / dims.dpr, sh / dims.dpr);
+                let i0 = ((s.at[0] / sx - 0.5).ceil().max(0.0) as usize).min(w);
+                let i1 = (((s.at[0] + qw) / sx - 0.5).ceil().max(0.0) as usize).min(w);
+                let j0 = ((s.at[1] / sy - 0.5).ceil().max(0.0) as usize).min(h);
+                let j1 = (((s.at[1] + qh) / sy - 0.5).ceil().max(0.0) as usize).min(h);
+                for j in j0.max(rows.start)..j1.min(rows.end) {
+                    let ty = ((j as f32 + 0.5) * sy - s.at[1]) * dims.dpr - 0.5;
+                    for i in i0..i1 {
+                        let tx = ((i as f32 + 0.5) * sx - s.at[0]) * dims.dpr - 0.5;
+                        let mut a = 0.0;
+                        for v in 0..n {
+                            let y = (ty + (v as f32 + 0.5 - n as f32 / 2.0) * th).clamp(0.0, sh - 1.0);
+                            for u in 0..n {
+                                let x = (tx + (u as f32 + 0.5 - n as f32 / 2.0) * tw).clamp(0.0, sw - 1.0);
+                                a += self.alpha(level, base + x, y, s.col[3]);
+                            }
                         }
-                    }
-                    let a = a / (n * n) as f32;
-                    if a > 0.0 {
-                        let p = &mut px[j * w + i];
-                        let keep = 1.0 - a;
-                        *p = [s.col[0] * a + p[0] * keep, s.col[1] * a + p[1] * keep, s.col[2] * a + p[2] * keep, a + p[3] * keep];
+                        let a = a / (n * n) as f32;
+                        if a > 0.0 {
+                            let p = &mut band[(j - rows.start) * w + i];
+                            let keep = 1.0 - a;
+                            *p = [s.col[0] * a + p[0] * keep, s.col[1] * a + p[1] * keep, s.col[2] * a + p[2] * keep, a + p[3] * keep];
+                        }
                     }
                 }
             }
-        }
-        for p in &mut px {
-            *p = p.map(eight);
+            for p in band.iter_mut() {
+                *p = p.map(eight);
+            }
+        };
+        // about how many taps it takes; few: less work than starting the threads
+        let taps = sprites.len() * ((sw / dims.dpr / sx) as usize + 2) * ((sh / dims.dpr / sy) as usize + 2) * n * n;
+        if taps < 20_000 {
+            lay(0, 0, &mut px);
+        } else {
+            cpu::in_strips(&mut px, w, strip, lay);
         }
         // a gaussian over 17 taps, edges repeated; across, then down
         let weights: Vec<f32> = (1..=8).map(|i| (-((i * i) as f32) / (2.0 * g.sigma * g.sigma)).exp()).collect();
@@ -874,7 +933,7 @@ impl CpuSprites {
             // over the grown box; the rows shared out over threads
             let blur = |src: &[[f32; 4]], dx: i64, dy: i64, (bx0, by0, bx1, by1): (usize, usize, usize, usize)| -> Vec<[f32; 4]> {
                 let mut out = vec![[0.0f32; 4]; w * h];
-                cpu::in_bands(&mut out, w, |first, band| {
+                let rows = |first: usize, band: &mut [[f32; 4]]| {
                     for (r, row) in band.chunks_mut(w).enumerate() {
                         let y = (first + r) as i64;
                         if (y as usize) < by0 || (y as usize) >= by1 {
@@ -892,7 +951,13 @@ impl CpuSprites {
                             row[x as usize] = s.map(|v| eight(v / total));
                         }
                     }
-                });
+                };
+                // a small box: less work than starting the threads
+                if (bx1 - bx0) * (by1 - by0) < 20_000 {
+                    rows(0, &mut out);
+                } else {
+                    cpu::in_bands(&mut out, w, rows);
+                }
                 out
             };
             blur(&blur(&px, 1, 0, (gx0, y0, gx1, y1)), 0, 1, (gx0, gy0, gx1, gy1))
@@ -924,8 +989,16 @@ fn lit_box(px: &[[f32; 4]], w: usize, h: usize) -> (usize, usize, usize, usize) 
 }
 
 /// The blurred glow stretched over the frame's rows in this band (sprites.wgsl fs_gshow)
-fn show_glow(band: &mut [u32], rows: &Range<usize>, fw: usize, g: &GlowPic) {
+/// `under`: every pixel under the glow is this background colour (packed)
+fn show_glow(band: &mut [u32], rows: &Range<usize>, fw: usize, g: &GlowPic, under: Option<u32>) {
     let (x0, y0, x1, y1) = g.reach;
+    let under = under.map(|bg| [16, 8, 0].map(|shift| ((bg >> shift) & 255) as f32));
+    // `over` with the pixel under it known: its channels as floats, once
+    let mix = |c: [f32; 3], a: f32, d: [f32; 3]| {
+        let keep = 1.0 - a;
+        let one = |i: usize, shift: u32| ((c[i] * 255.0 + d[i] * keep + 0.5) as u32).min(255) << shift;
+        one(0, 16) | one(1, 8) | one(2, 0)
+    };
     // small pixels per frame pixel
     let (kx, ky) = (g.w as f32 / fw as f32, g.h as f32 / g.fh as f32);
     // layered: shadows laid over each other add up to less than their sum,
@@ -965,14 +1038,28 @@ fn show_glow(band: &mut [u32], rows: &Range<usize>, fw: usize, g: &GlowPic) {
             // the first pixel past this segment: where u reaches ui + 1
             let end = ((((ui + 1) as f32 + 0.5) / kx - 0.5).ceil().max(0.0) as usize).clamp(px + 1, x1);
             let (a, b) = (across[ui.clamp(0, last) as usize], across[(ui + 1).clamp(0, last) as usize]);
+            // dark at both ends: dark all along (the blend stays exactly 0), nothing to lay
+            if a == [0.0; 4] && b == [0.0; 4] {
+                px = end;
+                continue;
+            }
             let fu = u - ui as f32;
             let mut s = [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * fu);
             let ds = [0, 1, 2, 3].map(|k| (b[k] - a[k]) * kx);
             for dst in &mut line[px..end] {
                 let alpha = s[3];
                 if alpha > 0.0 {
-                    let k = if g.layered { k_of(alpha) } else { 1.0 };
-                    over(dst, [s[0] * k, s[1] * k, s[2] * k], (alpha * k).min(1.0));
+                    let (c, a) = if g.layered {
+                        let k = k_of(alpha);
+                        ([s[0] * k, s[1] * k, s[2] * k], (alpha * k).min(1.0))
+                    } else {
+                        ([s[0], s[1], s[2]], alpha.min(1.0))
+                    };
+                    match under {
+                        // over the background: the same sums as `over`, with its bytes known
+                        Some(d) => *dst = mix(c, a, d),
+                        None => over(dst, c, a),
+                    }
                 }
                 for (v, d) in s.iter_mut().zip(&ds) {
                     *v += d;
