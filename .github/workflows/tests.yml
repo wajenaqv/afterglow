@@ -1,0 +1,88 @@
+name: tests
+
+# The test layers CI can run without a graphics card (WS10-10), on every push:
+# Windows draws on its software adapter (WARP) and on the native CPU renderer;
+# the Mac runs the unit tests and the hover test (which skips itself when the
+# runner has no Metal device). The app's own unit tests run in build.yml.
+# See docs/checklists/README.md for every layer.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # the software adapter: the runner has no graphics card
+      AFTERGLOW_GPU: software
+      # the hover and reaction tests look for the cursor spot every 16 px, not 6-8 (WARP is slow)
+      AFTERGLOW_PROBE_STEP: "16"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          shared-key: tests-windows
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: unit tests (native)
+        run: cargo test --manifest-path native/Cargo.toml --lib --locked
+
+      # layer 2: every wallpaper's hover test on a simulated clock
+      - name: hover tests
+        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test hover -- --nocapture
+
+      # layer 4 on the CPU renderer, each still also drawn on the software
+      # adapter and compared with it; known failures listed in the file
+      - name: picture tests (CPU)
+        run: cargo run --manifest-path native/Cargo.toml --profile pictures --locked --bin pictures -- --renderer cpu --known test-references/known-cpu.txt --lenient --out native/target/pictures-cpu
+
+      # layer 4 on the GPU renderer (the software adapter)
+      - name: picture tests (GPU, software adapter)
+        run: cargo run --manifest-path native/Cargo.toml --profile pictures --locked --bin pictures -- --known test-references/known-gpu-software.txt --lenient --out native/target/pictures-gpu
+
+      # layer 5
+      - name: reaction tests
+        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test reactions -- --test-threads 1 --nocapture
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: picture-reports
+          path: |
+            native/target/pictures-cpu/
+            native/target/pictures-gpu/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          shared-key: tests-macos
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: unit tests (native)
+        run: cargo test --manifest-path native/Cargo.toml --lib --locked
+
+      # skips itself ("skipped: no graphics adapter") when the runner has no Metal device
+      - name: hover tests
+        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test hover -- --nocapture

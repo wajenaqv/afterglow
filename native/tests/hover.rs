@@ -15,7 +15,11 @@ use afterglow_native::scenes::{self, Look, Opts, Target};
 
 const W: u32 = 640;
 const H: u32 = 360;
+/// probes every STEP px (AFTERGLOW_PROBE_STEP: wider, for the software adapter in CI)
 const STEP: u32 = 8;
+fn step() -> u32 {
+    std::env::var("AFTERGLOW_PROBE_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(STEP)
+}
 /// the app starts waiting at 0; the search is at 3 s, when every light is lit
 const FIND_AT: f64 = 3.0;
 /// wallpapers without waiting apps (cloud sea and paws, as on the web)
@@ -55,8 +59,9 @@ fn painter<'a>(h: Option<&'a Headless>, scene: &scenes::Scene) -> Option<Box<dyn
 fn find(h: Option<&Headless>, scene: &scenes::Scene, apps: &Apps, now: f64) -> Option<(f32, f32)> {
     let mut paint = painter(h, scene)?;
     let mut hits = Vec::new();
-    for y in (STEP / 2..H).step_by(STEP as usize) {
-        for x in (STEP / 2..W).step_by(STEP as usize) {
+    let step = step();
+    for y in (step / 2..H).step_by(step as usize) {
+        for x in (step / 2..W).step_by(step as usize) {
             let cursor = Some((x as f32, y as f32));
             if paint(&Look { t: now + 20.0, now, apps, cursor }).is_some() {
                 hits.push((x as f32, y as f32));
