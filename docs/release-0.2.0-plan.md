@@ -143,7 +143,7 @@ Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported 
 
 ### 8. Removing the web engine (M)
 
-- Delete from the app: `wallpapers/*.html`, `src/wallpapers/` scene and renderer code, `host.js`, the wallpaper windows' webview path in `host.rs`, the WebGL settings.
+- Take out of the app: `wallpapers/*.html`, `src/wallpapers/` scene and renderer code, `host.js` move to an archive folder outside the build, marked reference only (DEC-4); the wallpaper windows' webview path in `host.rs` and the WebGL settings are deleted.
 - Keep what Settings itself needs.
 - `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them. Done 2026-12-06 (WS8-2): `bun run colours` makes it, and CI fails (`bun run colours -- --check`) while it is out of date, so palettes.js owns them for now. Removing the web engine must keep `palettes.js` and `clockcolours.js` (Settings' clock page uses them too); moving the colours into Rust for good is a later choice.
 - Update CLAUDE.md's "Rules for wallpapers": a new wallpaper needs a native GPU and a native CPU renderer that match.
@@ -236,5 +236,5 @@ Asked as question cards in chat when the work reaches them (options, a recommend
 1. ~~Impossible's waiting lights: slower, or held while the cursor is near?~~ Decided 2026-12-05: slower.
 2. On the CPU path, is a lower frame rate and less detail for the heaviest wallpapers acceptable, or should those wallpapers be hidden there?
 3. Previews in Settings: live (about 10 fps) or stills that animate on hover? And drawn as frames copied into the page or as native windows over the cards (workstream 5)?
-4. Keep the web wallpaper source in the repository after 0.2.0 (as history and reference), or delete it outright?
+4. ~~Keep the web wallpaper source in the repository after 0.2.0 (as history and reference), or delete it outright?~~ Decided 2026-12-06: move it to an archive, out of the app's build and clearly marked as reference only.
 5. ~~Panics in the walls: unwind and recover, or keep `panic = "abort"` and check every scene (workstream 2)?~~ Decided 2026-12-05: unwind, catch and recover.
