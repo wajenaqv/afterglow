@@ -7,7 +7,7 @@
 
 use super::{Device, Out, Target};
 use crate::cpu::{self, Frame, glyphs::Cover};
-use crate::gpu::{AtlasPixels, Dims, Gpu, INK, atlas_pixels, build_atlas_in, ink_centre, shader};
+use crate::gpu::{AtlasPixels, Dims, Gpu, INK, atlas_pixels_around, ink_centre, shader, upload_atlas};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
@@ -52,6 +52,8 @@ pub struct Sprites {
     glyphs: Vec<char>,
     /// where each glyph's ink is centred in its cell, CSS px
     centres: Vec<(f32, f32)>,
+    /// the room round each character in the atlas, CSS px (a slot starts this far above and left of its cell)
+    pad: f32,
     most: usize,
     most_flat: usize,
     draws: Draws,
@@ -94,15 +96,19 @@ fn bright_ink(dims: &Dims) -> f32 {
 impl Sprites {
     /// `most`: how many characters a frame draws at most. `gpu`: None draws on the CPU.
     pub fn new(gpu: Device, to: Target, dims: Dims, glyphs: &str, font: &[u8], most: usize) -> Sprites {
+        // a quarter of an em round each character: what a font draws past its cell (the top of a "/")
+        // (less if the slots side by side would pass 8192 px, the largest texture every card takes)
+        let room = (8192 / glyphs.chars().count().max(1)).saturating_sub((dims.cw * dims.dpr).ceil() as usize + 1) / 2;
+        let pad = ((0.25 * dims.font_px * dims.dpr).ceil() as usize).min(room);
         let draws = match gpu {
-            Some(gpu) => Draws::Gpu(GpuSprites::new(gpu, to, &dims, glyphs, font, most)),
+            Some(gpu) => Draws::Gpu(GpuSprites::new(gpu, to, &dims, upload_atlas(gpu, atlas_pixels_around(&dims, glyphs, font, pad)), most)),
             None => {
-                let atlas = atlas_pixels(&dims, glyphs, font);
+                let atlas = atlas_pixels_around(&dims, glyphs, font, pad);
                 Draws::Cpu(CpuSprites { atlas, cover: Cover::new([INK[0], bright_ink(&dims)]), glow: None, kept: Mutex::new(Vec::new()) })
             }
         };
         let centres = glyphs.chars().map(|c| ink_centre(&dims, c, font)).map(|(x, y)| (x / dims.dpr, y / dims.dpr)).collect();
-        Sprites { dims, glyphs: glyphs.chars().collect(), centres, most, most_flat: 6000, draws }
+        Sprites { dims, glyphs: glyphs.chars().collect(), centres, pad: pad as f32 / dims.dpr, most, most_flat: 6000, draws }
     }
 
     /// Give it a glow, blurred like a canvas shadowBlur (or a text-shadow) of `blur` CSS px
@@ -112,7 +118,8 @@ impl Sprites {
     /// `layered`: each character's shadow laid over the last (a canvas's shadowBlur), not their sum
     pub fn with_glow_as(mut self, gpu: Device, to: Target, blur: f32, layered: bool) -> Sprites {
         // a blur of B px is a gaussian of sigma B / 2; drawn smaller so that is 2 to 3 of its pixels
-        let sigma = blur / 2.0;
+        // and no wider than Chrome blurs: it stops at a sigma of 128 (measured)
+        let sigma = (blur / 2.0).min(128.0);
         let shrink = (sigma / 2.5).ceil().max(1.0);
         let (w, h) = (((self.dims.w / shrink).ceil() as u32).max(1), ((self.dims.h / shrink).ceil() as u32).max(1));
         match (&mut self.draws, gpu) {
@@ -134,18 +141,18 @@ impl Sprites {
 
     /// A character in the grid cell at column c, row r (like fillText at the cell's corner)
     pub fn on_grid(&self, c: f32, r: f32, chr: char, col: [f32; 4]) -> Sprite {
-        Sprite { at: [c * self.dims.cw, r * self.dims.ch, self.slot(chr) as f32, 0.0], col }
+        self.at(c * self.dims.cw, r * self.dims.ch, chr, col)
     }
 
     /// A character whose cell starts at (x, y), CSS px
     pub fn at(&self, x: f32, y: f32, chr: char, col: [f32; 4]) -> Sprite {
-        Sprite { at: [x, y, self.slot(chr) as f32, 0.0], col }
+        Sprite { at: [x - self.pad, y - self.pad, self.slot(chr) as f32, 0.0], col }
     }
 
     /// A character with its ink centred on (x, y), CSS px
     pub fn centred(&self, x: f32, y: f32, chr: char, col: [f32; 4]) -> Sprite {
         let s = self.slot(chr);
-        Sprite { at: [x - self.centres[s].0, y - self.centres[s].1, s as f32, 0.0], col }
+        Sprite { at: [x - self.centres[s].0 - self.pad, y - self.centres[s].1 - self.pad, s as f32, 0.0], col }
     }
 
     /// Characters that never change (drawn as kept layers)
@@ -174,10 +181,9 @@ impl Sprites {
 }
 
 impl GpuSprites {
-    fn new(gpu: &Gpu, to: Target, dims: &Dims, glyphs: &str, font: &[u8], most: usize) -> GpuSprites {
+    fn new(gpu: &Gpu, to: Target, dims: &Dims, (atlas, slot): (wgpu::TextureView, (f32, f32)), most: usize) -> GpuSprites {
         let device = gpu.device;
         let module = shader(gpu, "sprites", &[include_str!("../common.wgsl"), include_str!("../sprites.wgsl")]);
-        let (atlas, slot) = build_atlas_in(gpu, dims, glyphs, font);
         let bright = bright_ink(dims);
         let numbers = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("sprites"),

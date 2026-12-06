@@ -666,7 +666,10 @@ impl TextClock {
         let date_x = (f.big.dims.w - date.chars().count() as f32 * step) / 2.0;
         let date_chars: Vec<Sprite> = date.chars().enumerate().filter(|(_, c)| *c != ' ' && f.small.has(*c)).map(|(i, c)| f.small.at(date_x + i as f32 * step, f.date_y, c, date_col)).collect();
         let (dots, over) = if self.still { (Vec::new(), None) } else { self.dots.lay(apps, now, f.big.dims.w as f64 / 2.0, f.dots_y as f64, f.em as f64, look.cursor) };
-        f.big.paint_to(out, Some([0.0; 3]), &[Layer::Glow(&glow), Layer::Chars(&chars), Layer::Flat(&dots)]);
+        // a still draws the characters twice, as clock.js still() does: with
+        // their shadow, then again over it (their soft edges come out heavier)
+        let twice: &[Sprite] = if self.still { &chars } else { &[] };
+        f.big.paint_to(out, Some([0.0; 3]), &[Layer::Glow(&glow), Layer::Chars(&chars), Layer::Chars(twice), Layer::Flat(&dots)]);
         f.small.paint_to(out, None, &[Layer::Chars(&date_chars)]);
         over
     }
