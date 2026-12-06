@@ -1,8 +1,11 @@
 // Small features of Settings:
 //   rotation   every N minutes, the next wallpaper in the chosen list (each
 //              keeps its own options); switched in Settings or the tray
-//   save_png   a still of a wallpaper (rendered by the Settings page at the
-//              screen's size), saved to Pictures/AfterGlow
+//   save_still a still of a wallpaper drawn natively (afterglow_native::offscreen)
+//              at the physical size of the screen Settings is on, saved to
+//              Pictures/AfterGlow
+//   save_png   the same for a still the Settings page rendered itself (the web
+//              wallpapers, while they still exist)
 
 use std::sync::Mutex;
 use std::thread;
@@ -120,12 +123,81 @@ pub fn save_png(app: AppHandle, name: String, data: String) -> Result<String, St
     if !bytes.starts_with(b"\x89PNG") {
         return Err("not a PNG".into());
     }
+    write_still(&app, &name, &bytes)
+}
+
+/// PNG bytes saved as Pictures/AfterGlow/<name>.png (the name kept to letters,
+/// digits, - and _); returns the path
+fn write_still(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, String> {
     let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_".contains(*c)).take(80).collect();
     let dir = app.path().picture_dir().map_err(|e| e.to_string())?.join("AfterGlow");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{}.png", if safe.is_empty() { "afterglow" } else { &safe }));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// What save_still did: saved the still (`path`), or `web` says why the
+/// Settings page should render it itself, as before (the wallpaper is a web
+/// one here: native drawing off, no native version ...)
+#[derive(Serialize, Default)]
+pub struct Still {
+    pub path: Option<String>,
+    pub web: Option<String>,
+    /// the still's size in pixels, and what drew it (a graphics card's name, or "CPU")
+    pub w: u32,
+    pub h: u32,
+    pub on: String,
+}
+
+/// Save a still of wallpaper `id` with its options (`query`, as its web
+/// version takes them, render=... included) at scene time `at`, drawn natively
+/// at the physical size and scale of the screen the Settings window is on.
+#[tauri::command]
+pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String, query: String, at: f64) -> Result<Still, String> {
+    if let Some(why) = crate::nativewall::why_web(&id, &query) {
+        return Ok(Still { web: Some(why), ..Default::default() });
+    }
+    let monitor = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten()).ok_or("no screen found for the still")?;
+    let (w, h, scale) = (monitor.size().width, monitor.size().height, monitor.scale_factor() as f32);
+    let tint = query.split('&').find_map(|p| p.strip_prefix("tint=")).unwrap_or_default().to_string();
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let name = ["afterglow", &id, &tint, &format!("{w}x{h}"), &base36(millis)].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("-");
+    // drawing and the PNG take a moment (a 4K still: about a second): off the main thread
+    let (png, on) = tauri::async_runtime::spawn_blocking(move || draw_still(&id, &query, w, h, scale, at)).await.map_err(|e| e.to_string())??;
+    let path = write_still(&app, &name, &png)?;
+    crate::alog!("afterglow: still saved natively ({w}x{h}, {on}): {path}");
+    Ok(Still { path: Some(path), web: None, w, h, on })
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn draw_still(id: &str, query: &str, w: u32, h: u32, scale: f32, at: f64) -> Result<(Vec<u8>, String), String> {
+    use afterglow_native::offscreen::{self, Drawn, Offscreen};
+    let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let shot = Offscreen::new().still(id, &opts, w, h, scale, at)?;
+    let on = match shot.on {
+        Drawn::Gpu(card) => card,
+        Drawn::Cpu => "CPU".into(),
+    };
+    Ok((offscreen::png(shot.w, shot.h, &shot.rgba)?, on))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn draw_still(_id: &str, _query: &str, _w: u32, _h: u32, _scale: f32, _at: f64) -> Result<(Vec<u8>, String), String> {
+    Err("no native wallpapers on this system".into())
+}
+
+fn base36(mut n: u64) -> String {
+    let mut s = Vec::new();
+    loop {
+        s.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]);
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    s.reverse();
+    String::from_utf8(s).unwrap_or_default()
 }
 
 /// Open the folder the stills are saved in
