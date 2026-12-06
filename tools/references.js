@@ -61,7 +61,101 @@ function jobs(defaultsOnly) {
 }
 
 const fileName = (j) =>
-  `${j.wall}__${j.variant.replace(/[^a-z0-9=.-]/gi, "-").toLowerCase()}__${j.size[0]}x${j.size[1]}__${j.render}__t${j.at}`;
+  j.live
+    ? `${j.wall}__${j.variant.replace(/[^a-z0-9=.-]/gi, "-").toLowerCase()}__${j.size[0]}x${j.size[1]}__dpr${j.dpr}__live__e${j.elapsed}`
+    : `${j.wall}__${j.variant.replace(/[^a-z0-9=.-]/gi, "-").toLowerCase()}__${j.size[0]}x${j.size[1]}__${j.render}__t${j.at}`;
+
+// ---- live stills (WS10-12) ----
+// What still mode can't show: a 2x screen (still mode draws at ratio 1), the
+// black hole on its GPU renderer (its still mode uses the canvas one), and
+// reactions. These run the wallpaper as the app does, on the dev server's
+// virtual clock (?__virtual: frames and timers move only when told), at
+// ?__dpr, with reactions posted in at set moments, and are captured after
+// `elapsed` seconds of that clock (after the fade-in at start: 3 s or more).
+// size is in CSS px; the picture is size x dpr. Reactions arrive at 4 s.
+// The scene time is elapsed plus the wallpaper's own start (40 s for most:
+// a live frame at elapsed 0 is the still at 40).
+const GREEN = [37, 211, 102], RED = [234, 67, 53];
+const REACTIONS = {
+  none: { elapsed: 7, script: [] }, // the same moment with nothing: what the others add to
+  message: { elapsed: 5, script: [[4, { type: "pulse", colour: GREEN, afterglow: 4, source: "whatsapp" }]] },
+  waiting: { elapsed: 7, script: [[4, { type: "lanterns", items: [{ source: "gmail", colour: RED }] }]] },
+  flash: { elapsed: 4.1, script: [[4, { type: "flash" }]] },
+  count: { elapsed: 11, script: [[4, { type: "count", n: 30 }]] },
+};
+const REACTION_WALLS = ["jellyfish", "big-jellyfish", "satin", "radar", "sakura", "clock", "silicon", "blackhole"];
+function liveJobs() {
+  const only = $("only").value.trim();
+  const list = [];
+  const add = (wall, variant, opts, dpr, elapsed, script = []) => {
+    if (!only || only === wall) list.push({ live: true, wall, variant, opts, size: LAND, dpr, elapsed, script, render: "gpu" });
+  };
+  for (const w of WALLPAPERS) add(w.id, "default", {}, 2, 3); // a 2x screen
+  const bh = WALLPAPERS.find((w) => w.id === "blackhole");
+  for (const v of bh ? variants(bh) : []) add("blackhole", v.key, v.opts, 1, 3); // its GPU renderer
+  for (const wall of REACTION_WALLS) {
+    for (const [name, r] of Object.entries(REACTIONS)) {
+      if (name === "count" && !wall.includes("jellyfish")) continue; // only the jellies count
+      add(wall, name, {}, 1, r.elapsed, r.script);
+    }
+  }
+  return list;
+}
+
+// One live still: the page at `size` CSS px with
+// devicePixelRatio `dpr`, its virtual clock run to `elapsed`, reactions posted
+// on the way; every canvas in the page laid into one picture, size x dpr px
+function liveStill(j) {
+  return new Promise((resolve, reject) => {
+    const q = new URLSearchParams({ ...j.opts, hover: "0", __virtual: "1", __dpr: String(j.dpr), __now: String(NOW), __seed: String(SEED) });
+    const frame = document.createElement("iframe");
+    frame.width = j.size[0];
+    frame.height = j.size[1];
+    const timer = setTimeout(() => { frame.remove(); reject(new Error("timed out")); }, 120000);
+    frame.onload = async () => {
+      try {
+        const win = frame.contentWindow, doc = frame.contentDocument;
+        // fonts, shaders and images load on real time: give them a moment (the virtual clock stands still)
+        await doc.fonts.ready;
+        await new Promise((r) => setTimeout(r, 1500));
+        const clock = win.__vclock;
+        if (!clock) throw new Error("no virtual clock (open the tool on the dev server)");
+        const script = [...j.script].sort((a, b) => a[0] - b[0]);
+        let at = 0;
+        for (const [when, reaction] of script) {
+          clock.advance((when - at) * 1000);
+          at = when;
+          win.postMessage({ type: "reaction", reaction }, location.origin);
+          await new Promise((r) => setTimeout(r, 50)); // the message is delivered
+        }
+        clock.advance((j.elapsed - at) * 1000);
+        // the frame just drawn, before the browser shows it (WebGL keeps no copy after that)
+        const out = document.createElement("canvas");
+        out.width = j.size[0] * j.dpr;
+        out.height = j.size[1] * j.dpr;
+        const ctx = out.getContext("2d");
+        ctx.fillStyle = win.getComputedStyle(doc.body).backgroundColor || "#000";
+        ctx.fillRect(0, 0, out.width, out.height);
+        for (const c of doc.querySelectorAll("canvas")) {
+          const r = c.getBoundingClientRect();
+          if (r.width && r.height && win.getComputedStyle(c).visibility !== "hidden") ctx.drawImage(c, r.left * j.dpr, r.top * j.dpr, r.width * j.dpr, r.height * j.dpr);
+        }
+        const renderer = doc.documentElement?.dataset?.renderer || "";
+        out.toBlob((blob) => {
+          clearTimeout(timer);
+          frame.remove();
+          blob ? resolve({ blob, renderer }) : reject(new Error("no picture"));
+        }, "image/png");
+      } catch (e) {
+        clearTimeout(timer);
+        frame.remove();
+        reject(e);
+      }
+    };
+    frame.src = `/wallpapers/${j.wall}.html?${q}`;
+    $("stage").append(frame);
+  });
+}
 
 // ---- drawing one still ----
 function still(j) {
@@ -132,14 +226,14 @@ const save = (dir, name, body) =>
 
 // ---- runs ----
 let busy = false;
-async function run(defaultsOnly) {
+async function run(defaultsOnly, live = false) {
   if (busy) return;
   busy = true;
   $("log").textContent = "";
   $("thumbs").textContent = "";
-  const list = jobs(defaultsOnly);
+  const list = live ? liveJobs() : jobs(defaultsOnly);
   const info = await fetch("/__reference-info").then((r) => r.json()).catch(() => ({ commit: "unknown" }));
-  const old = await fetch("/test-references/manifest.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const old = await fetch(`/test-references/${live ? "live.json" : "manifest.json"}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   // a partial run (defaults only, or one wallpaper) keeps the other entries
   const items = new Map((old?.items || []).map((it) => [it.name, it]));
   const gl = (() => {
@@ -154,11 +248,13 @@ async function run(defaultsOnly) {
     const name = fileName(j);
     $("status").textContent = `${n + 1} / ${list.length} · ${name}`;
     try {
-      const { blob, renderer } = await still(j);
+      const { blob, renderer } = await (j.live ? liveStill(j) : still(j));
       const m = await measure(blob, ...j.size);
       await save("full", name + ".png", blob);
       await save("small", name + ".webp", m.small);
-      items.set(name, { name, wallpaper: j.wall, variant: j.variant, options: j.opts, size: j.size, render: j.render, renderer, at: j.at, light: m.light, grid: m.grid });
+      items.set(name, j.live
+        ? { name, wallpaper: j.wall, variant: j.variant, options: j.opts, size: j.size, live: true, dpr: j.dpr, elapsed: j.elapsed, script: j.script, renderer, light: m.light, grid: m.grid }
+        : { name, wallpaper: j.wall, variant: j.variant, options: j.opts, size: j.size, render: j.render, renderer, at: j.at, light: m.light, grid: m.grid });
       const img = new Image();
       img.src = URL.createObjectURL(m.small);
       img.title = name;
@@ -171,7 +267,7 @@ async function run(defaultsOnly) {
     }
   }
   const manifest = {
-    about: "Reference stills of the 0.1.24 web wallpapers (WS10-2). Made by tools/references.html on the dev server. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
+    about: live ? "Live stills of the 0.1.24 web wallpapers (WS10-12): a 2x screen, the black hole on its GPU renderer, reactions. Drawn on the dev server's virtual clock to elapsed seconds (scene time = elapsed + the wallpaper's own start, 40 s for most), size in CSS px x dpr. Made by tools/references.html. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row." : "Reference stills of the 0.1.24 web wallpapers (WS10-2). Made by tools/references.html on the dev server. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
     captured: new Date().toISOString(),
     commit: info.commit,
     clock: new Date(NOW).toString(),
@@ -184,7 +280,7 @@ async function run(defaultsOnly) {
   const head = JSON.stringify({ ...manifest, items: undefined }, null, 1).replace(/\n}$/, "");
   const text = head + `,\n "items": [\n${manifest.items.map((it) => "  " + JSON.stringify(it)).join(",\n")}\n ]\n}
 `;
-  await save("root", "manifest.json", new Blob([text], { type: "application/json" }));
+  await save("root", live ? "live.json" : "manifest.json", new Blob([text], { type: "application/json" }));
   $("status").textContent = `done: ${list.length - fails} saved, ${fails} failed, ${Math.round((performance.now() - t0) / 1000)} s`;
   log($("status").textContent, fails ? "bad" : "ok");
   busy = false;
@@ -239,11 +335,13 @@ async function remakeSmall() {
 
 $("all").onclick = () => run(false);
 $("defaults").onclick = () => run(true);
+$("live").onclick = () => run(false, true);
 $("check").onclick = () => check();
 // for scripted runs: ?run=all|defaults|check starts it on load
 const auto = new URLSearchParams(location.search).get("run");
 if (auto === "all") run(false);
 else if (auto === "defaults") run(true);
+else if (auto === "live") run(false, true);
 else if (auto === "check") check();
 else if (auto === "small") remakeSmall();
 window.__refs = { jobs, variants, run, check };

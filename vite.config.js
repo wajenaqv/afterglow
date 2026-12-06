@@ -45,6 +45,49 @@ function referencesTool() {
     transformIndexHtml(html) {
       const script = `<script>(() => {
   const p = new URLSearchParams(location.search);
+  // ?__virtual: a clock that only moves when the page that made the frame
+  // says so (WS10-12: live frames at a set moment, reactions at set times).
+  // performance.now, animation frames and timers all follow it; the tool calls
+  // __vclock.advance(ms), which runs what falls due one 60 Hz step at a time.
+  if (p.has("__virtual")) {
+    let vnow = 0, nextId = 1;
+    const timers = new Map(), frames = new Map();
+    performance.now = () => vnow;
+    const addTimer = (fn, ms, args, every) => { const id = nextId++; timers.set(id, { fn, at: vnow + Math.max(0, +ms || 0), args, every }); return id; };
+    window.setTimeout = (fn, ms, ...args) => addTimer(fn, ms, args, 0);
+    window.setInterval = (fn, ms, ...args) => addTimer(fn, ms, args, Math.max(1, +ms || 0));
+    window.clearTimeout = window.clearInterval = (id) => timers.delete(id);
+    window.requestAnimationFrame = (fn) => { const id = nextId++; frames.set(id, fn); return id; };
+    window.cancelAnimationFrame = (id) => frames.delete(id);
+    Object.defineProperty(document, "hidden", { get: () => false });
+    Object.defineProperty(document, "visibilityState", { get: () => "visible" });
+    const call = (fn, args) => { try { typeof fn === "function" ? fn(...args) : 0; } catch (e) { console.error(e); } };
+    window.__vclock = {
+      now: () => vnow,
+      advance(ms) {
+        const end = vnow + ms;
+        while (vnow < end) {
+          vnow = Math.min(end, vnow + 1000 / 60);
+          for (let k = 0; k < 1000; k++) {
+            let due = null;
+            for (const [id, t] of timers) if (t.at <= vnow && (!due || t.at < due[1].at)) due = [id, t];
+            if (!due) break;
+            const [id, t] = due;
+            if (t.every) t.at += t.every; else timers.delete(id);
+            call(t.fn, t.args || []);
+          }
+          const now = [...frames];
+          frames.clear();
+          for (const [, fn] of now) call(fn, [vnow]);
+        }
+      },
+    };
+  }
+  // ?__dpr=2: the page thinks it is on a screen at that scale
+  if (p.has("__dpr")) {
+    const dpr = Number(p.get("__dpr")) || 1;
+    Object.defineProperty(window, "devicePixelRatio", { get: () => dpr });
+  }
   if (p.has("__now")) {
     const fixed = Number(p.get("__now")), t0 = performance.now(), RealDate = Date;
     const now = () => fixed + (performance.now() - t0);
