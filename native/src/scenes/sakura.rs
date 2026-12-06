@@ -78,7 +78,10 @@ fn drift(t: f64) -> f64 {
 }
 
 fn rot(x: f64, y: f64, a: f64) -> P2 {
-    let (c, s) = (a.cos(), a.sin());
+    turn(x, y, [a.cos(), a.sin()])
+}
+/// rot with the angle's cosine and sine worked out once, for loops over cells
+fn turn(x: f64, y: f64, [c, s]: [f64; 2]) -> P2 {
     [x * c - y * s, x * s + y * c]
 }
 
@@ -333,15 +336,17 @@ impl Geo {
 /// A blossom's shape: un-squash the point (the blossom seen at an angle), then
 /// five petals in polar form with deep gaps between them and a notch at each
 /// tip. Returns distance outside the outline (negative inside), r, u (-0.5..0.5
-/// across a petal), the outline's radius, x, y
-fn petal_field(f: &Flower, big: f64, dx: f64, dy: f64) -> [f64; 6] {
-    let q = rot(dx, dy, -f.sqa);
-    let [qx, qy] = rot(q[0] / f.sq, q[1], f.sqa);
+/// across a petal), the outline's radius, the angle round the centre
+/// (`sqa`: the cosine and sine of -f.sqa and of f.sqa)
+fn petal_field(f: &Flower, sqa: &[[f64; 2]; 2], big: f64, dx: f64, dy: f64) -> [f64; 5] {
+    let q = turn(dx, dy, sqa[0]);
+    let [qx, qy] = turn(q[0] / f.sq, q[1], sqa[1]);
     let r = qx.hypot(qy);
-    let u = (qy.atan2(qx) - f.rot) * 5.0 / TAU;
+    let angle = qy.atan2(qx);
+    let u = (angle - f.rot) * 5.0 / TAU;
     let u = u - u.floor() - 0.5;
     let edge = big * (0.1 + 0.9 * (PI * u).cos().powf(0.7)) * (1.0 - 0.28 * (-(u / 0.06).powi(2)).exp());
-    [r - edge, r, u, edge, qx, qy]
+    [r - edge, r, u, edge, angle]
 }
 
 /// A blossom opened by a message
@@ -379,6 +384,9 @@ struct Sakura {
     brim: Vec<f32>,
     /// per cell: the glow round blossoms and the moon
     halo: Vec<[f32; 3]>,
+    /// the moon stays put: its cells (cell, glyph, brightness) and its glow, laid out once
+    moon_cells: Vec<(usize, char, f64)>,
+    moon_glow: Vec<(usize, f64)>,
     pulses: Vec<Pulse>,
     bursts: Vec<Burst>,
     last_pulse: HashMap<usize, f64>,
@@ -420,6 +428,8 @@ fn sakura_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
         bi: vec![0.0; n],
         brim: vec![0.0; n],
         halo: vec![[0.0; 3]; n],
+        moon_cells: Vec::new(),
+        moon_glow: Vec::new(),
         pulses: Vec::new(),
         bursts: Vec::new(),
         last_pulse: HashMap::new(),
@@ -474,6 +484,18 @@ impl Sakura {
     }
 
     fn draw_moon(&mut self, light: f64) {
+        if self.moon_cells.is_empty() {
+            self.lay_out_moon();
+        }
+        for &(i, ch, b) in &self.moon_cells {
+            self.grid.put(i, ch, scale(self.pal.moon, (0.2 + 0.38 * b) * light));
+        }
+        for k in 0..self.moon_glow.len() {
+            let (i, v) = self.moon_glow[k];
+            self.add_halo(i, self.pal.moon, v);
+        }
+    }
+    fn lay_out_moon(&mut self) {
         const RAMP: [char; 6] = ['.', ':', '-', '=', '+', '*'];
         let g = self.geo;
         let [mx, my] = g.place([-0.4, 0.2]);
@@ -489,9 +511,9 @@ impl Sakura {
                     // dim and finely textured, so the branch stands out against it
                     let b = (0.25 + 0.75 * limb.powf(0.6)) * (1.0 - 0.5 * maria);
                     let k = ((b * 4.2 + hash(c as i32, r as i32, 19) * 1.2).floor() as usize).min(RAMP.len() - 1);
-                    self.grid.put(i, RAMP[k], scale(self.pal.moon, (0.2 + 0.38 * b) * light));
+                    self.moon_cells.push((i, RAMP[k], b));
                 } else {
-                    self.add_halo(i, self.pal.moon, 0.22 * (-(d - mr) / (0.55 * mr)).exp());
+                    self.moon_glow.push((i, 0.22 * (-(d - mr) / (0.55 * mr)).exp()));
                 }
             }
         }
@@ -652,6 +674,7 @@ impl Sakura {
             let [cx, cy] = self.flower_at(&self.flowers[idx], t);
             let f = &self.flowers[idx];
             let (ph, kind, frot, depth, white) = (f.ph, f.kind, f.rot, f.depth, f.white);
+            let sqa = [[(-f.sqa).cos(), (-f.sqa).sin()], [f.sqa.cos(), f.sqa.sin()]];
             let mut big = f.r * g.sc;
             let (mut colour, mut glow, mut boost): (Option<Rgb>, f64, f64) = (None, 0.0, 1.0);
             let lan = lanterns.iter().find(|l| l.0 == idx);
@@ -685,9 +708,10 @@ impl Sakura {
             }
             if kind == 2 {
                 let [c0, c1, r0, r1] = g.span(cx, cy, big, big);
+                let back = [(-frot).cos(), (-frot).sin()];
                 for r in r0..=r1 {
                     for c in c0..=c1 {
-                        let [u, v] = rot((c as f64 + 0.5) * g.cw - cx, (r as f64 + 0.5) * g.ch - cy, -frot);
+                        let [u, v] = turn((c as f64 + 0.5) * g.cw - cx, (r as f64 + 0.5) * g.ch - cy, back);
                         if u > -big && u < big && v.abs() < 0.3 * big * ((u / big) * PI * 0.5).cos() {
                             self.grid.put(r as usize * g.cols + c as usize, 'v', scale(self.pal.leaf, lamp * 0.7));
                         }
@@ -713,13 +737,13 @@ impl Sakura {
                         continue;
                     }
                     let f = &self.flowers[idx];
-                    let [field, rad, u, edge_r, qx, qy] = petal_field(f, big, x - cx, y - cy);
+                    let [field, rad, u, edge_r, angle] = petal_field(f, &sqa, big, x - cx, y - cy);
                     let tone = clamp01(rad / edge_r);
                     if field >= 0.4 * g.cw {
                         self.add_halo(i, halo_col, (0.16 + glow) * (-field / (0.45 * big)).exp() * lamp);
                         continue;
                     }
-                    let w = (qy.atan2(qx) / TAU) * 9.0 + ph;
+                    let w = (angle / TAU) * 9.0 + ph;
                     let spoke = (w - (w + 0.5).floor()).abs() * (TAU / 9.0) * rad;
                     let p = &self.pal;
                     let (glyph, col) = if rad < 0.15 * big {
@@ -730,8 +754,8 @@ impl Sakura {
                     } else if field > -0.85 * g.cw && rad > 0.3 * big {
                         // each petal's outline, drawn along the curve and caught by the light
                         let e = 0.3 * g.cw;
-                        let fx = petal_field(f, big, x - cx + e, y - cy)[0] - field;
-                        let fy = petal_field(f, big, x - cx, y - cy + e)[0] - field;
+                        let fx = petal_field(f, &sqa, big, x - cx + e, y - cy)[0] - field;
+                        let fy = petal_field(f, &sqa, big, x - cx, y - cy + e)[0] - field;
                         let rim = mixc(p.petal, p.pale, 0.35 + 0.65 * white * sstep(0.4, 1.0, tone));
                         (edge(fy.atan2(fx).to_degrees() + 90.0), scale(base.map_or(rim, |b| mixc(b, WHITE, 0.3)), lamp * dep * (0.75 + 0.35 * tone)))
                     } else {
@@ -811,7 +835,8 @@ impl Sakura {
             }
             let h = self.halo[i].map(|v| v as f64);
             let m = h[0].max(h[1]).max(h[2]);
-            if m < 0.05 + 0.22 * hash(i as i32, 0, 17) {
+            // (most cells have no glow: skip them before the dice)
+            if m < 0.05 || m < 0.05 + 0.22 * hash(i as i32, 0, 17) {
                 continue;
             }
             let k = m.min(1.0) / m * 0.55 * (m * 1.6).min(1.0);
