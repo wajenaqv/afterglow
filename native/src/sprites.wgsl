@@ -65,6 +65,30 @@ struct GU {
 @group(1) @binding(1) var gpic: texture_2d<f32>;
 @group(1) @binding(2) var gsmooth: sampler;
 
+// a character drawn into the small glow picture: each small pixel takes the
+// average ink over all the atlas pixels it covers (as a canvas blurs the
+// whole-size text), not the one under its middle, which a thin stroke like
+// "-" can fall between
+@fragment
+fn fs_gsource(i: Sprite) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(atlas));
+  let step = vec2f(dpdx(i.uv).x, dpdy(i.uv).y);
+  let n = clamp(i32(ceil(max(abs(step.x) * size.x, abs(step.y) * size.y))), 1, 16);
+  // stay inside this character's slot
+  let slot = floor(i.uv.x * size.x / su.atlas.x);
+  let lo = vec2f((slot * su.atlas.x + 0.5) / size.x, 0.5 / size.y);
+  let hi = vec2f(((slot + 1.0) * su.atlas.x - 0.5) / size.x, 1.0 - 0.5 / size.y);
+  var a = 0.0;
+  for (var y = 0; y < n; y++) {
+    for (var x = 0; x < n; x++) {
+      let uv = clamp(i.uv + step * ((vec2f(f32(x), f32(y)) + 0.5) / f32(n) - 0.5), lo, hi);
+      a += glyphCover(textureSampleLevel(atlas, smooth_, uv, 0.0).r, i.col.rgb, su.ink);
+    }
+  }
+  a = i.col.a * a / f32(n * n);
+  return vec4f(i.col.rgb * a, a);
+}
+
 @fragment
 fn fs_gblur(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let px = 1.0 / vec2f(textureDimensions(gpic));

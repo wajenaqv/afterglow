@@ -305,8 +305,8 @@ fn rain(text: &str, now_ms: f64) -> Grid {
             let lit = y >= 1 && y - 1 < 7 && x >= 2 && p[y - 1].get((x - 2) >> 1).copied().unwrap_or(false);
             let falls = (y as i64 - s + x as i64 * 5).rem_euclid(11) < 4;
             if lit || falls {
-                // (the web's hash takes the low 32 bits of the step)
-                let seed = if lit { s >> 3 } else { s } as i32;
+                // (the web's hash, and its >>, take the low 32 bits of the step first)
+                let seed = if lit { (s as i32) >> 3 } else { s as i32 };
                 g[y][x] = (CODE[(hash(x as i32, y as i32, seed) * CODE.len() as f64) as usize] as char, !lit);
             }
         }

@@ -17,13 +17,7 @@ clock__default__1920x1080__gpu__t40  # light x1.151, grid 38.0%: random glyphs: 
 clock__fill=solid__1920x1080__gpu__t40  # light x1.140, grid 39.7%: random glyphs: native draws its dice in HashMap order
 clock__hours=12__1920x1080__gpu__t40  # light x1.155, grid 39.8%: random glyphs: native draws its dice in HashMap order
 clock__hours=24__1920x1080__gpu__t40  # light x1.132, grid 45.8%: random glyphs: native draws its dice in HashMap order
-clock__style=bars__1920x1080__gpu__t40  # light x0.988, grid 14.8%: clock style drawn differently from the web
-clock__style=extruded__1920x1080__gpu__t40  # light x0.946, grid 6.9%: clock style drawn differently from the web
-clock__style=flip-dot__1920x1080__gpu__t40  # light x0.944, grid 9.0%: clock style drawn differently from the web
-clock__style=hatch__1920x1080__gpu__t40  # light x0.837, grid 17.1%: clock style drawn differently from the web
 clock__style=radar__1920x1080__gpu__t40  # light x1.218, grid 24.4%: clock style drawn differently from the web
-clock__style=rain__1920x1080__gpu__t40  # light x0.977, grid 26.2%: clock style drawn differently from the web
-clock__style=slant__1920x1080__gpu__t40  # light x0.934, grid 10.9%: clock style drawn differently from the web
 clock__style=text__1920x1080__gpu__t40  # light x0.881, grid 34.5%: clock style drawn differently from the web
 clock__style=words__1920x1080__gpu__t40  # light x0.997, grid 5.3%: clock style drawn differently from the web
 clock__tint=cool__1920x1080__gpu__t40  # light x1.088, grid 40.7%: random glyphs: native draws its dice in HashMap order

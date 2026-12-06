@@ -107,7 +107,12 @@ pub struct AtlasPixels {
 
 /// The same atlas in another of the bundled fonts
 pub fn build_atlas_in(gpu: &Gpu, d: &Dims, glyphs: &str, font: &[u8]) -> (wgpu::TextureView, (f32, f32)) {
-    let AtlasPixels { px: pixels, w: aw, h: ah, slot_w, slot_h } = atlas_pixels(d, glyphs, font);
+    upload_atlas(gpu, atlas_pixels(d, glyphs, font))
+}
+
+/// An atlas made on the CPU, on the graphics card: its view and slot size
+pub fn upload_atlas(gpu: &Gpu, atlas: AtlasPixels) -> (wgpu::TextureView, (f32, f32)) {
+    let AtlasPixels { px: pixels, w: aw, h: ah, slot_w, slot_h } = atlas;
     let texture = gpu.device.create_texture_with_data(
         gpu.queue,
         &wgpu::TextureDescriptor {
@@ -128,17 +133,24 @@ pub fn build_atlas_in(gpu: &Gpu, d: &Dims, glyphs: &str, font: &[u8]) -> (wgpu::
 
 /// Rasterise `glyphs` from `font` at the device-pixel size into slots (see AtlasPixels)
 pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
+    atlas_pixels_around(d, glyphs, font, 0)
+}
+
+/// The same with `pad` device px of room round each slot, for characters
+/// drawn on their own: a canvas never cuts off what reaches above or beside
+/// a character's cell. A slot then starts `pad` px above and left of its cell.
+pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> AtlasPixels {
     let font_bytes = font;
     let font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).expect("the bundled font");
     let px = d.font_px * d.dpr;
-    let slot_w = (d.cw * d.dpr).ceil() as usize + 1;
-    let slot_h = (d.ch * d.dpr).ceil() as usize + 1;
+    let slot_w = (d.cw * d.dpr).ceil() as usize + 1 + 2 * pad;
+    let slot_h = (d.ch * d.dpr).ceil() as usize + 1 + 2 * pad;
     let n = glyphs.chars().count().max(1);
     let (aw, ah) = (slot_w * n, slot_h);
     let mut pixels = vec![0u8; aw * ah];
     // a canvas draws text with textBaseline "top": the em box's top at y = 0
     let lm = font.horizontal_line_metrics(px).expect("line metrics");
-    let baseline = (px * lm.ascent / (lm.ascent - lm.descent)).round() as i32;
+    let baseline = (px * lm.ascent / (lm.ascent - lm.descent)).round() as i32 + pad as i32;
     // filled rows: where '#' has its ink, top and bottom, is stretched over the whole row
     let (hash, _) = font.rasterize('#', px);
     // (the outline's own height, not its bitmap's: that one is rounded out to whole pixels)
@@ -154,7 +166,7 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
                         1 => (x + y) % 2 == 0,
                         _ => !(x % 2 == 1 && y % 2 == 1),
                     };
-                    pixels[y * aw + slot * slot_w + x] = if on { 255 } else { 0 };
+                    pixels[(y + pad) * aw + slot * slot_w + x + pad] = if on { 255 } else { 0 };
                 }
             }
             continue;
@@ -174,7 +186,7 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
             let base = big * lm.ascent / (lm.ascent - lm.descent);
             let ink_top = base - hb.bounds.ymin - hb.bounds.height;
             // the bitmap's top row, in slot rows
-            let top = base - (m.ymin + m.height as i32) as f32 - ink_top;
+            let top = base - (m.ymin + m.height as i32) as f32 - ink_top + pad as f32;
             let mut sum = vec![0f32; slot_w * slot_h];
             for y in 0..m.height {
                 let (y0, y1) = (top + y as f32, top + y as f32 + 1.0);
@@ -183,7 +195,7 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
                     if v == 0.0 {
                         continue;
                     }
-                    let (x0, x1) = ((m.xmin + x as i32) as f32 / stretch, (m.xmin + x as i32 + 1) as f32 / stretch);
+                    let (x0, x1) = ((m.xmin + x as i32) as f32 / stretch + pad as f32, (m.xmin + x as i32 + 1) as f32 / stretch + pad as f32);
                     // the slot pixels this big pixel overlaps, and by how much (in slot pixels)
                     for sy in (y0.floor().max(0.0) as usize)..(y1.ceil().max(0.0) as usize).min(slot_h) {
                         let oy = y1.min(sy as f32 + 1.0) - y0.max(sy as f32);
@@ -210,7 +222,7 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
                 let seen = |(l, t, w, _, b): &(i32, i32, usize, usize, Vec<u8>)| -> f32 {
                     let (mut all, mut shown) = (0.0, 0.0);
                     for (i, &v) in b.iter().enumerate() {
-                        let (x, y) = (l + (i % w) as i32, baseline + t + (i / w) as i32);
+                        let (x, y) = (l + (i % w) as i32, baseline - pad as i32 + t + (i / w) as i32);
                         all += v as f32;
                         if x >= 0 && x < cell_w && y >= 0 && y < cell_h {
                             shown += v as f32;
@@ -221,11 +233,11 @@ pub fn atlas_pixels(d: &Dims, glyphs: &str, font: &[u8]) -> AtlasPixels {
                 let moved = crate::ink::shifted(&font, chr, px, fix.dx);
                 let plain = crate::ink::shifted(&font, chr, px, 0);
                 let ((l, t, w, h, b), k, g) = if fix.dx == 0 || seen(&moved) >= seen(&plain) - 0.001 { (moved, fix.k, fix.g) } else { (plain, fix.k0, fix.g0) };
-                (l, baseline + t, w, h, b.iter().map(|&v| crate::ink::apply(v, k, g)).collect())
+                (l + pad as i32, baseline + t, w, h, b.iter().map(|&v| crate::ink::apply(v, k, g)).collect())
             }
             None => {
                 let (m, b) = font.rasterize(chr, px);
-                (m.xmin, baseline - m.ymin - m.height as i32, m.width, m.height, b)
+                (m.xmin + pad as i32, baseline - m.ymin - m.height as i32, m.width, m.height, b)
             }
         };
         for y in 0..bh {
