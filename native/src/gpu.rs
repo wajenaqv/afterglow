@@ -153,7 +153,6 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
     // filled rows: where '#' has its ink, top and bottom, is stretched over the whole row
     let (hash, _) = font.rasterize('#', px);
     // (the outline's own height, not its bitmap's: that one is rounded out to whole pixels)
-    let ink_top = baseline as f32 - hash.bounds.ymin - hash.bounds.height;
     let stretch = d.ch * d.dpr / hash.bounds.height.max(1.0);
     for (slot, chr) in glyphs.chars().enumerate() {
         // the shading blocks are not in the bundled font: drawn here as a quarter, half and three quarters of the cell
@@ -171,23 +170,50 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
             }
             continue;
         }
-        let (m, bitmap) = font.rasterize(chr, px);
-        let top = baseline - m.ymin - m.height as i32;
         if d.fill {
-            // each row of the slot reads the glyph where it was before the stretch, between two of its rows
-            for ay in 0..slot_h {
-                let src = (ay as f32 - pad as f32 + 0.5) / stretch + ink_top - top as f32 + pad as f32 - 0.5;
-                let (y0, k) = (src.floor(), src - src.floor());
+            // A canvas stretches the outline and then fills it, so its edges
+            // stay sharp. Stretching the bitmap instead (reading between its
+            // rows) blurred them, and the ink power then made the picture 4-6%
+            // darker than the web's (silicon with crt=0). So: rasterise the glyph
+            // `stretch` times larger, which is the stretched outline but also
+            // `stretch` times too wide, and give each slot pixel the share of
+            // each big pixel that falls in it (x / stretch across, y moved so
+            // the top of '#' lands on the slot's top).
+            let big = px * stretch;
+            let (m, bitmap) = font.rasterize(chr, big);
+            let (hb, _) = font.rasterize('#', big);
+            let base = big * lm.ascent / (lm.ascent - lm.descent);
+            let ink_top = base - hb.bounds.ymin - hb.bounds.height;
+            // the bitmap's top row, in slot rows
+            let top = base - (m.ymin + m.height as i32) as f32 - ink_top + pad as f32;
+            let mut sum = vec![0f32; slot_w * slot_h];
+            for y in 0..m.height {
+                let (y0, y1) = (top + y as f32, top + y as f32 + 1.0);
                 for x in 0..m.width {
-                    let at = |y: f32| if y >= 0.0 && (y as usize) < m.height { bitmap[y as usize * m.width + x] as f32 } else { 0.0 };
-                    let ax = x as i32 + m.xmin + pad as i32;
-                    if ax >= 0 && (ax as usize) < slot_w {
-                        pixels[ay * aw + slot * slot_w + ax as usize] = (at(y0) * (1.0 - k) + at(y0 + 1.0) * k).round() as u8;
+                    let v = bitmap[y * m.width + x] as f32;
+                    if v == 0.0 {
+                        continue;
+                    }
+                    let (x0, x1) = ((m.xmin + x as i32) as f32 / stretch + pad as f32, (m.xmin + x as i32 + 1) as f32 / stretch + pad as f32);
+                    // the slot pixels this big pixel overlaps, and by how much (in slot pixels)
+                    for sy in (y0.floor().max(0.0) as usize)..(y1.ceil().max(0.0) as usize).min(slot_h) {
+                        let oy = y1.min(sy as f32 + 1.0) - y0.max(sy as f32);
+                        for sx in (x0.floor().max(0.0) as usize)..(x1.ceil().max(0.0) as usize).min(slot_w) {
+                            let ox = x1.min(sx as f32 + 1.0) - x0.max(sx as f32);
+                            if ox > 0.0 && oy > 0.0 {
+                                sum[sy * slot_w + sx] += v * ox * oy;
+                            }
+                        }
                     }
                 }
             }
+            for (i, v) in sum.iter().enumerate() {
+                pixels[(i / slot_w) * aw + slot * slot_w + i % slot_w] = v.round().min(255.0) as u8;
+            }
             continue;
         }
+        let (m, bitmap) = font.rasterize(chr, px);
+        let top = baseline - m.ymin - m.height as i32;
         for y in 0..m.height {
             for x in 0..m.width {
                 let (ax, ay) = (x as i32 + m.xmin + pad as i32, y as i32 + top);

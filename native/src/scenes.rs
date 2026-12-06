@@ -194,8 +194,8 @@ fn black_hole_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
 fn black_hole_cpu_rate(opts: &Opts) -> CpuRate {
     match opts.get("view").map(String::as_str) {
         Some("gargantua") => CpuRate { fps: 15, slowed: false },
-        Some("sweep") => CpuRate { fps: 10, slowed: true },
-        _ => CpuRate { fps: 10, slowed: true },
+        Some("sweep") => CpuRate { fps: 6, slowed: true },
+        _ => CpuRate { fps: 5, slowed: true },
     }
 }
 

@@ -3,7 +3,7 @@
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 with AFTERGLOW_GPU=software on the owner's PC from results.json.
 attractor__default__1080x1920__gpu__t40  # light x1.036, grid 3.5%: portrait layout differs from the web
-big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: this tint brighter than the web
+big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.084, grid 7.9%: glyph ink, not colour: grey's jellies are near white, where native's unhinted glyphs with one ink curve differ from Chrome's grid-fitted ones per glyph (x0.87-1.19); the other tints are x0.98 (WS1)
 blackhole__default__1080x1920__gpu__t40  # light x1.047, grid 4.8%: portrait layout differs from the web
 blackhole__default__1920x1080__gpu__t137  # light x1.053, grid 5.4%: trails about 5% brighter on the software adapter
 blackhole__default__1920x1080__gpu__t40  # light x1.052, grid 5.3%: trails about 5% brighter on the software adapter
@@ -43,9 +43,9 @@ drape__default__1920x1080__gpu__t40  # light x1.032, grid 3.2%: about 3.5% brigh
 drape__tint=green__1920x1080__gpu__t40  # light x1.031, grid 3.5%: about 3.5% brighter than the web
 drape__tint=grey__1920x1080__gpu__t40  # light x1.037, grid 4.5%: about 3.5% brighter than the web
 drape__tint=warm__1920x1080__gpu__t40  # light x1.034, grid 3.3%: about 3.5% brighter than the web
-impossible__object=stairs__1920x1080__gpu__t40  # light x0.960, grid 4.3%: stairs about 4% darker than the web
-marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: this tint brighter than the web
-marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: this tint brighter than the web
+impossible__object=stairs__1920x1080__gpu__t40  # light x0.960, grid 4.3%: glyph ink, not the shape: every face box is x0.93-0.97 the web's and the lights x1.0; faces, groove and gradients are the web's; the other objects are x0.977-0.988 (WS1)
+marble__tint=green__1920x1080__gpu__t40  # light x1.043, grid 4.4%: glyph ink, not colour: Chrome grid-fits JetBrains Mono, native draws it unhinted with one ink curve; at white ink - | = come out x1.10-1.18 the web's, so the near-white tints of this stroke set run bright (WS1, measured in headless Edge)
+marble__tint=grey__1920x1080__gpu__t40  # light x1.052, grid 5.3%: glyph ink, not colour: Chrome grid-fits JetBrains Mono, native draws it unhinted with one ink curve; at white ink - | = come out x1.10-1.18 the web's, so the near-white tints of this stroke set run bright (WS1, measured in headless Edge)
 radar__crt=0__1920x1080__gpu__t40  # light x1.031, grid 3.8%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t137  # light x1.041, grid 4.4%: 3-4% brighter than the web
 radar__default__1920x1080__gpu__t40  # light x1.031, grid 3.7%: 3-4% brighter than the web
@@ -60,9 +60,6 @@ sakura__tint=cool__1920x1080__gpu__t40  # light x1.074, grid 15.3%: random falli
 sakura__tint=green__1920x1080__gpu__t40  # light x1.064, grid 15.2%: random falling petals on a very dark picture
 sakura__tint=grey__1920x1080__gpu__t40  # light x1.070, grid 15.5%: random falling petals on a very dark picture
 sakura__tint=warm__1920x1080__gpu__t40  # light x1.056, grid 15.2%: random falling petals on a very dark picture
-silicon__crt=0__1920x1080__gpu__t40  # light x0.962, grid 5.2%: crt=0 darker than the web
-silicon-dark__crt=0__1920x1080__gpu__t40  # light x0.965, grid 4.3%: crt=0 darker than the web
-silicon-processor__crt=0__1920x1080__gpu__t40  # light x0.939, grid 6.3%: crt=0 darker than the web
 silk__default__1080x1920__gpu__t40  # light x1.032, grid 3.2%: portrait layout differs from the web
 silk__default__1920x1080__gpu__t40  # light x1.031, grid 3.1%: about 3.5% brighter than the web
 silk__tint=cool__1920x1080__gpu__t40  # light x1.033, grid 3.2%: about 3.5% brighter than the web
