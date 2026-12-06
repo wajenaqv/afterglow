@@ -23,6 +23,8 @@ jobs:
     env:
       # the software adapter: the runner has no graphics card
       AFTERGLOW_GPU: software
+      # the hover and reaction tests look for the cursor spot every 16 px, not 6-8 (WARP is slow)
+      AFTERGLOW_PROBE_STEP: "16"
     steps:
       - uses: actions/checkout@v5
 
