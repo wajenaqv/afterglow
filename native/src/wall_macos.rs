@@ -715,16 +715,6 @@ pub fn cpu_seconds() -> f64 {
     secs(&usage.user) + secs(&usage.system)
 }
 
-/// Leaving this wallpaper, make the walls again (a fresh graphics device)
-/// rather than switching in place (Msg::Scene): the driver keeps what a heavy
-/// wallpaper allocated for as long as the device lives, so every wallpaper
-/// after the black hole stayed at its memory. Measured with `memmark` at
-/// 3840x2160 on an RTX 5070: satin 205 MB private, after the black hole 408,
-/// on a fresh device 224 (WS7-5).
-pub fn fresh_device_after(scene: &str) -> bool {
-    scene == "blackhole"
-}
-
 pub fn instance() -> wgpu::Instance {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::METAL;
