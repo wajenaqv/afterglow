@@ -56,6 +56,8 @@ mod imp {
     const MAX_FAILURES: usize = 3;
     /// The card the walls draw on has been logged (once per open)
     static LOGGED: AtomicBool = AtomicBool::new(false);
+    /// The wallpaper the walls show now
+    static SHOWING: Mutex<String> = Mutex::new(String::new());
     /// Explorer restarted and took the walls' windows with it: draw them again
     /// once its new desktop is there (not a failure)
     static DESKTOP_GONE: AtomicBool = AtomicBool::new(false);
@@ -189,6 +191,7 @@ mod imp {
     /// (make the windows again: they'll be web ones).
     pub fn open(app: &AppHandle, label: &str, screens: &[(i32, i32, u32, u32, f64)], wall: &str, query: &str, fps: u32) -> bool {
         close();
+        *SHOWING.lock().unwrap() = wall.to_string();
         let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
         let options = Options { scene: wall.to_string(), opts: options(query), monitors, behind_icons: true, fps: fps.max(1), stats: false };
         // the walls' thread calls this when the cursor has rested on a waiting app
@@ -284,10 +287,25 @@ mod imp {
         }
     }
 
-    pub fn scene(wall: &str, query: &str, fps: u32) {
+    /// Switch the walls to `wall`. False when it must not be done in place:
+    /// leaving a wallpaper whose graphics memory the device would keep (the
+    /// black hole: ~400 MB that every later wallpaper then carries, WS7-5); the
+    /// caller then opens the walls afresh (a new device), which isn't a failure.
+    pub fn scene(wall: &str, query: &str, fps: u32) -> bool {
+        let leaving = std::mem::replace(&mut *SHOWING.lock().unwrap(), wall.to_string());
+        if leaving != wall && fresh_device_after(&leaving) {
+            crate::alog!("afterglow: native wall switched from {leaving} to {wall}: on a fresh graphics device");
+            return false;
+        }
         crate::alog!("afterglow: native wall switched to {wall}");
         send(Msg::Scene(wall.to_string(), options(query)));
         send(Msg::Fps(fps.max(1)));
+        true
+    }
+
+    /// Wallpapers that leave memory behind on the device (multisampled targets)
+    fn fresh_device_after(wall: &str) -> bool {
+        wall == "blackhole"
     }
 }
 
@@ -310,7 +328,9 @@ mod imp {
     pub fn reaction(_value: &serde_json::Value) {}
     pub fn cursor(_at: Option<(usize, f32, f32)>, _ctrl: bool) {}
     pub fn paused(_flags: Vec<bool>) {}
-    pub fn scene(_wall: &str, _query: &str, _fps: u32) {}
+    pub fn scene(_wall: &str, _query: &str, _fps: u32) -> bool {
+        true
+    }
 }
 
 pub use imp::*;
