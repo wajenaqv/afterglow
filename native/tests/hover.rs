@@ -21,7 +21,7 @@ const FIND_AT: f64 = 3.0;
 /// wallpapers without waiting apps (cloud sea and paws, as on the web)
 const NONE: [&str; 2] = ["cloudsea", "paws"];
 /// known to fail, with why: reported, and flagged once they pass
-const KNOWN: [(&str, &str); 1] = [("impossible", "its lights go round too fast to rest on (DEC-1, decided 2026-12-05: slow them down; not done yet)")];
+const KNOWN: [(&str, &str); 0] = [];
 
 /// A fresh painter for `scene` that paints a frame and answers which waiting
 /// app is under the cursor: on the graphics card (`h`) or, without one, on the CPU

@@ -285,6 +285,8 @@ function layout(d) {
 
 // ---- the lights ----
 const SPEED = 0.26; // shape heights a second
+// a waiting app's light goes a sixth as fast, so a cursor can rest on it until it's seen (DEC-1, 2026-12-05)
+const WAIT_SPEED = SPEED / 6;
 const BOOST = [1, 1, 1.25, 1.45, 1.9]; // sparser characters need more light
 let heads = []; // { loop, at, len, x, y, show, k, tail, colour or null }
 const shown = new Map(); // how far each light's halo is in (it eases out as the light goes under)
@@ -300,8 +302,8 @@ function setHeads(T) {
   apps.messages.forEach((m) => add("m" + m.t0, m.i % LOOPS.length, m.i * 0.618 + (now() - m.t0) * SPEED * 3.5, 1.2 * apps.glow(m), 0.55, m.colour));
   if (shown.size > 40) for (const k of shown.keys()) if (!heads.some((h) => h.key === k)) shown.delete(k);
 }
-// a waiting app's light: spread round its loop, all going on at the same pace as the main one
-const whereabouts = (a, T) => T * SPEED + LOOPS[a.i % LOOPS.length].len * (0.3 + 0.618 * a.i);
+// a waiting app's light: spread round its loop, going slowly (WAIT_SPEED)
+const whereabouts = (a, T) => T * WAIT_SPEED + LOOPS[a.i % LOOPS.length].len * (0.3 + 0.618 * a.i);
 
 function frame(t) {
   if (!dims) return;
