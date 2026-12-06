@@ -22,11 +22,3 @@ clock__tint=custom__1920x1080__gpu__t40  # light x1.087, grid 36.9%: random glyp
 clock__tint=green__1920x1080__gpu__t40  # light x1.163, grid 38.1%: random glyphs: native draws its dice in HashMap order
 clock__tint=grey__1920x1080__gpu__t40  # light x1.105, grid 38.2%: random glyphs: native draws its dice in HashMap order
 clock__tint=warm__1920x1080__gpu__t40  # light x1.111, grid 38.8%: random glyphs: native draws its dice in HashMap order
-sakura__default__1080x1920__gpu__t40  # light x0.973, grid 17.6%: random falling petals on a very dark picture
-sakura__default__1920x1080__gpu__t137  # light x1.051, grid 17.5%: random falling petals on a very dark picture
-sakura__default__1920x1080__gpu__t40  # light x1.052, grid 15.5%: random falling petals on a very dark picture
-sakura__moon=0__1920x1080__gpu__t40  # light x1.054, grid 16.3%: random falling petals on a very dark picture
-sakura__tint=cool__1920x1080__gpu__t40  # light x1.073, grid 15.3%: random falling petals on a very dark picture
-sakura__tint=green__1920x1080__gpu__t40  # light x1.063, grid 15.2%: random falling petals on a very dark picture
-sakura__tint=grey__1920x1080__gpu__t40  # light x1.069, grid 15.5%: random falling petals on a very dark picture
-sakura__tint=warm__1920x1080__gpu__t40  # light x1.055, grid 15.2%: random falling petals on a very dark picture

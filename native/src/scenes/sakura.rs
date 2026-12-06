@@ -370,6 +370,9 @@ struct Sakura {
     grid: Grid,
     geo: Geo,
     pal: Palette,
+    /// a still draws the scene at moment 41, whatever moment it is asked for
+    /// (sakura.js frame(): S.time = STILL ? 41 : t)
+    still: bool,
     moon: bool,
     branches: Vec<Branch>,
     flowers: Vec<Flower>,
@@ -417,6 +420,7 @@ fn sakura_on(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
         grid,
         geo,
         pal: palette(opts),
+        still: opts.contains_key("still"),
         moon: opts.get("moon").is_none_or(|v| v != "0"),
         branches,
         flowers,
@@ -772,6 +776,9 @@ impl Sakura {
     }
 }
 
+/// The moment every still is drawn at (sakura.js: S.time = STILL || reduced ? 41 : t)
+const STILL_AT: f64 = 41.0;
+
 impl Painter for Sakura {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
         self.frame(&mut Out::Gpu(gpu, target), look)
@@ -784,7 +791,7 @@ impl Painter for Sakura {
 impl Sakura {
     /// Work out this frame and draw it to `out`. Returns the waiting app under the cursor.
     fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
-        let (t, apps) = (look.t, look.apps);
+        let (t, apps) = (if self.still { STILL_AT } else { look.t }, look.apps);
         self.sway(t);
         // every waiting app keeps one of the big blossoms
         let lanterns: Vec<(usize, Rgb, &str)> = apps.waiting.iter().filter(|w| w.i < self.slots.len()).map(|w| (self.slots[w.i], rgb64(w.colour), w.source.as_str())).collect();

@@ -79,7 +79,8 @@ fn main() {
                             }
                         }
                         let (k, g, dx, _) = best;
-                        line += &format!(" {k:.2} {g:.3} {dx} {:.2} {:.3}", plain.0, plain.1);
+                        // "k,g" for no shift, "k,g,dx,k0,g0" with one
+                        line += &if dx == 0 { format!(" {k:.2},{g:.3}") } else { format!(" {k:.2},{g:.3},{dx},{:.2},{:.3}", plain.0, plain.1) };
                     }
                     line
                 })
@@ -89,7 +90,7 @@ fn main() {
     });
     let head = format!(
         "# Each character's ink against Chrome's (src/ink.rs): made by `bun tools/chrome-ink.js`, do not edit by hand.\n\
-         # <weight> <device px>, then k, g, dx, k0 and g0 for each character from code {FIRST} to {LAST}; the atlas holds min(1, g * coverage^k) of the glyph drawn dx/4 px right (k0, g0: not shifted).\n\
+         # <weight> <device px>, then for each character from code {FIRST} to {LAST} k,g or k,g,dx,k0,g0; the atlas holds min(1, g * coverage^k) of the glyph drawn dx/4 px right (k0, g0: not shifted).\n\
          # Fitted for the ink curve {:?}, to Chrome's ink x{CALIBRATE} (glyphink.rs CALIBRATE), from its table:\n{source}",
         *afterglow_native::gpu::INK
     );
