@@ -13,9 +13,11 @@
 //!   blit     pictures (the overlay's) laid over a frame
 //!
 //! The work on whole pictures is split into bands of rows, one per thread
-//! (`in_bands`): plain std threads, made for the frame and joined again.
+//! (`in_bands`): plain std threads, kept alive between frames by the thread
+//! that draws and ended with it (`pool`).
 
 pub mod blit;
+pub mod pool;
 pub mod cells;
 pub mod glyphs;
 pub mod fast;
@@ -84,30 +86,37 @@ pub fn threads() -> usize {
 /// Run `f(first_row, band)` over the rows of a picture `w` pixels wide, split
 /// into one band of whole rows per thread. `band` holds its rows' pixels.
 ///
-/// (Rust note: `std::thread::scope` lets the threads borrow the picture: they
-/// are all joined before it returns, so no copy or Arc is needed. A panic in a
-/// band comes back out of `scope` on this thread.)
+/// The bands go to the threads kept for drawing (`pool::run`), which borrow
+/// the picture: all are done before this returns, so no copy or Arc is
+/// needed. A panic in a band comes back out here, on this thread.
 pub fn in_bands<T: Send, F>(px: &mut [T], w: usize, f: F)
 where
     F: Fn(usize, &mut [T]) + Sync,
 {
     let h = px.len() / w.max(1);
-    let n = threads().min(h).max(1);
+    let n = pool::width(threads()).min(h).max(1);
     if n == 1 {
         f(0, px);
         return;
     }
     let per = h.div_ceil(n);
-    std::thread::scope(|s| {
-        let mut bands = px.chunks_mut(per * w).enumerate();
-        // the first band is drawn on this thread while the others run
-        let first = bands.next();
-        for (i, band) in bands {
-            let f = &f;
-            s.spawn(move || f(i * per, band));
-        }
-        if let Some((_, band)) = first {
-            f(0, band);
+    in_parts(px.chunks_mut(per * w).enumerate().collect(), |_, (i, band)| f(i * per, band));
+}
+
+/// Run `f(i, part)` for each of `parts` at once, one part per thread (the
+/// first on this one), on the threads kept for drawing (`pool`). Returns when
+/// all are done.
+pub fn in_parts<A: Send, F>(parts: Vec<A>, f: F)
+where
+    F: Fn(usize, A) + Sync,
+{
+    // each part waits in a slot of its own until its thread takes it
+    // (Rust note: a Mutex makes the slots shareable between threads)
+    let slots: Vec<std::sync::Mutex<Option<A>>> = parts.into_iter().map(|p| std::sync::Mutex::new(Some(p))).collect();
+    pool::run(slots.len(), &|i| {
+        let part = slots[i].lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(part) = part {
+            f(i, part);
         }
     });
 }
@@ -124,7 +133,7 @@ where
     F: Fn(usize, usize, &mut [T]) + Sync,
 {
     let size = rows.max(1) * w.max(1);
-    let n = threads().min(px.len().div_ceil(size)).max(1);
+    let n = pool::width(threads()).min(px.len().div_ceil(size)).max(1);
     if n == 1 {
         for (i, strip) in px.chunks_mut(size).enumerate() {
             f(i, i * rows, strip);
@@ -140,12 +149,7 @@ where
             f(i, i * rows, strip);
         }
     };
-    std::thread::scope(|s| {
-        for _ in 1..n {
-            s.spawn(work);
-        }
-        work();
-    });
+    pool::run(n, &|_| work());
 }
 
 /// Light added up in floats (points, lines, blooms): red, green, blue per pixel

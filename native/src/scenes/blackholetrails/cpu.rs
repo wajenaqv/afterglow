@@ -186,13 +186,10 @@ impl Pictures {
         let (t, gain) = (t as f32, gain as f32);
         {
             let proj = &proj;
-            // (Rust note: `scope` lets each thread borrow its share of the orbits and
-            // its own list; all of them are joined before the block ends)
-            std::thread::scope(|s| {
-                for (chunk, list) in self.orbits.chunks(per).zip(self.segs.iter_mut()) {
-                    s.spawn(move || streaks(chunk, proj, t, gain, list));
-                }
-            });
+            // each thread borrows its share of the orbits and its own list; all
+            // are done before in_parts returns (on the threads kept for drawing)
+            let parts: Vec<_> = self.orbits.chunks(per).zip(self.segs.iter_mut()).collect();
+            crate::cpu::in_parts(parts, |_, (chunk, list)| streaks(chunk, proj, t, gain, list));
         }
         let (pw, ph, gw, gh) = (self.pw, self.ph, self.gw, self.gh);
         let (sx, sy) = (pw as f32 / self.w, ph as f32 / self.h);
