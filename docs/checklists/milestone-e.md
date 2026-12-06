@@ -8,7 +8,7 @@ commit, on both platforms.
 - [ ] every layer CI runs passes on the release commit (WS9-1)
 - [ ] milestones A to D's gates, again, on this build
 - [ ] Layer 7 on both platforms and paths: numbers against 0.1.24 (`perf-suite.ps1 -Compare perf\0.1.24.csv`) written into the release notes (WS9-3)
-- [ ] Layer 8, the soak harness (WS10-9): 24 h or more with no growth in memory, handles or threads, no log errors, a steady heartbeat
+- [ ] Layer 8, the soak harness: `bun run test:soak -- -Exe <test copy> -Hours 24` passes, 24 h or more with no growth in memory, handles or threads, no log errors, a steady heartbeat
 
 ## Checklist: by eye
 

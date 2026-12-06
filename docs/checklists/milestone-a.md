@@ -7,8 +7,8 @@ renderer behind the desktop icons, nothing worse than 0.1.24.
 
 - [ ] Layer 1, unit tests: green in CI on the milestone's commit (Windows and macOS)
 - [ ] Layer 2, logic tests: `bun run test:logic` passes (known failures only, each listed with its reason)
-- [ ] Layer 6, app tests: `scripts\windows\app-tests.ps1 -Exe <test copy> -Failures` passes every check, including the forced failures
-- [ ] Layer 7, numbers: `scripts\windows\perf-suite.ps1 -Exe <test copy> -Paths gpu` run, no rise over 10% against the last run; the CSV kept
+- [ ] Layer 6, app tests: `bun run test:app -- -Exe <test copy> -Identifier <its identifier> -Failures` passes every check, including the forced failures
+- [ ] Layer 7, numbers: `bun run test:perf -- -Exe <test copy> -Identifier <its identifier> -Paths gpu` run, no rise over 10% against the last run; the CSV kept
 
 ## Checklist: by eye, on the owner's PC
 
