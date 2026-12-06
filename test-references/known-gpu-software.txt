@@ -2,7 +2,6 @@
 # Read by native/src/bin/pictures.rs --known (CI: .github/workflows/tests.yml).
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 with AFTERGLOW_GPU=software on the owner's PC from results.json.
-big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.095, grid 8.8%: brighter with the per-glyph ink table (was x1.084), the other tints pass; cause not found: next suspect the shading blocks, drawn by native and not in Chrome's table (WS1)
 blackhole__default__1080x1920__gpu__t40  # light x1.047, grid 4.8%: portrait layout differs from the web
 blackhole__default__1920x1080__gpu__t137  # light x1.053, grid 5.4%: trails about 5% brighter on the software adapter
 blackhole__default__1920x1080__gpu__t40  # light x1.052, grid 5.3%: trails about 5% brighter on the software adapter

@@ -60,9 +60,11 @@ fn known_gap(wallpaper: &str, render: &str) -> Option<&'static str> {
 /// What the web's still mode fixes that native leaves to chance, passed as the
 /// wallpaper's own options (a test-only path: the scenes are unchanged)
 fn still_hooks(wallpaper: &str, opts: &mut Opts, at: f64) {
-    // jellyfish.js: a still's big jelly wears hue floor(at * 7.3) (native: random each start)
+    // jellyfish.js: a still's big jelly wears HUES[floor(at * 7.3) % HUES.length]
+    // (native: random each start). The scene takes it modulo its own palette:
+    // `% 6` here drew grey (5 hues) in warm white where the web drew light grey.
     if wallpaper == "big-jellyfish" && !opts.contains_key("hue") {
-        opts.insert("hue".into(), ((at * 7.3).floor() as i64 % 6 + 1).to_string());
+        opts.insert("still_hue".into(), ((at * 7.3).floor() as i64).to_string());
     }
 }
 

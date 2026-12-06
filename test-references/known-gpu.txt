@@ -2,7 +2,6 @@
 # Read by native/src/bin/pictures.rs --known on a real graphics card (CI, on the software adapter, uses known-gpu-software.txt).
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 on the owner's PC (RTX 5070) from results.json.
-big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.095, grid 8.8%: brighter with the per-glyph ink table (was x1.084), the other tints pass; cause not found: next suspect the shading blocks, drawn by native and not in Chrome's table (WS1)
 clock__default__1080x1920__gpu__t40  # light x1.131, grid 32.7%: random glyphs: native draws its dice in HashMap order
 clock__default__1920x1080__gpu__t137  # light x1.128, grid 32.2%: random glyphs: native draws its dice in HashMap order
 clock__default__1920x1080__gpu__t40  # light x1.137, grid 39.4%: random glyphs: native draws its dice in HashMap order
