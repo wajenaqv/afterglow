@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 
 /// A monitor: where it is and its size, in the units of Tauri's monitor list
 /// (on macOS: points times the screen's OWN scale, so the real pixels)
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -191,19 +191,19 @@ pub fn run_app(f: impl FnOnce() + Send + 'static) -> ! {
 // ---- AppKit and CoreGraphics ----
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct CGPoint {
     x: f64,
     y: f64,
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct CGSize {
     width: f64,
     height: f64,
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct CGRect {
     origin: CGPoint,
     size: CGSize,
@@ -307,18 +307,64 @@ unsafe fn display_id(screen: *mut AnyObject) -> u32 {
     }
 }
 
+/// A monitor's scale, 1 if it has none
+fn scale_of(m: &Rect) -> f64 {
+    if m.scale > 0.0 { m.scale as f64 } else { 1.0 }
+}
+
+/// Where monitor `i`'s window goes, in AppKit's units: points, y up from the
+/// bottom of the main screen (`primary_h` points high). `m` is in Tauri's
+/// units, points times that screen's own scale.
+fn window_frame(m: &Rect, primary_h: f64, behind: bool, i: usize) -> CGRect {
+    let s = scale_of(m);
+    // back to points
+    let (mut x, mut top, w, h) = (m.x as f64 / s, m.y as f64 / s, m.w as f64 / s, m.h as f64 / s);
+    if !behind {
+        // ordinary windows, stepped down from the top-left like on Windows
+        x += 60.0 + 40.0 * i as f64;
+        top += 60.0 + 40.0 * i as f64;
+    }
+    CGRect { origin: CGPoint { x, y: primary_h - top - h }, size: CGSize { width: w, height: h } }
+}
+
+/// A screen's frame (AppKit's units) as Tauri's monitor list gives it: top-left
+/// origin, y down, then times the screen's own scale. The opposite of `window_frame`.
+fn tauri_rect(frame: &CGRect, primary_h: f64, scale: f64) -> Rect {
+    let top = primary_h - frame.origin.y - frame.size.height;
+    Rect {
+        x: (frame.origin.x * scale).round() as i32,
+        y: (top * scale).round() as i32,
+        w: (frame.size.width * scale).round() as u32,
+        h: (frame.size.height * scale).round() as u32,
+        scale: scale as f32,
+    }
+}
+
+/// The picture's size in real pixels, and the scale it is drawn at, for
+/// monitor `m` whose window ended up on a screen of `screen_scale`. Behind
+/// the icons, `m` is already the screen's real pixels. An ordinary window
+/// (the test program) is given at `m.scale`: times the screen's own scale.
+fn drawing_size(m: &Rect, screen_scale: f64, behind: bool) -> (u32, u32, f32) {
+    let m_scale = m.scale.max(0.5);
+    if behind {
+        (m.w.max(1), m.h.max(1), m_scale)
+    } else {
+        let s = screen_scale.max(0.5) as f32 / m_scale;
+        (((m.w as f32 * s).round() as u32).max(1), ((m.h as f32 * s).round() as u32).max(1), screen_scale.max(0.5) as f32)
+    }
+}
+
+/// `p` (AppKit's units) inside `frame`: points from the frame's top-left
+fn point_in(frame: &CGRect, p: CGPoint) -> Option<(f32, f32)> {
+    let (x, y) = (p.x - frame.origin.x, frame.origin.y + frame.size.height - p.y);
+    (x >= 0.0 && y >= 0.0 && x < frame.size.width && y < frame.size.height).then_some((x as f32, y as f32))
+}
+
 /// Make one wallpaper window and its surface. Main thread.
 unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behind: bool, i: usize) -> Result<Made, String> {
     unsafe {
-        let s = if m.scale > 0.0 { m.scale as f64 } else { 1.0 };
-        // Tauri's numbers are points times the screen's own scale: back to points
-        let (mut x, mut top, w, h) = (m.x as f64 / s, m.y as f64 / s, m.w as f64 / s, m.h as f64 / s);
-        if !behind {
-            // ordinary windows, stepped down from the top-left like on Windows
-            x += 60.0 + 40.0 * i as f64;
-            top += 60.0 + 40.0 * i as f64;
-        }
-        let frame = CGRect { origin: CGPoint { x, y: primary_h - top - h }, size: CGSize { width: w, height: h } };
+        let s = scale_of(m);
+        let frame = window_frame(m, primary_h, behind, i);
         if forced("window") {
             return Err("a wallpaper window couldn't be made (AFTERGLOW_FAIL)".into());
         }
@@ -640,6 +686,35 @@ pub fn memory_mb() -> (f64, f64) {
     (info.phys_footprint as f64 / 1048576.0, info.resident_size as f64 / 1048576.0)
 }
 
+/// CPU time this process has used so far (every thread, user and kernel), seconds
+pub fn cpu_seconds() -> f64 {
+    // <sys/resource.h>: struct timeval is a 64-bit second count and a 32-bit
+    // microsecond count (then padding); struct rusage starts with two of them
+    #[repr(C)]
+    #[derive(Default)]
+    struct TimeVal {
+        sec: i64,
+        usec: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct RUsage {
+        user: TimeVal,
+        system: TimeVal,
+        rest: [i64; 14],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut RUsage) -> i32;
+    }
+    const RUSAGE_SELF: i32 = 0;
+    let mut usage = RUsage::default();
+    if unsafe { getrusage(RUSAGE_SELF, &mut usage) } != 0 {
+        return 0.0;
+    }
+    let secs = |t: &TimeVal| t.sec as f64 + t.usec as f64 / 1e6;
+    secs(&usage.user) + secs(&usage.system)
+}
+
 pub fn instance() -> wgpu::Instance {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::METAL;
@@ -716,14 +791,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     let mut opts = options.opts.clone();
     let mut monitors = Vec::new();
     for (part, m) in parts.into_iter().zip(&options.monitors) {
-        // the screen's real pixels (its points times its scale). An ordinary
-        // window (the test program) is given in points: times its screen's scale
-        let (w, h, scale) = if options.behind_icons {
-            (m.w.max(1), m.h.max(1), m.scale.max(0.5))
-        } else {
-            let s = part.scale.max(0.5) as f32 / m.scale.max(0.5);
-            (((m.w as f32 * s).round() as u32).max(1), ((m.h as f32 * s).round() as u32).max(1), part.scale.max(0.5) as f32)
-        };
+        // the screen's real pixels (its points times its scale)
+        let (w, h, scale) = drawing_size(m, part.scale, options.behind_icons);
         let caps = part.surface.get_capabilities(&adapter);
         // plain bytes, not sRGB-encoded on write: the same numbers the web version puts on its canvas
         let Some(format) = caps.formats.iter().copied().find(|f| !f.is_srgb()).or(caps.formats.first().copied()) else {
@@ -914,8 +983,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
 fn cursor_in(frame: &CGRect) -> Option<(f32, f32)> {
     // y up from the bottom of the main screen, like the frame
     let p: CGPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
-    let (x, y) = (p.x - frame.origin.x, frame.origin.y + frame.size.height - p.y);
-    (x >= 0.0 && y >= 0.0 && x < frame.size.width && y < frame.size.height).then_some((x as f32, y as f32))
+    point_in(frame, p)
 }
 
 /// Every screen, in the units of Tauri's monitor list (for the test program;
@@ -938,15 +1006,7 @@ unsafe fn screens_here() -> Vec<Rect> {
             let screen: *mut AnyObject = msg_send![&*screens, objectAtIndex: i];
             let frame: CGRect = msg_send![&*screen, frame];
             let scale: f64 = msg_send![&*screen, backingScaleFactor];
-            // top-left origin, y down, then times the screen's own scale (as Tauri reports them)
-            let top = primary_h - frame.origin.y - frame.size.height;
-            out.push(Rect {
-                x: (frame.origin.x * scale).round() as i32,
-                y: (top * scale).round() as i32,
-                w: (frame.size.width * scale).round() as u32,
-                h: (frame.size.height * scale).round() as u32,
-                scale: scale as f32,
-            });
+            out.push(tauri_rect(&frame, primary_h, scale));
         }
     }
     out
@@ -954,6 +1014,91 @@ unsafe fn screens_here() -> Vec<Rect> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    // Fake screens: a 2x MacBook (1512 x 982 points) as the main screen, a 1x
+    // screen to its right with the tops lined up, and a 2x screen above it.
+    // AppKit's frames: points, y up from the bottom of the main screen.
+    const MAIN_H: f64 = 982.0;
+    fn frame(x: f64, y: f64, w: f64, h: f64) -> CGRect {
+        CGRect { origin: CGPoint { x, y }, size: CGSize { width: w, height: h } }
+    }
+    fn macbook() -> CGRect {
+        frame(0.0, 0.0, 1512.0, 982.0)
+    }
+    fn right_1x() -> CGRect {
+        frame(1512.0, 982.0 - 1440.0, 2560.0, 1440.0)
+    }
+    fn above_2x() -> CGRect {
+        frame(0.0, 982.0, 2560.0, 1440.0)
+    }
+
+    #[test]
+    fn screens_in_tauris_units() {
+        // points times each screen's own scale, top-left origin, y down
+        assert_eq!(tauri_rect(&macbook(), MAIN_H, 2.0), Rect { x: 0, y: 0, w: 3024, h: 1964, scale: 2.0 });
+        assert_eq!(tauri_rect(&right_1x(), MAIN_H, 1.0), Rect { x: 1512, y: 0, w: 2560, h: 1440, scale: 1.0 });
+        assert_eq!(tauri_rect(&above_2x(), MAIN_H, 2.0), Rect { x: 0, y: -2880, w: 5120, h: 2880, scale: 2.0 });
+    }
+
+    #[test]
+    fn each_window_covers_its_own_screen_whatever_the_scales() {
+        for (f, scale) in [(macbook(), 2.0), (right_1x(), 1.0), (above_2x(), 2.0)] {
+            let m = tauri_rect(&f, MAIN_H, scale);
+            assert_eq!(window_frame(&m, MAIN_H, true, 0), f, "{m:?}");
+        }
+        // no scale given: taken as 1
+        let m = Rect { x: 1512, y: 0, w: 2560, h: 1440, scale: 0.0 };
+        assert_eq!(window_frame(&m, MAIN_H, true, 0), right_1x());
+    }
+
+    #[test]
+    fn ordinary_windows_step_down_from_the_top_left() {
+        let m = Rect { x: 0, y: 0, w: 1600, h: 900, scale: 1.0 };
+        assert_eq!(window_frame(&m, MAIN_H, false, 0), frame(60.0, MAIN_H - 60.0 - 900.0, 1600.0, 900.0));
+        assert_eq!(window_frame(&m, MAIN_H, false, 1), frame(100.0, MAIN_H - 100.0 - 900.0, 1600.0, 900.0));
+    }
+
+    #[test]
+    fn drawn_at_each_screens_real_pixels() {
+        // behind the icons: the monitor list is already in real pixels
+        assert_eq!(drawing_size(&tauri_rect(&macbook(), MAIN_H, 2.0), 2.0, true), (3024, 1964, 2.0));
+        assert_eq!(drawing_size(&tauri_rect(&right_1x(), MAIN_H, 1.0), 1.0, true), (2560, 1440, 1.0));
+        // the test program's 1600 x 900 point window: on a 2x screen twice the pixels, on 1x the same
+        let m = Rect { x: 0, y: 0, w: 1600, h: 900, scale: 1.0 };
+        assert_eq!(drawing_size(&m, 2.0, false), (3200, 1800, 2.0));
+        assert_eq!(drawing_size(&m, 1.0, false), (1600, 900, 1.0));
+        // never empty, never a scale of 0
+        let empty = Rect { x: 0, y: 0, w: 0, h: 0, scale: 0.0 };
+        assert_eq!(drawing_size(&empty, 0.0, true), (1, 1, 0.5));
+    }
+
+    #[test]
+    fn the_cursor_on_a_second_screen_with_another_scale() {
+        // 100 points in from the 1x screen's left and 50 down from its top
+        let p = CGPoint { x: 1512.0 + 100.0, y: 982.0 - 50.0 };
+        assert_eq!(point_in(&right_1x(), p), Some((100.0, 50.0)));
+        assert_eq!(point_in(&macbook(), p), None);
+        // the MacBook's bottom-right corner, and just past its right edge
+        assert_eq!(point_in(&macbook(), CGPoint { x: 1511.0, y: 1.0 }), Some((1511.0, 981.0)));
+        assert_eq!(point_in(&macbook(), CGPoint { x: 1512.0, y: 1.0 }), None);
+        assert_eq!(point_in(&right_1x(), CGPoint { x: 1512.0, y: 1.0 }), Some((0.0, 981.0)));
+        // the screen above
+        assert_eq!(point_in(&above_2x(), CGPoint { x: 10.0, y: 982.0 + 1440.0 - 20.0 }), Some((10.0, 20.0)));
+    }
+
+    #[test]
+    fn cpu_time_counts() {
+        let before = cpu_seconds();
+        let start = std::time::Instant::now();
+        let mut x = 0u64;
+        while start.elapsed().as_millis() < 60 {
+            x = x.wrapping_mul(31).wrapping_add(7);
+        }
+        std::hint::black_box(x);
+        assert!(before >= 0.0 && cpu_seconds() > before);
+    }
+
     /// This Mac's values: `cargo test --lib live_mac_walls -- --ignored --nocapture`
     /// (The windows themselves need the main thread's event loop: try them
     /// with the test program, `cargo run --release -- --wallpaper --demo`.)

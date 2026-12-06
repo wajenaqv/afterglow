@@ -445,3 +445,37 @@ pub fn haze(w: f32, h: f32, radius: f32, sigma: f32, alpha: f32) -> (Bitmap, f32
     b.round_rect(pad / k, pad / k, (pad + w) / k, (pad + h) / k, radius / k, [0.0; 3], alpha);
     (b.blurred(sigma / k), pad)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Characters the bundled font lacks are drawn by the system (GDI on
+    /// Windows, Core Text on macOS) in the same box: something covered, an
+    /// advance, room above and below the baseline. Needs no screen.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn missing_characters_come_from_the_system() {
+        let mut t = Type::default();
+        for c in ['中', 'ع', 'あ'] {
+            assert_eq!(t.fonts[0].lookup_glyph_index(c), 0, "{c} is in the bundled font now: pick another");
+            for bold in [false, true] {
+                let g = t.glyph(c, 24.0, bold);
+                let lit = g.cover.iter().filter(|&&v| v > 0).count();
+                assert!(lit > 0 && g.advance > 0.0, "{c} (bold {bold}) wasn't drawn: advance {}, {lit} lit", g.advance);
+                assert_eq!((g.h, g.top, g.left), (48, -30, -1), "{c}: the box both systems share");
+                assert_eq!(g.cover.len(), g.w * g.h);
+            }
+        }
+    }
+
+    /// The bundled font's own characters never go to the system
+    #[test]
+    fn bundled_characters_stay_bundled() {
+        let mut t = Type::default();
+        let cell = t.cell(24.0, false);
+        for c in ['a', 'M', '3', ':'] {
+            assert!((t.glyph(c, 24.0, false).advance - cell).abs() < 0.01, "{c}");
+        }
+    }
+}
