@@ -197,9 +197,15 @@ impl Apps {
 
     /// How far a waiting app has lit up, breathing slowly (and echoing, up to 1 + ECHO_LIGHT)
     pub fn lit(&self, w: &Waiting, now: f64) -> f32 {
+        Self::lit_without_echo(w, now) * (1.0 + ECHO_LIGHT * self.echo(&w.source, now))
+    }
+
+    /// How far a waiting app has lit up, without echoes: for a wallpaper whose
+    /// lights mean something else (magnet: a charge, so an echo would bend the field)
+    pub fn lit_without_echo(w: &Waiting, now: f64) -> f32 {
         let s = now - w.born;
         let t = (s / 1.2).min(1.0);
-        (t * t * (3.0 - 2.0 * t) * (0.86 + 0.14 * (s * std::f64::consts::TAU / 5.0).sin())) as f32 * (1.0 + ECHO_LIGHT * self.echo(&w.source, now))
+        (t * t * (3.0 - 2.0 * t) * (0.86 + 0.14 * (s * std::f64::consts::TAU / 5.0).sin())) as f32
     }
 
     /// How much of a message is left
@@ -456,6 +462,8 @@ mod tests {
         let w = apps.waiting.iter().find(|w| w.source == "whatsapp").unwrap();
         assert!(w.colour[0] > w.base[0] && w.colour[0] <= w.base[0] + (1.0 - w.base[0]) * 0.25 + 1e-6);
         assert!(apps.lit(w, top) > 1.0, "brighter than lit at the top of an echo");
+        // a wallpaper that opts out (magnet) sees the light as it would be without echoes
+        assert!(Apps::lit_without_echo(w, top) <= 1.0);
     }
 
     #[test]

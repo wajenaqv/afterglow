@@ -13,6 +13,7 @@ use super::strands::Strands;
 use super::techy::{self, Rgb, rgb64};
 use super::{Look, Opts, Painter, Target};
 use crate::gpu::Gpu;
+use crate::apps::Apps;
 use crate::noise::sstep;
 use std::f64::consts::TAU;
 
@@ -128,7 +129,8 @@ impl Painter for Magnet {
         pole(cx + wide * (0.36 * (t * 0.037).cos() + 0.08 * (t * 0.06).sin()), 0.5 + 0.3 * (t * 0.037 * 1.5 + 0.6).sin(), 0.55 * (1.8 * (t * 0.029 + 1.2).sin()).clamp(-1.0, 1.0), None);
         for w in &apps.waiting {
             let (x, y) = place(w.i, t, a);
-            pole(x, y, 0.5 * sign(w.i) * apps.lit(w, now) as f64, Some(rgb64(w.colour)));
+            // no echo here (magnet.js trackApps echo: false): a waiting app is a charge, and echoing it would bend the field
+            pole(x, y, 0.5 * sign(w.i) * Apps::lit_without_echo(w, now) as f64, Some(rgb64(w.base)));
         }
         for m in &apps.messages {
             if m.i >= 8 {
