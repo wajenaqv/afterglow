@@ -31,6 +31,11 @@
 //!   ... -- --lenient                       with --known: a known still that passes is only reported
 //!   ... -- --out <dir>                     where the report goes
 //!   ... -- --keep                          write every native picture, not only failures'
+//!   ... -- --add <id> [--with k=v] [--replace]
+//!                                          make the references of a wallpaper born native
+//!                                          (no 0.1.24 web version) from its GPU stills, instead
+//!                                          of testing: see add_references and
+//!                                          test-references/README.md
 //!
 //! Exit code 1 when any still fails (with --known: any still not on the list).
 //! The last line, "N of M stills pass", counts the GPU stills (the CPU's are
@@ -129,6 +134,13 @@ fn main() {
         Some("cpu") => (false, true),
         Some(other) => fail(&format!("no renderer called {other}: gpu or cpu")),
     };
+
+    // a wallpaper born native: make its references instead of testing
+    if let Some(wallpaper) = after("--add") {
+        let with: Vec<String> = args.windows(2).filter(|w| w[0] == "--with").map(|w| w[1].clone()).collect();
+        add_references(&manifest_path, &wallpaper, &with, args.iter().any(|a| a == "--replace"));
+        return;
+    }
 
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap_or_else(|e| fail(&format!("{}: {e}", manifest_path.display())))).unwrap_or_else(|e| fail(&format!("manifest: {e}")));
     let items = manifest["items"].as_array().cloned().unwrap_or_default();
@@ -487,6 +499,133 @@ fn write_report(out: &Path, rows: &[Row], card: &str, full: bool) {
     let _ = std::fs::write(out.join("index.html"), html);
     let json: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "name": r.name, "wallpaper": r.wallpaper, "variant": r.variant, "size": [r.size.0, r.size.1], "render": r.render, "drawn": r.renderer.word(), "light_ratio": r.ratio, "grid_diff": r.diff, "ok": r.ok, "known": r.known, "note": r.note, "ms": r.ms })).collect();
     let _ = std::fs::write(out.join("results.json"), serde_json::to_string_pretty(&json).unwrap_or_default());
+}
+
+/// `--add <wallpaper>`: references for a wallpaper that had no 0.1.24 web
+/// version to take them from. Its stills are drawn on the graphics card, at the
+/// same sizes and moments as every other wallpaper's (the defaults at 1920x1080
+/// 40 s and 137 s, 1080x1920 40 s, and a 1920x1080 40 s still for the CPU path;
+/// each `--with key=value` one more at 1920x1080 40 s), and their measurements
+/// go into the manifest with a small PNG of each in test-references/small. From
+/// then on test:pictures holds the GPU to them (nothing changed by accident)
+/// and the CPU path to them and to the GPU (the two look the same). Look at the
+/// small copies before committing them: they are what "right" means now.
+fn add_references(manifest_path: &Path, wallpaper: &str, with: &[String], replace: bool) {
+    let Some(scene) = scenes::by_name(wallpaper) else { fail(&format!("no native wallpaper called {wallpaper} (its Scene must be in ALL in native/src/scenes.rs)")) };
+    let text = std::fs::read_to_string(manifest_path).unwrap_or_else(|e| fail(&format!("{}: {e}", manifest_path.display())));
+    let manifest: Value = serde_json::from_str(&text).unwrap_or_else(|e| fail(&format!("manifest: {e}")));
+    let had = manifest["items"].as_array().map_or(0, |a| a.iter().filter(|i| i["wallpaper"] == wallpaper).count());
+    if had > 0 && !replace {
+        fail(&format!("{wallpaper} already has {had} references; --replace makes them again (only for a wallpaper born native: the others are 0.1.24's look)"));
+    }
+    let g = Headless::new().unwrap_or_else(|e| fail(&format!("references are drawn on the graphics card: {e}")));
+    if g.software {
+        println!("note: {} is a software adapter; references are better made on a real graphics card", g.name);
+    }
+    clocktime::freeze(Some(clocktime::reference_moment()));
+    let apps = Apps::default();
+    let small_dir = manifest_path.parent().unwrap_or(Path::new(".")).join("small");
+    let _ = std::fs::create_dir_all(&small_dir);
+
+    // (variant, options, size, what it's the reference for, moment)
+    let mut stills: Vec<(String, Opts, (u32, u32), &str, f64)> = vec![
+        ("default".into(), Opts::new(), (1920, 1080), "gpu", 40.0),
+        ("default".into(), Opts::new(), (1920, 1080), "gpu", 137.0),
+        ("default".into(), Opts::new(), (1080, 1920), "gpu", 40.0),
+        ("default".into(), Opts::new(), (1920, 1080), "cpu", 40.0),
+    ];
+    for kv in with {
+        let Some((k, v)) = kv.split_once('=') else { fail(&format!("--with {kv}: give it as key=value")) };
+        let mut o = Opts::new();
+        o.insert(k.into(), v.into());
+        stills.push((kv.clone(), o, (1920, 1080), "gpu", 40.0));
+    }
+
+    let made = format!("native GPU ({}), {}", g.name, today());
+    let mut lines = Vec::new();
+    for (variant, opts, (w, h), render, at) in &stills {
+        let name = format!("{wallpaper}__{variant}__{w}x{h}__{render}__t{at}");
+        let mut hooked = opts.clone();
+        still_hooks(wallpaper, &mut hooked, *at);
+        let px = headless::still(&g, scene, &hooked, *w, *h, 1.0, *at, &apps, 10.0);
+        let m = headless::measure(&px, *w, *h);
+        let round1 = |v: f64| (v * 10.0).round() / 10.0;
+        let item = serde_json::json!({
+            "name": name, "wallpaper": wallpaper, "variant": variant, "options": opts, "size": [w, h],
+            "render": render, "renderer": "gpu", "at": if at.fract() == 0.0 { serde_json::json!(*at as u64) } else { serde_json::json!(at) }, "light": (m.light * 1000.0).round() / 1000.0,
+            "grid": { "w": m.gw, "h": m.gh, "rgb": m.rgb.iter().map(|&v| round1(v)).collect::<Vec<f64>>() },
+            "made": made,
+        });
+        lines.push(format!("  {}", serde_json::to_string(&item).unwrap_or_default()));
+        let (sw, sh, small) = shrink_to(&px, *w, *h, 480);
+        let file = small_dir.join(format!("{name}.png"));
+        if let Err(e) = headless::save_png(&file, sw, sh, &small) {
+            println!("  (no small copy: {e})");
+        }
+        // how its CPU version does against it, so a mismatch shows now and not in CI
+        let cpu = cpu_still(scene, &hooked, *w, *h, *at, &apps).map(|p| headless::measure(&p, *w, *h));
+        let against = cpu.map_or("no CPU version for this still".to_string(), |c| {
+            let (ratio, diff) = compare_unrounded(&c, &m);
+            format!("CPU light x{ratio:.3}, grid {:.1}%{}", diff * 100.0, if (ratio - 1.0).abs() <= LIGHT_WITHIN && diff < GRID_UNDER { "" } else { "  <- not the same look yet" })
+        });
+        println!("  {name}: light {:.2}  ({against})", m.light);
+    }
+
+    // into the manifest's text: one item a line, as the tool that made the
+    // others wrote them, so the file's diff is only these lines
+    let keep: Vec<&str> = text.lines().filter(|l| !(replace && l.contains(&format!("\"wallpaper\":\"{wallpaper}\"")))).collect();
+    let mut kept = keep.join("\n");
+    let end = kept.rfind("\n ]").unwrap_or_else(|| fail("manifest: no end of the items list"));
+    let before = kept[..end].trim_end_matches(',').to_string();
+    kept = format!("{before},\n{}{}", lines.join(",\n"), &kept[end..]);
+    if !kept.ends_with('\n') {
+        kept.push('\n');
+    }
+    std::fs::write(manifest_path, kept).unwrap_or_else(|e| fail(&format!("{}: {e}", manifest_path.display())));
+    println!("{} references for {wallpaper} in {} ({made}); small copies in {}. Look at them, then commit both.", stills.len(), manifest_path.display(), small_dir.display());
+}
+
+/// Today's date as yyyy-mm-dd (UTC), for the manifest's "made"
+fn today() -> String {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400) as i64;
+    // days since 1970-01-01 to a calendar date (Howard Hinnant's civil_from_days)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
+}
+
+/// A smaller copy, `width` across, each pixel the mean of the ones it covers
+fn shrink_to(px: &[u8], w: u32, h: u32, width: u32) -> (u32, u32, Vec<u8>) {
+    let (sw, sh) = (width.min(w), (h as u64 * width.min(w) as u64 / w as u64).max(1) as u32);
+    let mut o = vec![0u8; (sw * sh * 4) as usize];
+    for y in 0..sh {
+        for x in 0..sw {
+            let (x0, x1) = (x * w / sw, ((x + 1) * w / sw).max(x * w / sw + 1));
+            let (y0, y1) = (y * h / sh, ((y + 1) * h / sh).max(y * h / sh + 1));
+            let mut sum = [0u32; 3];
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let i = ((yy * w + xx) * 4) as usize;
+                    for c in 0..3 {
+                        sum[c] += px[i + c] as u32;
+                    }
+                }
+            }
+            let n = (x1 - x0) * (y1 - y0);
+            let i = ((y * sw + x) * 4) as usize;
+            for c in 0..3 {
+                o[i + c] = (sum[c] / n) as u8;
+            }
+            o[i + 3] = 255;
+        }
+    }
+    (sw, sh, o)
 }
 
 fn esc(s: &str) -> String {

@@ -55,7 +55,7 @@ Try them on the wallpaper's page in Settings (**try it**: a message, a waiting a
 3. `src/wallpapers/catalog.js`: an entry in the list (id, name, a one-line `about`, `tag`, options, `reacts`) and one in `DETAILS` (what it is and how it reacts, in plain words).
 4. `src-tauri/src/settings.rs`: the id and name in `WALLPAPERS`, in the same place in the order.
 5. Palettes go in `src/wallpapers/palettes.js`, then `bun run colours` makes `native/src/wallcolours.rs` from them. Offer the brand green (`tint=green`) as one of them.
-6. Reference stills in `test-references/` for `bun run test:pictures`.
+6. Reference stills, once its look is settled: `bun run test:pictures -- --add <id>` draws its stills on your graphics card (1920x1080 at 40 s and 137 s, 1080x1920 at 40 s, and one for the CPU path), adds their measurements to `test-references/manifest.json` and a small copy of each to `test-references/small/`, and says how close the CPU version comes to each. Add `--with <option>=<value>` for each palette or look you want checked too (`--with tint=green`). Look at the small copies: from then on they are what "right" means, and `bun run test:pictures` holds both renderers to them. Commit the manifest lines and the small copies with the wallpaper. Changed the look on purpose later? Make them again with `--replace`.
 
 ## Pull requests
 

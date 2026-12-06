@@ -1,4 +1,4 @@
-# Reference stills (0.1.24)
+# Reference stills (0.1.24, and wallpapers born native)
 
 What "the same look as 0.1.24" is checked against once the web wallpaper engine is gone (0.2.0, WS10-2; the picture tests in WS10-4 compare the native renderer with these).
 
@@ -43,6 +43,16 @@ Each entry has `dpr`, `elapsed` (seconds of the virtual clock) and `script` (eac
 Known: the constellation at 3 s shows only its stars (the cat draws itself in later), so its 2x still says little; the 2x stills of the clock, circuit and impossible differ most from their 1x stills (x1.2-1.5 light), as expected when characters keep their CSS size on a finer grid.
 
 The picture tests don't compare them yet: that needs each wallpaper's start time on the native side, and the native runner to play the script on its own clock (`apps::Apps`), as the reaction tests do.
+
+## Wallpapers born native
+
+A wallpaper added after 0.2.0 has no web version to take its references from, so they are drawn by the native renderer itself once its look is approved:
+
+```sh
+bun run test:pictures -- --add <id> [--with tint=green ...] [--replace]
+```
+
+It draws the same stills as every other wallpaper's defaults on the graphics card (1920x1080 at 40 s and 137 s, 1080x1920 at 40 s, and a 1920x1080 40 s entry for the CPU path, whose reference is the GPU's picture), plus one 1920x1080 40 s still per `--with`, at the same frozen moment. Their measurements go into `manifest.json`, one line each, with `"made"` saying which card drew them and when (the 0.1.24 lines have no `made`); their small copies go into `small/` as 480 px PNGs. It also draws each on the CPU and prints how close it comes (light and grid, with "not the same look yet" past the limits), so a mismatch shows before CI. It refuses a wallpaper that already has references unless `--replace` is given; never use `--replace` on a wallpaper from 0.1.24, whose references are the web's look. These references only say "nothing changed by accident" and "GPU and CPU look the same"; whether the look is right is judged on the small copies before committing them. CI draws on a software adapter: if one of the new stills fails there, add its name to `known-gpu-software.txt` with a note.
 
 ## Picture tests (WS10-4)
 
