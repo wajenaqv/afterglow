@@ -4,3 +4,15 @@
 # Made 2026-12-06 from results.json, after WS1-9 (a CPU still is judged against the GPU picture too).
 # The radar entries fail against the RTX 5070 and pass on the software adapter (CI); the attractor,
 # black hole and silk t137 ones the other way round (CI runs with --lenient).
+# The black hole entries fail only on the software adapter (CI; WARP draws it differently from the
+# RTX 5070, against which the CPU passes 263 of 263).
+blackhole__default__1080x1920__gpu__t40  # light x0.932, grid 6.8%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__default__1920x1080__cpu__t40  # light x0.935, grid 6.5%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__default__1920x1080__gpu__t137  # light x0.934, grid 6.7%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__default__1920x1080__gpu__t40  # light x0.935, grid 6.5%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__tint=cool__1920x1080__gpu__t40  # light x0.941, grid 6.0%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__tint=fire__1920x1080__gpu__t40  # light x0.942, grid 5.8%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__tint=green__1920x1080__gpu__t40  # light x0.935, grid 6.5%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__tint=natural__1920x1080__gpu__t40  # light x0.942, grid 5.9%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__tint=spectrum__1920x1080__gpu__t40  # light x0.935, grid 6.5%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
+blackhole__view=sweep__1920x1080__gpu__t40  # light x0.931, grid 6.9%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
