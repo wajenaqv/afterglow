@@ -18,6 +18,18 @@ No paid licences: Windows is unsigned, macOS is self-signed (or ad hoc) and not 
 
 `install.sh` (macOS) and `install.ps1` (Windows), the one-liners, always take the latest **published** release, so drafts never reach anyone. Publishing also runs `.github/workflows/winget.yml`, which sends the new version to winget (once the first version is in, see below).
 
+## In-app updates and Windows' warnings (tested 2026-12-07, WS9-7)
+
+An update from inside AfterGlow shows no warning: no "Windows protected your PC" (SmartScreen), no "Open File - Security Warning". The updater (tauri-plugin-updater 2.14) downloads the installer itself, writes it to `%TEMP%\<app>-<version>-updater-*\` and starts it with `ShellExecuteW("open", ... /S /UPDATE /R /ARGS)`. A file written by the app carries no Mark of the Web (no `Zone.Identifier` stream), so Windows doesn't check it.
+
+How it was tried: a test copy with its own identifier, name and exe (`com.wajenaqv.afterglow.updtest`, "AfterGlow UpdTest", `afterglow-updtest.exe`, so its installer couldn't touch the real install), 0.1.90 installed, a local feed (`latest.json` on 127.0.0.1 with `dangerousInsecureTransportProtocol`) offering 0.1.91, both signed with a throwaway updater key. The test copy downloaded and verified 0.1.91 30 s after starting. Then Settings → general → "restart now" was clicked (over WebView2's DevTools port).
+- No SmartScreen process and no warning window. The installer ran 2 s after the click, and the app was back as 0.1.91 1 s after that, with its settings kept (wallpaper, fps).
+- No `Zone.Identifier` on the downloaded installer, the installed exe or `uninstall.exe`.
+
+The same installer with Mark of the Web added (`Zone.Identifier`, `ZoneId=3`), started the same way (ShellExecute "open", the same arguments): Windows held it behind **"Open File - Security Warning: The publisher could not be verified"** (Unknown Publisher, Run / Cancel) until someone clicked Run; smartscreen.exe also started. Without the mark, the same file ran in 0.4 s with no dialog. So the warning comes from the mark a browser puts on a download, which only the first install (downloaded by hand) has; `install.ps1` downloads with `Invoke-WebRequest`, which normally adds no mark either (not tried here).
+
+Not covered: an update from the real 0.1.25 to the real 0.2.0 (the same updater code path, but a different version pair), and macOS.
+
 ## Update key (once, required)
 
 In-app updates are signed with their own key; installed copies refuse anything else. **If it's lost, they can never update themselves again** (everyone would have to run the install line once more), so keep it and its password in your password manager.
