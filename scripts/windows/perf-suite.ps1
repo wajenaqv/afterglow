@@ -150,7 +150,8 @@ try {
     foreach ($path in $Paths) {
         Set-RunSettings $(if ($path -eq "web") { "auto" } else { $path })
         $from = (Get-LogLines).Count
-        if ($path -eq "web") { Remove-Item Env:AFTERGLOW_NATIVE -ErrorAction SilentlyContinue } else { $env:AFTERGLOW_NATIVE = "1" }
+        # web: the web wallpapers (0.2.0 is native by default on Windows; 0.1.24 ignores it)
+        $env:AFTERGLOW_NATIVE = if ($path -eq "web") { "0" } else { "1" }
         $env:AFTERGLOW_PORT = "$Port"
         $env:AFTERGLOW_UNLOAD_SECS = "-1"
         $proc = Start-Process -FilePath $Exe -PassThru

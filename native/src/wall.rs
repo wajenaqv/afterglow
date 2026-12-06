@@ -119,6 +119,10 @@ pub struct Drawing {
     pub on: String,
     /// why the CPU draws ("Rendering is set to CPU", or why the graphics card couldn't); "" on the graphics card
     pub why: String,
+    /// on the CPU: the wallpaper's frame rate there, and whether it is slowed
+    /// down (DEC-2: a heavy wallpaper draws slower or with less detail), for
+    /// Settings to say so on its card; None on the graphics card
+    pub cpu_rate: Option<scenes::CpuRate>,
 }
 
 /// When the graphics device was lost lately (driver update or crash, card
@@ -562,8 +566,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
         }
         let card = adapter.get_info().name;
-        *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new() });
-        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len() });
+        *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new(), cpu_rate: None });
+        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len(), cpu_rate: None });
         *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
@@ -779,7 +783,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
     let _windows = Windows(hwnds.clone());
     REPAINT.with(|r| *r.borrow_mut() = Some(Vec::new()));
 
-    let cpu_fps = |scene: &Scene| scene.cpu.map_or(scene.fps, |c| c.fps.min(scene.fps));
+    let cpu_fps = |scene: &Scene, opts: &Opts| scene.cpu_rate(opts).map_or(scene.fps, |r| r.fps);
     let no_cpu = |scene: &Scene| format!("{} has no CPU renderer yet", scene.name);
     let mut opts = options.opts.clone();
     let mut monitors = Vec::new();
@@ -797,17 +801,17 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
     let tint_of = |opts: &Opts| opts.get("tint").cloned().unwrap_or_default();
     overlay.set_wall(scene.name, &tint_of(&opts));
     if options.stats {
-        println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene), monitors.len(), memory_mb());
+        println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene, &opts), monitors.len(), memory_mb());
     }
-    *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone() });
-    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len() });
+    *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone(), cpu_rate: scene.cpu_rate(&opts) });
+    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len(), cpu_rate: scene.cpu_rate(&opts) });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
 
     let start = Instant::now();
     let mut fps = options.fps;
     let hz = refresh_hz();
-    let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, cpu_fps(scene)), hz);
-    let mut step = rate(fps, scene);
+    let rate = |fps: u32, scene: &Scene, opts: &Opts| crate::motion::whole_refreshes(fps.clamp(1, cpu_fps(scene, opts)), hz);
+    let mut step = rate(fps, scene, &opts);
     let mut apps = Apps::default();
     let mut paused = vec![false; monitors.len()];
     let mut hidden_at = vec![0.0f64; monitors.len()];
@@ -837,7 +841,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
                 }
                 Ok(Msg::Fps(f)) => {
                     fps = f;
-                    step = rate(fps, scene);
+                    step = rate(fps, scene, &opts);
                 }
                 Ok(Msg::Scene(name, new_opts)) => {
                     if let Some(s) = scenes::by_name(&name) {
@@ -849,8 +853,13 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
                         }
                         scene = s;
                         opts = new_opts;
-                        step = rate(fps, scene);
+                        step = rate(fps, scene, &opts);
                         overlay.set_wall(scene.name, &tint_of(&opts));
+                        // Settings shows the new wallpaper's rate (slowed or not)
+                        if let Some(d) = drawing.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+                            d.cpu_rate = scene.cpu_rate(&opts);
+                        }
+                        crate::report::rate(scene.cpu_rate(&opts));
                     }
                 }
                 Ok(Msg::Quit) | Err(TryRecvError::Disconnected) => break 'run,

@@ -4,13 +4,14 @@
 //! The shaders draw a glyph's coverage raised to a power that goes from
 //! INK[0] for black ink to INK[1] for white ink (common.wgsl `glyphCover`:
 //! Chrome draws bright text heavier). Raising every pixel to a power is slow,
-//! so here the ink's brightness is taken in 16 steps (the web's `makeMasks`
-//! trick) and each step's curve is a table, or a ready mask per glyph.
+//! so here the ink's brightness is taken in 64 steps (the web's `makeMasks`
+//! trick, finer: 16 left the CPU's glyphs 0.5% brighter than the card's) and
+//! each step's curve is a table, or a ready mask per glyph.
 
 use crate::gpu::AtlasPixels;
 
 /// How many ink weights: an ink's brightness is rounded to one of these
-pub const LEVELS: usize = 16;
+pub const LEVELS: usize = 64;
 
 /// An ink's brightness (the shaders' luminance), colour 0..1
 #[inline]
@@ -64,9 +65,10 @@ impl Cover {
 }
 
 /// Every glyph of a grid as a ready mask per ink weight, the size of one cell
-/// in device px. It is what night.wgsl's `softInk` reads for a cell: the
-/// glyph softened sideways (half itself, a quarter each neighbour column) and,
-/// for `soft` scenes, up and down as well.
+/// in device px. For a direct scene it is what night.wgsl's `softInk` reads
+/// for a cell: the glyph softened sideways (half itself, a quarter each
+/// neighbour column) and, for `soft` scenes, up and down as well. For a lit
+/// scene (`sideways` false) it is the glyph as it is (`glyphInk`).
 pub struct CellMasks {
     pub w: usize,
     pub h: usize,
@@ -76,7 +78,7 @@ pub struct CellMasks {
 
 impl CellMasks {
     /// `w` by `h`: a cell in device px; `glyphs`: how many slots the atlas has
-    pub fn new(atlas: &AtlasPixels, glyphs: usize, w: usize, h: usize, ink: [f32; 2], soft: bool) -> CellMasks {
+    pub fn new(atlas: &AtlasPixels, glyphs: usize, w: usize, h: usize, ink: [f32; 2], sideways: bool, soft: bool) -> CellMasks {
         let (sw, sh) = (atlas.slot_w, atlas.slot_h);
         let mut data = vec![0u8; glyphs * LEVELS * w * h];
         let mut cover = vec![0f32; sw * sh];
@@ -94,7 +96,7 @@ impl CellMasks {
                 for y in 0..sh {
                     for x in 0..sw {
                         let (l, r) = (x.saturating_sub(1), (x + 1).min(sw - 1));
-                        side[y * sw + x] = 0.5 * cover[y * sw + x] + 0.25 * cover[y * sw + l] + 0.25 * cover[y * sw + r];
+                        side[y * sw + x] = if sideways { 0.5 * cover[y * sw + x] + 0.25 * cover[y * sw + l] + 0.25 * cover[y * sw + r] } else { cover[y * sw + x] };
                     }
                 }
                 let out = &mut data[(g * LEVELS + l) * w * h..(g * LEVELS + l + 1) * w * h];

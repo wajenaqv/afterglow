@@ -21,7 +21,9 @@ use crate::cpu::Frame;
 use crate::apps::{Apps, Fresh};
 use crate::gpu::{Dims, FONT_BOLD, FONT_REGULAR, Gpu};
 use crate::noise::{Seeded, hash};
-use std::collections::HashMap;
+// (sorted maps and sets, not hash ones: the cells are visited, and roll their
+// dice, in the same order every run, so the clock draws the same each time)
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 pub type Rgb = [f64; 3];
@@ -36,21 +38,24 @@ pub fn col(c: Rgb, a: f64) -> [f32; 4] {
 pub fn clock(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // anything unknown is heywajih, the default
     match opts.get("style").map(String::as_str) {
-        Some(style @ ("tube" | "jelly" | "eclipse")) => super::glowclock::glow_clock(gpu, to, opts, style),
-        Some(style @ ("radar" | "scope")) => super::crtclock::crt_clock(gpu, to, opts, style),
+        Some(style @ ("tube" | "jelly" | "eclipse")) => super::glowclock::glow_clock(Some(gpu), to, opts, style),
+        Some(style @ ("radar" | "scope")) => super::crtclock::crt_clock(Some(gpu), to, opts, style),
         // (their names before)
-        Some("phosphor") => super::glowclock::glow_clock(gpu, to, opts, "tube"),
-        Some("light") => super::glowclock::glow_clock(gpu, to, opts, "jelly"),
+        Some("phosphor") => super::glowclock::glow_clock(Some(gpu), to, opts, "tube"),
+        Some("light") => super::glowclock::glow_clock(Some(gpu), to, opts, "jelly"),
         // every style made of text (the wallpaper offers some; the rest still work when asked for)
         Some(style) if style != "heywajih" && clockstyles::STYLES.contains(&style) => text_clock(to, opts, style),
         _ => hey_clock(Some(gpu), to, opts),
     }
 }
 
-/// The same drawn on the CPU: so far the styles made of text (the glow and CRT styles come with their families)
+/// The same drawn on the CPU
 pub fn clock_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     match opts.get("style").map(String::as_str) {
-        Some("tube" | "jelly" | "eclipse" | "radar" | "scope" | "phosphor" | "light") => None,
+        Some(style @ ("radar" | "scope")) => Some(super::crtclock::crt_clock(None, to, opts, style)),
+        Some(style @ ("tube" | "jelly" | "eclipse")) => Some(super::glowclock::glow_clock(None, to, opts, style)),
+        Some("phosphor") => Some(super::glowclock::glow_clock(None, to, opts, "tube")),
+        Some("light") => Some(super::glowclock::glow_clock(None, to, opts, "jelly")),
         Some(style) if style != "heywajih" && clockstyles::STYLES.contains(&style) => Some(text_clock(to, opts, style)),
         _ => Some(hey_clock(None, to, opts)),
     }
@@ -199,7 +204,7 @@ struct HeyClock {
     dice: Seeded,
     layout: Option<Layout>,
     shown: String,
-    cells: HashMap<usize, Cell>,
+    cells: BTreeMap<usize, Cell>,
     row_cols: Vec<Rgb>,
     // reactions
     fresh: Fresh,
@@ -244,7 +249,7 @@ fn hey_clock(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
         dice: Seeded::new(20261205),
         layout: None,
         shown: String::new(),
-        cells: HashMap::new(),
+        cells: BTreeMap::new(),
         row_cols: Vec::new(),
         fresh: Fresh::default(),
         pulse: None,
@@ -265,9 +270,9 @@ impl HeyClock {
         Cell { d, base: self.rand(a, b), scr: None }
     }
     /// The density map of the text: cell index -> 1, 2 or 3
-    fn trace(&self, text: &str, l: &Layout) -> HashMap<usize, u32> {
+    fn trace(&self, text: &str, l: &Layout) -> BTreeMap<usize, u32> {
         let cols = self.sprites.dims.cols as i64;
-        let mut on = std::collections::HashSet::new();
+        let mut on = BTreeSet::new();
         let mut ox = 0;
         for c in text.chars() {
             let glyph = font(c);
@@ -337,7 +342,7 @@ impl HeyClock {
             // new minute: cells that change scramble one by one, left to right
             let l = self.layout.as_ref().unwrap();
             let (next, x0) = (self.trace(&text, l), l.x0);
-            let keys: std::collections::HashSet<usize> = self.cells.keys().chain(next.keys()).copied().collect();
+            let keys: BTreeSet<usize> = self.cells.keys().chain(next.keys()).copied().collect();
             for k in keys {
                 let want = next.get(&k).copied().unwrap_or(0);
                 let have = self.cells.get(&k).map_or(0, |c| c.scr.map_or(c.d, |s| s.d));
@@ -675,19 +680,19 @@ pub struct DateLine {
 }
 
 impl DateLine {
-    pub fn new(gpu: &Gpu, to: Target, em: f32) -> DateLine {
+    /// `gpu`: None draws on the CPU
+    pub fn new(gpu: Device, to: Target, em: f32) -> DateLine {
         let (w, h) = (to.px_w as f32 / to.dpr, to.px_h as f32 / to.dpr);
         let dims = Dims { w, h, dpr: to.dpr, font_px: em, cw: em * 0.6, ch: em * 1.2, cols: (w / (em * 0.6)).ceil() as u32, rows: (h / (em * 1.2)).ceil() as u32, fill: false };
-        DateLine { small: Sprites::new(Some(gpu), to, dims, "abcdefghijklmnopqrstuvwxyz0123456789,:·", FONT_REGULAR, 200), em }
+        DateLine { small: Sprites::new(gpu, to, dims, "abcdefghijklmnopqrstuvwxyz0123456789,:·", FONT_REGULAR, 200), em }
     }
-    /// `top`: the top of the date's line, CSS px; `flat`: triangles drawn after it (the dots)
-    pub fn paint(&self, gpu: &Gpu, target: &wgpu::TextureView, text: &str, top: f32, colour: [f32; 4], flat: &[Corner]) {
+    pub fn paint_to(&self, out: &mut Out, text: &str, top: f32, colour: [f32; 4], flat: &[Corner]) {
         // letters a little apart (0.08 em), the line centred
         let step = self.em * 0.68;
         let x0 = (self.small.dims.w - text.chars().count() as f32 * step) / 2.0;
         let y = top + (0.6 - 0.4127) * self.em;
         let chars: Vec<Sprite> = text.chars().enumerate().filter(|(_, c)| *c != ' ' && self.small.has(*c)).map(|(i, c)| self.small.at(x0 + i as f32 * step, y, c, colour)).collect();
-        self.small.paint(gpu, target, None, &[Layer::Chars(&chars), Layer::Flat(flat)]);
+        self.small.paint_to(out, None, &[Layer::Chars(&chars), Layer::Flat(flat)]);
     }
 }
 
