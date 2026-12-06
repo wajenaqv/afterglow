@@ -48,9 +48,8 @@ button.wp-link {
 
 /* the big live preview: 16:9, leaving room under it for the name, the about
    line and use it / save a still on first load (owner, 2026-12-03: the
-   buttons were hidden), and no wider than 1280px. It draws at most 1280x720
-   and is scaled up past that (--k, wallpage.js), because a same-origin frame
-   runs on Settings' own thread: a bigger picture lagged the whole window. */
+   buttons were hidden), and no wider than 1280px. The app draws it at the
+   screen's pixels (previews.rs wall_live) onto the canvas. */
 .wp-big {
   position: relative;
   overflow: hidden;
@@ -60,16 +59,21 @@ button.wp-link {
   background: var(--bg);
   border: 1px solid color-mix(in srgb, var(--dim) 45%, transparent);
 }
-.wp-big iframe {
+.wp-pic {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: calc(100% / var(--k, 1));
-  height: calc(100% / var(--k, 1));
-  transform: scale(var(--k, 1));
-  transform-origin: 0 0;
-  border: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none; /* the cursor is passed in (wallpage.js passCursor) */
+}
+/* why it isn't drawn (Rendering = CPU and no CPU version, say) */
+.wp-why {
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  right: 10px;
+  font-size: 12px;
 }
 .wp-big .wp-hint {
   position: absolute;
@@ -228,13 +232,6 @@ button.wp-link {
   position: absolute;
   inset: 0;
   background: var(--bg);
-}
-.wp-screen iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  display: block;
-  pointer-events: none; /* the cursor is passed in */
 }
 .wp-bar {
   position: absolute;

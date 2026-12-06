@@ -8,8 +8,10 @@
 //
 // The picture draws the real things on a 1920 x 1080 screen (a real
 // monitor, so they keep their desktop proportions) scaled to fit: in the app
-// the walls' own native corners drawn off screen (previews.rs corners_*),
-// else the web ones (hoverclock.js, nowplaying.js, hovercorners.js). "arrange" shows
+// the wallpaper with the walls' own native corners drawn off screen
+// (previews.rs corners_*); for the clock wallpaper, or where the app can't
+// draw it, the page's own corners (hoverclock.js, nowplaying.js,
+// hovercorners.js) on black. "arrange" shows
 // everything at once and a click picks a corner; "try it" behaves like the
 // desktop: rest the cursor in a corner. Trying an action only says what it
 // would do. The wallpaper only runs while this page is open and in front.
@@ -21,7 +23,6 @@ import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
 import { NP_DEFAULTS } from "./nowplayingpage.js";
-import { loadFrame, frameUrl } from "./frames.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -78,7 +79,6 @@ export function layoutOf(s = {}) {
 export function startCorners({ invoke, pics = null, query = queryFor, settings, clockPage, playingPage }) {
   const page = $("#page-corners");
   const screen = $("#corners-screen");
-  const frame = $("iframe", screen);
   const canvas = $("canvas.cn-wall", screen);
   canvas.hidden = true;
   const face = $(".face", screen);
@@ -196,10 +196,9 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
   // on it (WS5-4, previews.rs corners_*): 20 frames a second in "try it",
   // twice a second while arranging (the wallpaper held, the clock still
   // moving), none while the page is away. The page's own corners (.face) are
-  // hidden then; the slots over the corners still take the clicks. A
-  // wallpaper the app can't draw natively here is the web one, in the frame,
-  // with the page's corners.
-  let settled = false; // the first frames are drawn: arranging can hold it still
+  // hidden then; the slots over the corners still take the clicks. The
+  // clock wallpaper (a clock already), or one the app can't draw here, is
+  // black with the page's own corners.
   let loadTimer = 0;
   let unloadTimer = 0;
   let nativeWall = ""; // what the canvas shows ("wall?query"), if anything
@@ -209,12 +208,10 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     if (page.hidden) {
       tell();
       unloadTimer = setTimeout(() => {
-        loadFrame(frame, "about:blank");
         if (nativeWall) invoke("card_live_stop");
         nativeWall = "";
         canvas.hidden = true;
         face.hidden = false;
-        settled = false;
       }, 60000);
       return;
     }
@@ -223,23 +220,20 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       const key = `${w.wall}?${query(w.options)}`;
       if (nativeWall === key) return tell();
       loadTimer = setTimeout(async () => {
-        if (!(await drawNative(w, key))) loadWeb(w);
+        if (!(await drawNative(w, key))) blank();
       }, 120);
       return;
     }
-    loadWeb(w);
+    blank();
   }
-  function loadWeb(w) {
+  // no wallpaper drawn: the page's own corners on black
+  function blank() {
+    if (nativeWall) invoke("card_live_stop");
     nativeWall = "";
     canvas.hidden = true;
     face.hidden = false;
-    const q = queryFor(w.options);
-    const want = w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
-    if (frameUrl(frame) === want) return tell();
-    loadTimer = setTimeout(() => {
-      settled = false;
-      loadFrame(frame, want);
-    }, 120);
+    clock.setHue(0, null);
+    clockPage.setHue(null);
   }
   // start drawing the wallpaper and the corners natively; false when it can't be
   async function drawNative(w, key) {
@@ -258,7 +252,6 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     nativeWall = key;
     canvas.hidden = false;
     face.hidden = true;
-    loadFrame(frame, "about:blank");
     clock.setHue(0, hue);
     clockPage.setHue(hue);
     for (const k of Object.keys(toldNative)) delete toldNative[k];
@@ -305,23 +298,10 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       looping = false;
     }
   }
-  const holdStill = () => document.hidden || !document.hasFocus() || page.hidden || (mode === "edit" && settled);
+  // the page came back, or "try it" began: the native picture carries on
   const tell = () => {
-    frame.contentWindow?.postMessage({ type: "paused", value: holdStill() }, location.origin);
     if (nativeWall) loop();
   };
-  frame.addEventListener("load", () => {
-    if (nativeWall) return; // drawn natively: the blank frame says nothing
-    tell();
-    setTimeout(() => {
-      settled = true;
-      tell();
-    }, 1200);
-    const said = frame.contentDocument?.documentElement.dataset.hue;
-    const hue = said === undefined ? null : Number(said);
-    clock.setHue(0, hue);
-    clockPage.setHue(hue);
-  });
   for (const type of ["focus", "blur"]) addEventListener(type, tell);
   document.addEventListener("visibilitychange", tell);
   new ResizeObserver(([e]) => screen.style.setProperty("--k", String(e.contentRect.width / SCREEN.w))).observe(screen);

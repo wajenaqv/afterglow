@@ -33,10 +33,10 @@ the kit prints says where). `--quick` skips pictures, reactions and numbers
 Start the test copy drawn natively, from the same checkout:
 
 ```sh
-AFTERGLOW_NATIVE=1 AFTERGLOW_PORT=47834 src-tauri/target/release/afterglow
+AFTERGLOW_PORT=47834 src-tauri/target/release/afterglow
 ```
 
-and its web version for comparisons the same way without `AFTERGLOW_NATIVE=1`.
+(native is the only path since WS8-1; 0.1.25's web wallpapers are the comparison).
 Its menu bar icon is the usual one; Quit from there at the end (that also
 checks the last line below). Tick each line with the date, or write what you
 saw.
@@ -45,7 +45,7 @@ The windows (WS4-1)
 - [ ] Behind the desktop icons on every screen, edge to edge, the strip under the notch too.
 - [ ] Icons can be clicked, dragged and renamed; a right-click on the desktop shows Finder's menu.
 - [ ] Switch Spaces (Ctrl+→): on every Space, and it doesn't slide with the switch.
-- [ ] Mission Control: the desktop there is plain black, as with the web wallpapers.
+- [ ] Mission Control: the desktop there is plain black, as it was in 0.1.25.
 - [ ] A fullscreen app (green button): the strip beside the notch is the app's black. Back on the desktop, the wallpaper is there within a quarter of a second.
 - [ ] Switch wallpapers from the menu bar: no flash of white.
 
@@ -84,4 +84,4 @@ Dock badges and the rest
 ## Not covered
 
 - Two graphics cards (an Intel MacBook Pro with a Radeon): the walls draw on the card driving the main screen (WS4-6). Only checkable on such a Mac.
-- The edge strips and Settings previews are still web pages (WS5, WS6).
+- The edge strips and Settings previews on the Mac: native since WS5 and WS6, not in this list yet.

@@ -4,9 +4,8 @@
 // its frames copied into the page. One live at a time.
 //
 // They're laid out as on a 960 px wide screen (the previews' page size) and
-// drawn at the size asked for. A wallpaper the app can't draw natively here
-// (a web one) is an error from still() and false from live(): the caller
-// draws the web wallpaper instead, as before.
+// drawn at the size asked for. A wallpaper the app can't draw here is an
+// error from still() and false from live(): the caller keeps what it has.
 
 const PAGE_W = 960;
 
@@ -23,10 +22,12 @@ export function livePics({ invoke, inApp }) {
 
   /** Draw wallpaper `id` live on `canvas` (at its width x height), 20 frames a
    * second at most, until stop() or another live(). shown() after the first
-   * frame. False when it can't be drawn natively; else { hue }, the
+   * frame. False when it can't be drawn; else { hue }, the
    * wallpaper's own hue if it picks one (the big jellyfish), or null. */
   async function live(canvas, id, query, shown = () => {}) {
-    stop();
+    // the last one's loop ends; card_live replaces it in the app (a
+    // card_live_stop first could arrive after it and end the new one)
+    current = null;
     const me = { canvas };
     current = me;
     const { width: w, height: h } = canvas;

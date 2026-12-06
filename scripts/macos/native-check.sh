@@ -24,10 +24,11 @@
 #   4. The test copy, drawn natively: start, every native wallpaper switched to
 #      over the endpoint, messages, flash, a job, pause and resume, a second
 #      launch; each checked in the log, with the process still up.
-#   5. Unless --quick: CPU and memory on five wallpapers, natively and as web
-#      wallpapers (Activity Monitor's numbers, measured over 20 s).
+#   5. Unless --quick: CPU and memory on five wallpapers (Activity Monitor's
+#      numbers, measured over 20 s).
 #   6. Every forced failure (AFTERGLOW_FAIL) that applies to the Mac: each must
-#      end in a wallpaper (web, or native again) and the app still up.
+#      end in the walls drawn again or the system's own wallpaper (not drawn),
+#      and the app still up.
 #
 # Everything goes to native/target/macos-check/<date-time>/: report.md (send
 # that back), the log lines of each run, and every command's output.
@@ -194,7 +195,7 @@ wait_for() {
     echo $n
 }
 
-start_app() {   # env assignments as arguments: AFTERGLOW_NATIVE=1 ...
+start_app() {   # env assignments as arguments: AFTERGLOW_FAIL=lost ...
     env AFTERGLOW_PORT=$PORT "$@" "$EXE" > /dev/null 2>&1 &
     APP_PID=$!
 }
@@ -246,18 +247,17 @@ measure() {
     done
     echo "$(echo "scale=1; ($after - $before) * 100 / $secs" | bc) % $mb MB"
 }
-webkit_pids() { pgrep -f 'com.apple.WebKit' | sort; }
 
 NATIVE_WALLS="jellyfish big-jellyfish satin marble planet shimmer pond cloudsea paws radar impossible silicon silicon-processor silicon-dark circuit currents magnet sakura constellation blackhole startrails clock attractor silk drape"
 MEASURED="satin jellyfish blackhole planet marble"
-BAD='PANIC|native wall stopped|couldn.t start|drawn as a web wallpaper'
+BAD='PANIC|native wall stopped|couldn.t start|not drawn'
 
 # ---- 4. the test copy, drawn natively ----
 
 say "4. the test copy, drawn natively"
 write_settings jellyfish
 FROM=$(log_lines)
-start_app AFTERGLOW_NATIVE=1
+start_app
 n=$(wait_for "$FROM" 40 "started, version" "jellyfish drawn natively" "native wall drawing on")
 if [ "$n" -eq 3 ]; then
     record PASS "starts and draws natively" "$(since "$FROM" | grep -Eo 'native wall drawing on .*' | tail -1)"
@@ -312,7 +312,7 @@ if alive; then
 
     # a second launch: hands over (opens Settings) and ends; the first keeps drawing
     if alive; then
-        env AFTERGLOW_PORT=$PORT AFTERGLOW_NATIVE=1 "$EXE" > /dev/null 2>&1 &
+        env AFTERGLOW_PORT=$PORT "$EXE" > /dev/null 2>&1 &
         second=$!
         gone=0
         for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
@@ -339,21 +339,16 @@ stop_app
 
 # ---- 5. numbers ----
 
-numbers_for() {   # native|web
+numbers_for() {   # native (the only path since WS8-1)
     local kind=$1 w
     for w in $MEASURED; do
         write_settings "$w"
-        local before_webkit
-        before_webkit=$(webkit_pids)
         local from
         from=$(log_lines)
-        if [ "$kind" = native ]; then start_app AFTERGLOW_NATIVE=1; else start_app; fi
+        start_app
         wait_for "$from" 30 "$w drawn" > /dev/null
         sleep 10
         local pids="$APP_PID"
-        if [ "$kind" = web ]; then
-            pids="$pids $(comm -13 <(echo "$before_webkit") <(webkit_pids) | tr '\n' ' ')"
-        fi
         # shellcheck disable=SC2086
         local m
         m=$(measure 20 $pids)
@@ -366,18 +361,17 @@ if [ $QUICK -eq 0 ]; then
     say "5. CPU and memory (20 s each, after 10 s)"
     printf '| wallpaper | drawn | CPU, memory |\n|---|---|---|\n' > "$OUT/numbers.md"
     numbers_for native
-    numbers_for web
 fi
 
 # ---- 6. forced failures ----
 
 say "6. forced failures"
 STARTING_1="native wall stopped \(.*while starting\)|native wall couldn.t start"
-STARTING_2="drawn as a web wallpaper \(native drawing off"
+STARTING_2="not drawn \(drawing off"
 for fail_case in adapter software-only device window surface panic-start panic lost; do
     write_settings jellyfish
     from=$(log_lines)
-    start_app AFTERGLOW_NATIVE=1 AFTERGLOW_FAIL=$fail_case
+    start_app AFTERGLOW_FAIL=$fail_case
     case $fail_case in
         panic-start) set -- "PANIC in thread afterglow walls" "$STARTING_1" "$STARTING_2" ;;
         panic) set -- "native wall drawing on" "PANIC in thread afterglow walls" "drawing it again" "3 times in a minute" "$STARTING_2" ;;
@@ -424,7 +418,7 @@ mins=$(( ($(date +%s) - BEGAN + 59) / 60 ))
     awk -F'\t' '{ printf "| %s | %s | %s |\n", $1, $2, $3 }' "$RESULTS"
     if [ -f "$OUT/numbers.md" ]; then
         echo
-        echo "## Numbers (Activity Monitor's memory; web = the app plus the WebKit processes it started)"
+        echo "## Numbers (Activity Monitor's memory)"
         echo
         cat "$OUT/numbers.md"
     fi

@@ -14,8 +14,10 @@ src-tauri/src/
   settings.rs    saved choices; tray.rs, extras.rs, updates.rs, logfile.rs
 src/
   main.js        the Settings window (index.html), terminal.js its look
-  wallpapers/    one file per wallpaper, plus the shared renderers
-wallpapers/      one page per wallpaper; host.html frames one per monitor
+  wallpapers/    the catalog, palettes and clock styles Settings shows
+native/          the wallpapers, edge light and corners, drawn natively
+  src/scenes/    one file per wallpaper (a Scene), its shaders beside it
+archive/         the 0.1.x web wallpapers, reference only (not built)
 ```
 
 ## From a message to a glow
@@ -31,10 +33,11 @@ Reactions that arrive while nobody is watching are held and replayed. AfterGlow 
 
 ## Wallpapers
 
-- A wallpaper has a GPU renderer (WebGL2) and a CPU one (canvas 2D) that look the same, picked in Settings, with the CPU as the fallback. The clock's text styles and star trails are exceptions with one renderer. `bun run sheets compare` shows the native ones side by side.
-- It stops requesting frames while paused (`common.js`), takes `?fps`, respects `prefers-reduced-motion` and looks complete without the cursor.
-- Windows behind the icons get no mouse events, so the app polls the cursor and forwards it.
-- Add one in `wallpapers/<id>.html`, `src/wallpapers/catalog.js`, `WALLPAPERS` in `settings.rs` and the inputs in `vite.config.js`.
+- Drawn natively (`native/`, one wall per monitor behind the icons): a wallpaper has a GPU renderer (wgpu) and a CPU one that look the same, picked in Settings, with the CPU as the fallback. `bun run sheets compare` shows them side by side and `bun run test:pictures` checks them. One with no CPU version isn't drawn without a graphics card: the system's own wallpaper shows.
+- The walls pace frames, pause and sleep for every wallpaper; a wallpaper draws a frame for the time it's given and looks complete without the cursor.
+- Windows behind the icons get no mouse events, so the app polls the cursor and hands it to the walls.
+- Settings' previews, stills and the wallpaper page's live picture are drawn by the same code off screen (`previews.rs`).
+- Add one in `native/src/scenes.rs`, `src/wallpapers/catalog.js` and `WALLPAPERS` in `settings.rs`.
 
 ## Conventions
 

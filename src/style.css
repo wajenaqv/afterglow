@@ -270,28 +270,12 @@ input[type="color"] {
   border-color: var(--on);
   box-shadow: 0 0 18px rgba(var(--lit), 0.25);
 }
-/* previews: the real page at 960x540, scaled down to the card */
+/* previews: the card's still, and its live frames under the cursor */
 .preview {
   position: relative;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--bg);
-}
-.preview iframe {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 960px;
-  height: 540px;
-  border: 0;
-  transform-origin: 0 0;
-  transform: scale(var(--k, 0.3)); /* set from the card's width in main.js */
-  pointer-events: none;
-  opacity: 0; /* the still shows until the live one has loaded (.card.live) */
-  transition: opacity 0.3s;
-}
-.card.live .preview iframe {
-  opacity: 1;
 }
 /* a card's still (stills.js), made at the previews' 960x540 */
 .preview img {
@@ -303,7 +287,7 @@ input[type="color"] {
 }
 /* the card under the cursor drawn natively (main.js nativeLive), over its still */
 .preview canvas.live-frame {
-  z-index: 1; /* over the card's (blank) frame */
+  z-index: 1; /* over the card's still */
   position: absolute;
   inset: 0;
   width: 100%;
@@ -367,14 +351,6 @@ button.use:disabled {
 }
 button.still {
   font-size: 12.5px;
-}
-/* stills render at the screen's real size, off screen */
-.still-frame {
-  position: fixed;
-  left: -100000px;
-  top: 0;
-  border: 0;
-  visibility: hidden;
 }
 .rotate-walls {
   display: flex;
@@ -1507,14 +1483,12 @@ label:has(> input[type="radio"]):hover {
 #corners-screen canvas.cn-wall[hidden] {
   display: none;
 }
-#corners-screen iframe,
 #corners-screen .face {
   position: absolute;
   left: 0;
   top: 0;
   width: 1920px;
   height: 1080px;
-  border: 0;
   transform: scale(var(--k, 0.6));
   transform-origin: 0 0;
   pointer-events: none;
@@ -2296,10 +2270,9 @@ button.wl-tile[aria-pressed="true"] {
   background: #000;
   overflow: hidden;
 }
-/* the tile's still, its live frames over it once they come (livepics.js), or the web wallpaper */
+/* the tile's still, its live frames over it once they come (livepics.js) */
 .wl-pic img,
-.wl-pic canvas,
-.wl-pic iframe {
+.wl-pic canvas {
   position: absolute;
   inset: 0;
   display: block;

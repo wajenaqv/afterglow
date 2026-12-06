@@ -6,15 +6,16 @@
 # CSV in the same folder, or -Compare).
 #
 #   powershell -File scripts\windows\perf-suite.ps1 -Exe <test copy's afterglow.exe>
-#   ... -Paths gpu                 one path only (gpu, cpu, web)
+#   ... -Paths gpu                 one path only (gpu, cpu; web for 0.1.x only)
 #   ... -Wallpapers radar,satin    other wallpapers
 #   ... -Compare perf\0.1.24.csv   compare with that run instead of the last one
 #   ... -Paths web -Exe <0.1.24's afterglow.exe> -Out perf\0.1.24.csv
 #                                  0.1.24's numbers (web wallpapers), to compare with
 #
 # Paths: gpu = native on the graphics card, cpu = native on the CPU (Rendering:
-# CPU; a wallpaper without a CPU version yet is drawn as a web one and the
-# "drawn" column says so), web = web wallpapers (AFTERGLOW_NATIVE off).
+# CPU; a wallpaper without a CPU version yet is not drawn and the "drawn"
+# column says so), web = an 0.1.x build's web wallpapers (since WS8-1 the app
+# has no web path: its web code is in archive/web-wallpapers).
 # Needs the real graphics card, so it runs on the owner's PC before each
 # milestone, not in CI. Takes about 50 s per wallpaper and path.
 #
@@ -128,15 +129,15 @@ function Set-RunSettings([string]$renderer) {
     [System.IO.File]::WriteAllText($settings, ($json | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding $false))
 }
 function Get-LogLines { if (Test-Path $log) { @(Get-Content $log) } else { @() } }
-# the "<wallpaper> drawn ..." line after line $from, waiting up to 8 s (a switch
-# that keeps the same kind of walls, native to native or web to web, writes none)
+# the "<wallpaper> drawn ..." (or "not drawn ...") line after line $from, waiting
+# up to 8 s (a switch that keeps the walls as they are writes none)
 function Wait-Drawn([string]$wall, [int]$from) {
     $end = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $end) {
         $lines = Get-LogLines
         if ($lines.Count -lt $from) { $from = 0 }
-        $hit = $lines | Select-Object -Skip $from | Where-Object { $_ -match "afterglow: $([regex]::Escape($wall)) drawn " } | Select-Object -Last 1
-        if ($hit) { return ($hit -replace ".* drawn ", "") }
+        $hit = $lines | Select-Object -Skip $from | Where-Object { $_ -match "afterglow: $([regex]::Escape($wall)) (not )?drawn " } | Select-Object -Last 1
+        if ($hit) { return ($hit -replace ".*afterglow: \S+ ", "") }
         Start-Sleep -Milliseconds 300
     }
     "switched (no log line: the same kind of walls as before)"
@@ -150,8 +151,7 @@ try {
     foreach ($path in $Paths) {
         Set-RunSettings $(if ($path -eq "web") { "auto" } else { $path })
         $from = (Get-LogLines).Count
-        # web: the web wallpapers (0.2.0 is native by default on Windows; 0.1.24 ignores it)
-        $env:AFTERGLOW_NATIVE = if ($path -eq "web") { "0" } else { "1" }
+        # web: only an 0.1.x build draws web wallpapers (they're its only path)
         $env:AFTERGLOW_PORT = "$Port"
         $env:AFTERGLOW_UNLOAD_SECS = "-1"
         $proc = Start-Process -FilePath $Exe -PassThru
@@ -184,7 +184,7 @@ try {
     }
 } finally {
     if ($null -ne $savedSettings) { [System.IO.File]::WriteAllText($settings, $savedSettings, (New-Object System.Text.UTF8Encoding $false)) }
-    Remove-Item Env:AFTERGLOW_NATIVE, Env:AFTERGLOW_PORT, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
+    Remove-Item Env:AFTERGLOW_PORT, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
 }
 
 $rows | Export-Csv -NoTypeInformation -Encoding UTF8 $Out

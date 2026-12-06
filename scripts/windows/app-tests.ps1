@@ -4,7 +4,7 @@
 #   powershell -File scripts\windows\app-tests.ps1 -Exe <test copy's afterglow.exe>
 #   ... -Steps start,wallpapers,signals   some steps only
 #   ... -Renderer cpu                     the CPU path (wallpapers without a CPU
-#                                         version yet are drawn as web ones)
+#                                         version yet are not drawn)
 #   ... -Failures                         then the forced failures (native-failures.ps1)
 #
 # Steps, in order:
@@ -54,7 +54,7 @@ $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
 $log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 # the wallpaper the copy starts on and comes back to: one with a native
-# version on the path tested (radar has a CPU version; jellyfish not yet)
+# version on the path tested (every wallpaper has one since WS1)
 $homeWall = if ($Renderer -eq "cpu") { "radar" } else { "jellyfish" }
 $all = @("jellyfish", "big-jellyfish", "clock", "shimmer", "pond", "silk", "drape", "marble", "satin", "planet", "ink", "currents", "magnet", "paws", "sakura",
     "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "cloudsea", "startrails", "blackhole")
@@ -177,7 +177,6 @@ $script:proc = $null
 function Start-Copy([bool]$covered = $false) {
     Set-RunSettings $covered
     $script:from = Get-LogCount
-    $env:AFTERGLOW_NATIVE = "1"
     $env:AFTERGLOW_PORT = "$Port"
     # the owner is away while this runs: no input for minutes must not count
     # as away, or messages are held for later
@@ -223,26 +222,25 @@ try {
     }
 
     if ($Steps -contains "wallpapers") {
-        # Each switch shows in the log: "native wall switched to <id>" (native to
-        # native), "web wallpaper switched to <id> (why)" (web to web), or
-        # "<id> drawn ..." when the walls are built again. One that
-        # fails shows too: the walls stop, a panic, or web wallpapers instead.
+        # Each switch shows in the log: "native wall switched to <id>", or
+        # "<id> drawn natively" / "<id> not drawn (why)" when the walls are built
+        # again. One that fails shows too: the walls stop, a panic, or not drawn.
         # So: the switch is logged, then 3 s with no trouble, and still running.
-        $trouble = "PANIC|native wall stopped|couldn't start|drawn as a web wallpaper|drawn natively on"
+        $trouble = "PANIC|native wall stopped|couldn't start|not drawn|drawn natively on"
         foreach ($w in $Wallpapers) {
             $mark = Get-Mark
             $r = Send-Command "wallpaper" $w
             $took = Wait-Log @("command wallpaper") $mark 5
             Start-Sleep -Seconds 3
             $lines = @(Get-NewLines | Select-Object -Skip ([math]::Max(0, $mark - $script:from)))
-            # On the CPU path a wallpaper without a CPU version yet (WS1) is drawn
-            # as a web one on purpose, and the next native one rebuilds the walls
-            # ("drawn natively on"): both expected there, and reported
-            $expected = if ($Renderer -eq "cpu") { "no native CPU version yet|drawn natively on" } else { "^$" }
+            # On the CPU path a wallpaper without a CPU version yet is not drawn
+            # on purpose, and the next one rebuilds the walls ("drawn natively
+            # on"): both expected there, and reported
+            $expected = if ($Renderer -eq "cpu") { "has no CPU version|drawn natively on" } else { "^$" }
             $bad = @($lines | Where-Object { $_ -match $trouble -and $_ -notmatch $expected })
-            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|web wallpaper switched to $([regex]::Escape($w)) \(|afterglow: $([regex]::Escape($w)) drawn " })
-            $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "drawn as a web" })
-            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif (-not $shown.Count) { "no switch in the log" } elseif ($fell.Count) { "a web wallpaper: no CPU version yet" } else { "switched, no trouble in 3 s" }
+            $shown = @($lines | Where-Object { $_ -match "native wall switched (from \S+ )?to $([regex]::Escape($w))(:|$)|afterglow: $([regex]::Escape($w)) (not )?drawn " })
+            $fell = @($lines | Where-Object { $_ -match $expected -and $_ -match "not drawn" })
+            $how = if ($bad.Count) { ($bad[0] -replace "^\S+ \S+ afterglow: ", "") } elseif (-not $took.Count) { "the command wasn't logged" } elseif (-not $shown.Count) { "no switch in the log" } elseif ($fell.Count) { "not drawn: no CPU version yet" } else { "switched, no trouble in 3 s" }
             Add-Result "wallpapers" $w ($r.status -eq 200 -and $took.Count -eq 1 -and $shown.Count -and -not $bad.Count -and -not $script:proc.HasExited) $how
         }
         $saved = (Get-Content $settings -Raw | ConvertFrom-Json).wallpaper
@@ -323,10 +321,10 @@ try {
         [void](Send-Post "/signal" @{ source = "whatsapp"; kind = "new" })
         $held = Wait-Log @("signal -> Pulse .*(held|missed)") $mark 5
         # Seen 2026-12-06: after the walls are built again under a new label (a
-        # switch between web and native, a wake from sleep), host.last_paused
+        # switch between drawn and not drawn, a wake from sleep), host.last_paused
         # keeps the old label's "running" flags, so signals::watching() thinks
         # a monitor shows and nothing is held (the CPU run, which switches to
-        # web wallpapers and back, shows it)
+        # wallpapers it can't draw and back, shows it)
         $why = if ($held.Count) { $held[0] } else { "not held: stale wall labels in host.last_paused after a rebuild?" }
         Add-Result "pause" "a message while paused is held" ($held.Count -eq 1) $why
         $mark = Get-Mark
@@ -386,7 +384,7 @@ try {
 } finally {
     Stop-Copy
     if ($null -ne $savedSettings) { [System.IO.File]::WriteAllText($settings, $savedSettings, (New-Object System.Text.UTF8Encoding $false)) }
-    Remove-Item Env:AFTERGLOW_NATIVE, Env:AFTERGLOW_PORT, Env:AFTERGLOW_AWAY_SECS, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
+    Remove-Item Env:AFTERGLOW_PORT, Env:AFTERGLOW_AWAY_SECS, Env:AFTERGLOW_UNLOAD_SECS -ErrorAction SilentlyContinue
 }
 
 $failed = @($results | Where-Object { -not $_.ok })

@@ -5,6 +5,7 @@
 // preview draws it there.
 
 import { brandColours, clockColours, paintGrid, wallColours } from "./wallpapers/clockcolours.js";
+import { clockGrid, weightOf } from "./wallpapers/clockstyles.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -20,7 +21,6 @@ const validStyle = (s) => (STYLES.includes(s) ? s : "slant");
 async function drawings(invoke) {
   const native = await invoke("clock_styles", { text: "4:43", at: SAMPLE }).catch(() => []);
   if (native.length) return new Map(native.map((s) => [s.id, { bold: s.bold, rows: s.rows }]));
-  const { clockGrid, weightOf } = await import("./wallpapers/clockstyles.js");
   return new Map(STYLES.map((id) => [id, { bold: weightOf(id) >= 700, rows: clockGrid(id, "4:43", SAMPLE) }]));
 }
 

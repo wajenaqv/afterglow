@@ -1,12 +1,9 @@
 // Edge: what's waiting, as light at a screen edge while app windows hide the
 // desktop (and its lanterns). One thin, see-through, click-through window per
 // covered monitor, along the chosen edge of its work area, so never over the
-// taskbar or Dock. On Windows and macOS the strips are native
-// (afterglow_native::strips, drawn by native/src/edge.rs, no webview; on
-// Windows AFTERGLOW_NATIVE=0 goes back to the web ones); elsewhere a webview
-// each (wallpapers/edge.html, src/wallpapers/edge.js). A Mac has no web
-// strips: a see-through webview needs Tauri's macos-private-api, which
-// AfterGlow no longer uses. This file decides when and where for both.
+// taskbar or Dock. The strips are native on Windows and macOS
+// (afterglow_native::strips, drawn by native/src/edge.rs, no webview); other
+// systems have none. This file decides when and where.
 //
 // The windows only exist while they're needed: made when something waits on
 // a covered monitor, gone LINGER after nothing does (and with the last one,
@@ -29,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 
 use crate::host::{self, Host};
 use crate::signals::{self, Lantern};
@@ -129,16 +126,6 @@ struct Strip {
     used: Instant,
 }
 
-/// What edge.js is told
-#[derive(Serialize, Clone)]
-struct Look {
-    items: Vec<Lantern>,
-    shown: bool,
-    look: String,
-    side: String,
-    strength: String,
-}
-
 #[derive(Default)]
 pub struct Edges {
     strips: Mutex<Vec<Strip>>,
@@ -153,12 +140,6 @@ pub struct Edges {
     /// The native strips' thread, while any strip exists (Windows, macOS)
     #[cfg(any(windows, target_os = "macos"))]
     native: Mutex<Option<afterglow_native::strips::Strips>>,
-}
-
-/// Native strips (macOS always; Windows unless AFTERGLOW_NATIVE=0) or webviews
-#[cfg(any(windows, target_os = "macos"))]
-fn native() -> bool {
-    cfg!(target_os = "macos") || std::env::var("AFTERGLOW_NATIVE").as_deref() != Ok("0")
 }
 
 pub fn start(app: &AppHandle) {
@@ -190,14 +171,8 @@ pub fn pop(app: &AppHandle, source: &str) {
         return;
     }
     #[cfg(any(windows, target_os = "macos"))]
-    if native() {
-        if let Some(strips) = app.state::<Edges>().native.lock().unwrap().as_ref() {
-            strips.pop(source);
-        }
-        return;
-    }
-    for s in app.state::<Edges>().strips.lock().unwrap().clone() {
-        let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-pop", source.to_string());
+    if let Some(strips) = app.state::<Edges>().native.lock().unwrap().as_ref() {
+        strips.pop(source);
     }
 }
 
@@ -278,47 +253,18 @@ fn tick(app: &AppHandle) {
         strips.clone()
     };
     #[cfg(any(windows, target_os = "macos"))]
-    if native() {
+    {
         let fullscreen = (!make.is_empty() || !turn.is_empty()) && platform::fullscreen_app_in_front();
         native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
-        return;
     }
-    if !make.is_empty() || !close.is_empty() || !turn.is_empty() {
-        let a = app.clone();
-        let fullscreen = platform::fullscreen_app_in_front();
-        // windows belong to the main thread
-        let _ = app.run_on_main_thread(move || {
-            for s in close {
-                if let Some(w) = a.get_webview_window(&s.label) {
-                    let _ = w.destroy();
-                }
-            }
-            for s in make {
-                if let Err(e) = build(&a, &s) {
-                    crate::alog!("afterglow: edge window: {e}");
-                    a.state::<Edges>().strips.lock().unwrap().retain(|o| o.label != s.label);
-                }
-            }
-            for (s, show) in turn {
-                // otherwise it stays a moment, to fade out (edge.js)
-                if show || fullscreen {
-                    if let Some(w) = a.get_webview_window(&s.label) {
-                        platform::show_overlay(&w, show);
-                    }
-                }
-            }
-        });
-    }
-    // told every time, so a window that just loaded learns it too
-    for s in strips {
-        let look = Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() };
-        let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge", look);
-    }
+    // other systems have no strips
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = (make, close, turn, strips, items);
 }
 
-/// The same as the webview path below, with native strips: close, make, show
-/// or hide at once, then tell each what to draw. Called from the edge thread
-/// (the strips have a thread of their own; nothing here needs the main one).
+/// The strips: close, make, show or hide at once, then tell each what to
+/// draw. Called from the edge thread (the strips have a thread of their own;
+/// nothing here needs the main one).
 #[cfg(any(windows, target_os = "macos"))]
 fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Lantern], cfg: &Edge) {
     use afterglow_native::{edge as lights, strips as native};
@@ -367,7 +313,7 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
                 n.window(s.id, *show);
             }
         }
-        // told every time, as the web strips are
+        // told every time
         let items: Vec<lights::Item> = items.iter().map(|l| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string() }).collect();
         for s in strips.iter().filter(|s| !failed.contains(&s.label)) {
             n.look(s.id, lights::Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() });
@@ -384,52 +330,22 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
     }
 }
 
-fn build(app: &AppHandle, s: &Strip) -> Result<(), String> {
-    let builder = WebviewWindowBuilder::new(app, &s.label, WebviewUrl::App("wallpapers/edge.html".into())).title("AfterGlow edge");
-    // (a Mac never gets here: its strips are native, and see-through needs the private API)
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.transparent(true);
-    let window = builder
-        .decorations(false)
-        .resizable(false)
-        .skip_taskbar(true)
-        .focused(false)
-        .focusable(false)
-        .shadow(false)
-        .visible(false)
-        .always_on_top(true)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let e = |e: tauri::Error| e.to_string();
-    crate::host::place(&window, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale).map_err(e)?;
-    window.set_ignore_cursor_events(true).map_err(e)?;
-    if let Err(err) = platform::overlay(&window) {
-        let _ = window.destroy();
-        return Err(err);
-    }
-    platform::show_overlay(&window, true);
-    crate::alog!("afterglow: {} at {:?}", s.label, s.rect);
-    Ok(())
-}
-
 /// From the host's cursor loop: the edge windows take no mouse events, so
-/// they're told where the cursor is ({x, y} in CSS px, null: not here).
-/// `at` is host::cursor_now's (points on macOS).
+/// they're told where the cursor is (CSS px, None: not here). `at` is
+/// host::cursor_now's (points on macOS).
 pub fn cursor(app: &AppHandle, at: (f64, f64)) {
     let strips = app.state::<Edges>().strips.lock().unwrap().clone();
     for s in strips {
         if !s.shown {
             continue;
         }
-        let local = host::cursor_in(at, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale).map(|(x, y)| [x, y]);
+        let local = host::cursor_in(at, s.rect.x, s.rect.y, s.rect.w, s.rect.h, s.scale);
         #[cfg(any(windows, target_os = "macos"))]
-        if native() {
-            if let Some(n) = app.state::<Edges>().native.lock().unwrap().as_ref() {
-                n.cursor(s.id, local.map(|[x, y]| (x as f32, y as f32)));
-            }
-            continue;
+        if let Some(n) = app.state::<Edges>().native.lock().unwrap().as_ref() {
+            n.cursor(s.id, local.map(|(x, y)| (x as f32, y as f32)));
         }
-        let _ = app.emit_to(EventTarget::webview_window(&s.label), "edge-cursor", local);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = (local, app);
     }
 }
 

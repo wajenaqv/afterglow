@@ -4,8 +4,6 @@
 //   save_still a still of a wallpaper drawn natively (afterglow_native::offscreen)
 //              at the physical size of the screen Settings is on, saved to
 //              Pictures/AfterGlow
-//   save_png   the same for a still the Settings page rendered itself (the web
-//              wallpapers, while they still exist)
 //   wall_drawing  what draws the native walls now: the graphics card (its
 //              name) or the CPU, and why (Settings → performance, WS2-6)
 
@@ -13,7 +11,6 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -118,16 +115,6 @@ pub fn set_rotation(app: AppHandle, on: bool, minutes: u32, walls: Vec<String>) 
     Ok(())
 }
 
-/// Save a PNG (base64) as Pictures/AfterGlow/<name>.png; returns the path
-#[tauri::command]
-pub fn save_png(app: AppHandle, name: String, data: String) -> Result<String, String> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|e| format!("not a PNG: {e}"))?;
-    if !bytes.starts_with(b"\x89PNG") {
-        return Err("not a PNG".into());
-    }
-    write_still(&app, &name, &bytes)
-}
-
 /// PNG bytes saved as Pictures/AfterGlow/<name>.png (the name kept to letters,
 /// digits, - and _); returns the path
 fn write_still(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, String> {
@@ -139,26 +126,23 @@ fn write_still(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, Stri
     Ok(path.display().to_string())
 }
 
-/// What save_still did: saved the still (`path`), or `web` says why the
-/// Settings page should render it itself, as before (the wallpaper is a web
-/// one here: native drawing off, no native version ...)
-#[derive(Serialize, Default)]
+/// What save_still saved
+#[derive(Serialize)]
 pub struct Still {
     pub path: Option<String>,
-    pub web: Option<String>,
     /// the still's size in pixels, and what drew it (a graphics card's name, or "CPU")
     pub w: u32,
     pub h: u32,
     pub on: String,
 }
 
-/// Save a still of wallpaper `id` with its options (`query`, as its web
-/// version takes them, render=... included) at scene time `at`, drawn natively
+/// Save a still of wallpaper `id` with its options (`query`, as settings.rs
+/// writes them, render=... included) at scene time `at`, drawn natively
 /// at the physical size and scale of the screen the Settings window is on.
 #[tauri::command]
 pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String, query: String, at: f64) -> Result<Still, String> {
-    if let Some(why) = crate::nativewall::why_web(&id, &query) {
-        return Ok(Still { web: Some(why), ..Default::default() });
+    if let Some(why) = crate::nativewall::why_not(&id, &query) {
+        return Err(why);
     }
     let monitor = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten()).ok_or("no screen found for the still")?;
     let (w, h, scale) = (monitor.size().width, monitor.size().height, monitor.scale_factor() as f32);
@@ -169,7 +153,7 @@ pub async fn save_still(app: AppHandle, window: tauri::WebviewWindow, id: String
     let (png, on) = tauri::async_runtime::spawn_blocking(move || draw_still(&id, &query, w, h, scale, at)).await.map_err(|e| e.to_string())??;
     let path = write_still(&app, &name, &png)?;
     crate::alog!("afterglow: still saved natively ({w}x{h}, {on}): {path}");
-    Ok(Still { path: Some(path), web: None, w, h, on })
+    Ok(Still { path: Some(path), w, h, on })
 }
 
 #[cfg(any(windows, target_os = "macos"))]

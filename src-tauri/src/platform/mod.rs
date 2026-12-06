@@ -1,10 +1,6 @@
 // The per-OS part of the wallpaper host. Each OS file provides:
-//   attach(window, x, y, w, h)   put the window behind the desktop icons,
-//                                covering that monitor (physical px)
-//   overlay(window)              make it an overlay: above other windows, never
-//                                taking focus or clicks (edge.rs)
-//   show_overlay(window, on)     show or hide it without activating it
-//   restore_desktop()            on quit: repaint the normal wallpaper
+//   restore_desktop()            on quit (or when the walls can't draw):
+//                                repaint the normal wallpaper
 //   fullscreen_app_in_front()    a fullscreen app, game or presentation is up
 //   on_battery()                 running on battery power
 //   has_battery()                this computer has a battery at all
@@ -44,13 +40,6 @@ pub use self::media_macos::*;
 // Anything else (Linux): no desktop integration yet, windows stay normal
 #[cfg(not(any(windows, target_os = "macos")))]
 mod other {
-    pub fn attach(_: &tauri::WebviewWindow, _: i32, _: i32, _: u32, _: u32) -> Result<(), String> {
-        Err("not supported on this OS yet".into())
-    }
-    pub fn overlay(_: &tauri::WebviewWindow) -> Result<(), String> {
-        Err("not supported on this OS yet".into())
-    }
-    pub fn show_overlay(_: &tauri::WebviewWindow, _: bool) {}
     pub fn restore_desktop() {}
     pub fn fullscreen_app_in_front() -> bool {
         false

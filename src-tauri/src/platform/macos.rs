@@ -1,48 +1,8 @@
-// macOS: put a window behind the desktop icons.
-//
-// Finder draws the desktop icons in a window at "desktop icon" level; our
-// window goes one step below, at desktop level, so it sits between the
-// system wallpaper and the icons. It also joins every Space, stays put when
-// switching Spaces, skips Cmd+Tab/Mission Control cycling and lets clicks
-// through to the desktop.
-//
-// These are plain Objective-C messages to the NSWindow: setLevel:,
-// setCollectionBehavior:, setIgnoresMouseEvents:. They must run on the main
-// thread, which is where Tauri's setup and run_on_main_thread run.
+// macOS: the desktop around the walls (the walls' own windows are native:
+// native/src/wall_macos.rs), the pause rules, and the menu.
 
 use objc2::msg_send;
 use objc2::runtime::AnyObject;
-
-// Ask macOS for the desktop window level instead of hard-coding it: the
-// number moves between releases. On macOS 26 the system wallpaper (drawn by
-// the Dock) sits at INT32_MIN + 24 and the desktop level is INT32_MIN + 25;
-// the old header value (INT32_MIN + 20) put us under the wallpaper, invisible.
-const DESKTOP_WINDOW_LEVEL_KEY: i32 = 2; // kCGDesktopWindowLevelKey
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGWindowLevelForKey(key: i32) -> i32;
-}
-// NSWindowCollectionBehavior bits
-const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
-const STATIONARY: usize = 1 << 4;
-const IGNORES_CYCLE: usize = 1 << 6;
-
-pub fn attach(window: &tauri::WebviewWindow, _x: i32, _y: i32, _w: u32, _h: u32) -> Result<(), String> {
-    let ns_window = window.ns_window().map_err(|e| e.to_string())? as *mut AnyObject;
-    if ns_window.is_null() {
-        return Err("no NSWindow".into());
-    }
-    unsafe {
-        let ns_window: &AnyObject = &*ns_window;
-        // NSWindowLevel is an NSInteger (isize); CG gives an i32
-        let level = CGWindowLevelForKey(DESKTOP_WINDOW_LEVEL_KEY) as isize;
-        let _: () = msg_send![ns_window, setLevel: level];
-        let _: () = msg_send![ns_window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE];
-        let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
-    }
-    Ok(())
-}
 
 // ---- the app's own menu opening and closing ----
 //
@@ -382,54 +342,6 @@ fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect]) -
             windows.iter().any(|w| fullscreen_frame(w, &d))
         })
         .collect()
-}
-
-/// Show or hide a wall window without taking it off its Spaces (alpha 0
-/// rather than orderOut, so it's back instantly). Main thread only.
-pub fn overlay(window: &tauri::WebviewWindow) -> Result<(), String> {
-    let ns_window = window.ns_window().map_err(|e| e.to_string())? as *mut AnyObject;
-    if ns_window.is_null() {
-        return Err("no NSWindow".into());
-    }
-    const STATUS_LEVEL: isize = 25; // NSStatusWindowLevel
-    unsafe {
-        let ns_window: &AnyObject = &*ns_window;
-        let _: () = msg_send![ns_window, setLevel: STATUS_LEVEL];
-        let _: () = msg_send![ns_window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE];
-        let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
-    }
-    Ok(())
-}
-
-/// Show or hide an edge window without activating AfterGlow (main thread)
-pub fn show_overlay(window: &tauri::WebviewWindow, on: bool) {
-    let Ok(ns_window) = window.ns_window() else { return };
-    let ns_window = ns_window as *mut AnyObject;
-    if ns_window.is_null() {
-        return;
-    }
-    unsafe {
-        let ns_window: &AnyObject = &*ns_window;
-        if on {
-            let _: () = msg_send![ns_window, orderFrontRegardless];
-        } else {
-            let nil: *const AnyObject = std::ptr::null();
-            let _: () = msg_send![ns_window, orderOut: nil];
-        }
-    }
-}
-
-pub fn set_visible(window: &tauri::WebviewWindow, visible: bool) {
-    let Ok(ns_window) = window.ns_window() else { return };
-    let ns_window = ns_window as *mut AnyObject;
-    if ns_window.is_null() {
-        return;
-    }
-    unsafe {
-        let ns_window: &AnyObject = &*ns_window;
-        let alpha: f64 = if visible { 1.0 } else { 0.0 }; // CGFloat is f64 on 64-bit
-        let _: () = msg_send![ns_window, setAlphaValue: alpha];
-    }
 }
 
 /// On battery power, or in Low Power Mode (which can be on while plugged in):

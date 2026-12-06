@@ -12,16 +12,16 @@ You need [Bun](https://bun.sh), [Rust](https://rustup.rs) (stable) and the [Taur
 
 ```sh
 bun install
-bun run dev            # the wallpapers and Settings in your browser, at localhost:5173
 bun run tauri dev      # the whole app
+bun run sheets compare <id>   # a wallpaper drawn off screen, GPU and CPU side by side
 ```
 
-You can build a wallpaper with `bun run dev` alone: open `http://localhost:5173/wallpapers/<id>.html`. How the app fits together: [docs/architecture.md](docs/architecture.md).
+How the app fits together: [docs/architecture.md](docs/architecture.md).
 
 ## Adding a wallpaper
 
 > [!NOTE]
-> AfterGlow 0.2.0 moves the wallpapers to a native renderer. You only need to write the web version described here: once your wallpaper is merged, it gets ported to native for you.
+> Since 0.2.0 the wallpapers are drawn natively, in Rust (`native/`), on the graphics card (wgpu) or the CPU. The web versions 0.1.x drew are kept in `archive/web-wallpapers/` as reference only: start a new wallpaper in `native/`.
 
 ### What makes an AfterGlow wallpaper
 
@@ -32,15 +32,13 @@ You can build a wallpaper with `bun run dev` alone: open `http://localhost:5173/
 
 ### What it has to do
 
-- **Two renderers that look the same:** WebGL2 for the graphics card, canvas 2D as the fallback. Settings picks one (`?render=gpu|cpu`). Compare them on `tools/compare.html` before you open a pull request. If your idea really only works one way (thin continuous lines, for example), say why in the pull request.
-- **Stop drawing while paused.** Use `isPaused` / `whenResumed` from `src/wallpapers/common.js`.
-- **Take `?fps`** and keep even frame pacing (the shared renderers do this for you).
-- **Respect `prefers-reduced-motion`.**
+- **Two native renderers that look the same:** one on the graphics card (wgpu, WGSL shaders) and one on the CPU (`native/src/cpu/`), the fallback. Settings picks one (Rendering). `bun run sheets compare <id>` shows them side by side, and `bun run test:pictures` checks them against each other. If your idea really only works one way (thin continuous lines, for example), say why in the pull request.
+- **Draw the same frame at any frame rate** from the time it's given: the walls pace frames, pause and sleep for you.
 - **React to apps** (see below).
 
 ### Reactions
 
-A wallpaper hears these through `onReaction` in `common.js`, or `trackApps` in `waiting.js`, which keeps waiting apps in their places for you:
+A wallpaper's painter gets these in `Apps` (`native/src/apps.rs`), which keeps waiting apps in their places for you, and says which waiting app the cursor is on:
 
 | reaction | what it should look like |
 | --- | --- |
@@ -48,22 +46,22 @@ A wallpaper hears these through `onReaction` in `common.js`, or `trackApps` in `
 | an app waiting (`lanterns`) | something in the scene stays lit in the app's colour until the cursor rests on it for 0.8 s, then it lets go. |
 | `flash` | everything brightens for a moment. |
 
-Opened in a browser, every wallpaper takes test keys: **L** lights another app's waiting light, **K** turns them all off, **P** and **G** send a message, **F** flashes. Check that resting your cursor on a waiting light really clears it.
+Try them on the wallpaper's page in Settings (**try it**: a message, a waiting app, a flash), or send a real signal to the local endpoint. Check that resting your cursor on a waiting light really clears it.
 
 ### Where it goes
 
-1. `src/wallpapers/<id>.js`: the wallpaper. Start from one close to yours: `ink.js` and `planet.js` (on `sheen.js`) are short and readable.
-2. `wallpapers/<id>.html`: its page (copy `wallpapers/ink.html`).
-3. `vite.config.js`: add the page to the inputs.
-4. `src/wallpapers/catalog.js`: an entry in the list (id, name, a one-line `about`, `tag`, options, `reacts`) and one in `DETAILS` (what it is and how it reacts, in plain words).
-5. `src-tauri/src/settings.rs`: the id and name in `WALLPAPERS`, in the same place in the order.
-6. Palettes go in `src/wallpapers/palettes.js`. Offer the brand green (`?tint=green`) as one of them.
+1. `native/src/scenes/<id>.rs` (and its `.wgsl` shader): the wallpaper, a `Scene` in `ALL` in `native/src/scenes.rs`. Start from one close to yours: the sheen scenes (planet, satin) are short and readable.
+2. Its CPU version (`cpu` in its `Scene`, built on `native/src/cpu/`), so it draws without a graphics card.
+3. `src/wallpapers/catalog.js`: an entry in the list (id, name, a one-line `about`, `tag`, options, `reacts`) and one in `DETAILS` (what it is and how it reacts, in plain words).
+4. `src-tauri/src/settings.rs`: the id and name in `WALLPAPERS`, in the same place in the order.
+5. Palettes go in `src/wallpapers/palettes.js`, then `bun run colours` makes `native/src/wallcolours.rs` from them. Offer the brand green (`tint=green`) as one of them.
+6. Reference stills in `test-references/` for `bun run test:pictures`.
 
 ## Pull requests
 
 - One wallpaper or one fix per pull request.
 - Add a short screen recording or a still: what it looks like at rest, with a message and with a waiting app.
-- Say what you checked: GPU and CPU side by side, the test keys, hover to clear, a portrait screen if you have one.
+- Say what you checked: GPU and CPU side by side, the try-it reactions, hover to clear, a portrait screen if you have one.
 - Code: plain and readable, with a comment at the top of each new file saying what it is. Colours come from palettes or the tokens in `src/brand.css`, never hard-coded in the app's own windows.
 - Your own work only. Reading another project for ideas is fine; copying its code or art isn't, unless its licence allows it and you say so.
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The settings window and the wallpaper windows (one per monitor, labelled wall-<generation>-<n>), and the edge windows (edge-<n>)",
-  "windows": ["main", "wall-*", "edge-*"],
+  "description": "The settings window (the walls and edge strips are native windows, not webviews)",
+  "windows": ["main"],
   "permissions": ["core:default"]
 }

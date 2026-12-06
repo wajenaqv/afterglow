@@ -407,7 +407,7 @@ pub fn all_lanterns(app: &AppHandle) -> Vec<Lantern> {
 /// Tell the wallpapers who is waiting, if that changed. Called on every
 /// signal and job event, and most of those leave the list as it was (4,600
 /// sends in 17 hours on the owner's PC, each waking every wallpaper page).
-/// A window that opens later asks for the list itself (lantern_state).
+/// The walls get the list when they open (nativewall::open).
 pub fn emit_lanterns(app: &AppHandle) {
     static SENT: Mutex<Option<Vec<Lantern>>> = Mutex::new(None);
     crate::edge::nudge(app);
@@ -422,7 +422,7 @@ pub fn emit_lanterns(app: &AppHandle) {
     host::emit_to_walls(app, "reaction", Reaction::Lanterns { items });
 }
 
-/// A wallpaper: you rested the cursor on this app's lantern
+/// The walls or a strip: you rested the cursor on this app's lantern
 #[tauri::command]
 pub fn dismiss_lantern(app: AppHandle, source: String) {
     if source.starts_with(crate::jobs::PREFIX) {
@@ -454,12 +454,6 @@ pub fn dismiss_all(app: &AppHandle) -> usize {
     crate::alog!("afterglow: all {} lanterns seen", lit.len());
     emit_lanterns(app);
     lit.len()
-}
-
-/// The lanterns now (for a wallpaper that just loaded)
-#[tauri::command]
-pub fn lantern_state(app: AppHandle) -> Vec<Lantern> {
-    lanterns(&app)
 }
 
 // ---- away ----
@@ -498,20 +492,6 @@ pub fn replay_missed(app: &AppHandle) {
 #[tauri::command]
 pub fn send_signal(app: AppHandle, signal: Signal) -> Result<(), String> {
     handle_test(&app, signal)
-}
-
-/// Wallpaper windows report what they did with a reaction (they sit behind
-/// the desktop icons, out of reach of the web inspector); printed in the
-/// app's log
-#[tauri::command]
-pub fn wall_log(msg: String) {
-    crate::alog!("afterglow: wall: {}", msg.chars().take(200).collect::<String>());
-}
-
-/// What a wallpaper that just loaded needs to know (the current count)
-#[tauri::command]
-pub fn signal_state(app: AppHandle) -> u32 {
-    total(&app)
 }
 
 /// The Settings status bar: how many are waiting, per app (not blocked ones)
