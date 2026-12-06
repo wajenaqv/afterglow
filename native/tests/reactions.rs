@@ -39,7 +39,6 @@ fn noise(with: &[u8], without: &[u8]) -> f64 {
 fn a_message_glows_in_its_colour_and_fades_over_its_afterglow() {
     let Some(h) = device() else { return };
     let mut p = Problems::new(&[
-        ("clock", "not repeatable: clock.rs draws its glyph dice in HashMap order (trace / cells), so two runs differ"),
         ("paws", "a lasting change after the message has gone (not looked at yet: the cat's walk?)"),
         ("silicon", "a lasting change after the message has gone (not looked at yet)"),
         ("silicon-dark", "fades slowly and leaves a lasting change (not looked at yet)"),
@@ -78,8 +77,6 @@ fn a_message_glows_in_its_colour_and_fades_over_its_afterglow() {
 fn a_waiting_app_lights_its_place_and_fades_when_seen() {
     let Some(h) = device() else { return };
     let mut p = Problems::new(&[
-        ("clock", "not repeatable: clock.rs draws its glyph dice in HashMap order (trace / cells), so two runs differ"),
-        ("jellyfish", "the change's middle is far from the spot the cursor marks it seen (not looked at yet: the lantern rides a jelly that also moves others?)"),
         ("currents", "a sixth of the light still there 6 s after it was seen (not looked at yet)"),
         ("magnet", "a waiting app moves the whole field, which keeps changing after it is seen"),
     ]);
@@ -124,7 +121,6 @@ fn a_waiting_app_lights_its_place_and_fades_when_seen() {
 fn a_flash_shows_at_once_and_is_gone_in_four_seconds() {
     let Some(h) = device() else { return };
     let mut p = Problems::new(&[
-        ("clock", "not repeatable: clock.rs draws its glyph dice in HashMap order (trace / cells), so two runs differ"),
         ("jellyfish", "the flash excites the jellies: their pulse stays changed after the light has gone"),
         ("big-jellyfish", "the flash excites the jelly: its pulse stays changed after the light has gone"),
     ]);
@@ -151,7 +147,6 @@ fn a_flash_shows_at_once_and_is_gone_in_four_seconds() {
 fn echo_swells_a_waiting_apps_light() {
     let Some(h) = device() else { return };
     let mut p = Problems::new(&[
-        ("clock", "not repeatable: clock.rs draws its glyph dice in HashMap order (trace / cells), so two runs differ"),
     ]);
     // waiting from 1 s: the first echo starts 3 s later and is at its top 0.8 s into it
     let at = [3.5, 4.8];

@@ -48,6 +48,11 @@ fn main() {
     if flag("--cpu") && !flag("--still") {
         opts.insert("render".into(), "cpu".into());
     }
+    // --frozen: the clocks show the reference stills' moment instead of now
+    // (so two stills made a moment apart, on the GPU and the CPU, can be compared)
+    if flag("--frozen") {
+        scenes::clocktime::freeze(Some(scenes::clocktime::reference_moment()));
+    }
     let frames = || args.iter().position(|a| a == "--frames").map_or(90, |i| num(i + 1, 90.0) as u32);
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
@@ -172,9 +177,14 @@ fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
     let mut cases: Vec<(String, &'static Scene, Opts)> = Vec::new();
     for scene in scenes::ALL.iter().filter(|s| s.cpu.is_some() && only.is_none_or(|o| o.name == s.name)) {
         match scene.name {
-            "blackhole" => cases.push(("blackhole gargantua".into(), scene, Opts::from([("view".to_string(), "gargantua".to_string())]))),
+            "blackhole" => {
+                for view in ["trails", "sweep", "gargantua"] {
+                    cases.push((format!("blackhole {view}"), scene, Opts::from([("view".to_string(), view.to_string())])));
+                }
+            }
             "clock" => {
-                for style in scenes::clockstyles::STYLES {
+                // the text styles, the CRT ones and the glowing ones
+                for style in scenes::clockstyles::STYLES.iter().chain(&["radar", "scope", "tube", "jelly", "eclipse"]) {
                     cases.push((format!("clock {style}"), scene, Opts::from([("style".to_string(), style.to_string())])));
                 }
             }
@@ -187,7 +197,7 @@ fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
     for (label, scene, opts) in cases {
         let target = Target { format: wgpu::TextureFormat::Bgra8Unorm, px_w: w, px_h: h, dpr: scale_arg() };
         let Some(mut painter) = scene.make_cpu(target, &opts) else { continue };
-        let fps = scene.cpu.map_or(15, |c| c.fps.min(scene.fps));
+        let fps = scene.cpu_rate(&opts).map_or(15, |r| r.fps);
         let mut frame = Frame::new(w as usize, h as usize);
         let mut paint = |k: u32| {
             let t = 20.0 + k as f64 / fps as f64;
@@ -211,7 +221,7 @@ fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
 }
 
 /// --trails-trial [w h] [--frames N]: an early trial of the black hole's
-/// trails on the CPU (WS1-18, not built yet): 1700 orbits of 320 one-pixel
+/// trails on the CPU (before WS1-18 built the real one, blackholetrails/cpu.rs): 1700 orbits of 320 one-pixel
 /// lines added up as light (cpu::lines, on one thread), then turned into
 /// pixels. Roughly the trails view's geometry; no glow, no lens.
 fn trails_trial(w: u32, h: u32, frames: u32) {
@@ -369,6 +379,14 @@ fn still_cpu(path: &str, w: u32, h: u32, t: f32, scene: &'static Scene, opts: &O
         apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, now - 2.0);
     }
     let mut frame = Frame::new(w as usize, h as usize);
+    // --run-in s: first draw the s seconds before t at the CPU frame rate, as
+    // the wallpaper does live (what a painter keeps between frames shows)
+    let args: Vec<String> = std::env::args().collect();
+    let run_in = args.iter().position(|a| a == "--run-in").and_then(|i| args.get(i + 1)?.parse::<f64>().ok()).unwrap_or(0.0);
+    let fps = scene.cpu_rate(&opts).map_or(15, |r| r.fps) as f64;
+    for k in (1..=(run_in * fps) as u32).rev() {
+        painter.paint_cpu(&mut frame, &Look { t: t as f64 - k as f64 / fps, now, apps: &apps, cursor: None });
+    }
     painter.paint_cpu(&mut frame, &Look { t: t as f64, now, apps: &apps, cursor: None });
     if std::env::args().any(|a| a == "--corners") {
         corners_cpu(&mut frame, scene, &opts);

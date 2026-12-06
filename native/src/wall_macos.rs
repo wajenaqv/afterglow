@@ -860,7 +860,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     if options.stats {
         println!("{} monitor(s) ready: {:?} MB", monitors.len(), memory_mb());
     }
-    crate::report::drawing(crate::report::Drawing { cpu: false, on: adapter.get_info().name, why: String::new(), monitors: monitors.len() });
+    crate::report::drawing(crate::report::Drawing { cpu: false, on: adapter.get_info().name, why: String::new(), monitors: monitors.len(), cpu_rate: None });
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(adapter.get_info().name);
 
     let start = Instant::now();

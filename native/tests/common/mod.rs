@@ -29,9 +29,13 @@ pub fn scenes_to_test() -> Vec<&'static scenes::Scene> {
     scenes::ALL.iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)).collect()
 }
 
-/// Options that keep a run repeatable: the big jelly's hue is random otherwise
+/// Options that keep a run repeatable: the big jelly's hue is random otherwise,
+/// and the jellies' dice are clock-seeded unless given a seed
 pub fn opts_for(scene: &scenes::Scene) -> Opts {
     let mut o = Opts::new();
+    if scene.name.contains("jellyfish") {
+        o.insert("seed".into(), "1".into());
+    }
     if scene.name == "big-jellyfish" {
         o.insert("hue".into(), "2".into());
     }
