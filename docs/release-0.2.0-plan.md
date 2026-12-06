@@ -154,9 +154,9 @@ Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported 
 
 - CI already builds `native/` on Windows and macOS (`src-tauri` depends on it). New: run its tests, and the GPU/CPU compare on a Windows runner without a GPU (which also tests the CPU path on every push).
 - Version 0.2.0 in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
-- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap.
+- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap. Settings part (WS9-2, 2026-12-06): every wallpaper, option, clock style and renderer 0.1.24 offered loads and reaches the native wallpaper (tests in settings.rs); 59 of 193 choices still have no native CPU version, so Rendering = CPU needs the web engine for them until WS1 covers them.
 - Release notes, README numbers, the website's claims (memory, CPU) from real measurements.
-- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it.
+- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it. Steps in `docs/way-back-to-0.1.24.md` (WS9-4, 2026-12-06); `scripts/windows/way-back.ps1` passes on Windows (0.1.24 -> 0.2.0 -> 0.1.24 -> 0.2.0 test copies, every setting kept). Not tried: the installer downgrade itself, the Mac.
 
 ### 10. Testing (L)
 
