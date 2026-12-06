@@ -13,6 +13,8 @@ Every wallpaper in `src/wallpapers/catalog.js`, 263 stills:
 - defaults: 1920x1080 at 40 s and 137 s, 1080x1920 at 40 s, all on the GPU renderer, plus 1920x1080 at 40 s on the CPU renderer;
 - every other choice of every option (palettes, looks, views, boards, shapes, clock styles…), one at a time, the rest at their defaults: 1920x1080, 40 s, GPU. Hover-only options (`fx`, `scramble`) are left out: they don't show in a still.
 
+Ink came in 0.1.25, after these were made: its 9 stills were added on 2026-12-06 from v0.1.25's `ink.js` by the same tool, run in headless Edge on the same card (`?run=all&only=ink`; the `ink` line in the manifest's head). Checked first: planet's 11 stills made that way came out the same as the originals (light x1.000, grid 0.0%).
+
 Every still shows 10:08 on 2026-12-05 (local time) with `Math.random` seeded with 1, so the clock and anything random are the same every time. Checked: drawing the 100 defaults again gives identical pictures (light x1.0000, grid 0.00%).
 
 Known gaps:

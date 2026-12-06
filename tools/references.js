@@ -337,8 +337,9 @@ $("all").onclick = () => run(false);
 $("defaults").onclick = () => run(true);
 $("live").onclick = () => run(false, true);
 $("check").onclick = () => check();
-// for scripted runs: ?run=all|defaults|check starts it on load
+// for scripted runs: ?run=all|defaults|check starts it on load; ?only=<wallpaper id> fills "only"
 const auto = new URLSearchParams(location.search).get("run");
+if (new URLSearchParams(location.search).has("only")) $("only").value = new URLSearchParams(location.search).get("only");
 if (auto === "all") run(false);
 else if (auto === "defaults") run(true);
 else if (auto === "live") run(false, true);

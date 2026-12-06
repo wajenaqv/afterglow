@@ -83,6 +83,8 @@ pub struct U<'a> {
     at: &'a [[f32; 4]],
     c: &'a [[f32; 4]],
     setup: &'a Setup,
+    /// the picture's width over its height
+    aspect: f32,
 }
 
 /// The lattice a scene works its phase out on (one cell larger than the grid each way)
@@ -115,6 +117,14 @@ pub const MARBLE_SCENE: Scene = Scene {
     tone: MARBLE,
     field: Some(marble_phase),
     light: marble_light,
+};
+/// ink.wgsl's look: planet's, a little brighter
+pub const INK_TONE: Tone = Tone { base: 1.2, ..PLANET };
+
+pub const INK_SCENE: Scene = Scene {
+    tone: INK_TONE,
+    field: None,
+    light: ink_light,
 };
 pub const PLANET_SCENE: Scene = Scene {
     tone: PLANET,
@@ -181,6 +191,7 @@ impl Painter for SheenCpu {
             at: &out.at[..n],
             c: &out.c[..n],
             setup: &self.setup,
+            aspect: d.w / d.h,
         };
         let (cols, rows) = (d.cols as usize, d.rows as usize);
         let pix = [d.cw / d.h, d.ch / d.h];
@@ -630,4 +641,117 @@ fn planet_light(u: &U, _: &Field, p: [f32; 2], _pix: [f32; 2], c: usize, r: usiz
         col = [s, s, s * 1.05];
     }
     (col, [0.0, 0.0])
+}
+
+// ---- ink (ink.wgsl; LIGHT and VEIL from the setup, as sheen.rs puts them in front of the shader) ----
+const INK_NS: f32 = 0.42; // the noise's swing
+const INK_GAIN: f32 = 1.6;
+const INK_LP: [f32; 2] = [-0.15, -0.08]; // the light inside, in the plume's own coordinates
+const INK_CEIL: f32 = 0.9; // the light's soft ceiling on the ink's brightness
+
+fn ink_fbm(x0: f32, y0: f32, s: i32) -> f32 {
+    let (mut x, mut y, mut a, mut v) = (x0, y0, 0.5, 0.0);
+    for i in 0..4 {
+        v += a * (vnq(x, y, s + i) * 2.0 - 1.0);
+        x = x * 2.03 + 1.7;
+        y = y * 2.03 + 9.2;
+        a *= 0.5;
+    }
+    v * INK_NS
+}
+
+/// ink.wgsl `ink`: the plume's light at P0 (screen heights)
+fn ink_plume(u: &U, p0: [f32; 2]) -> [f32; 3] {
+    let t = u.t * 0.025;
+    let pc = u.p[0];
+    let px = (p0[0] - pc[0]) * pc[1];
+    let py = (p0[1] - 0.5) * pc[1];
+    let q = [2.0 * ink_fbm(px + t * 0.6, py + t * 0.4, 1), 2.0 * ink_fbm(px + 5.2 - t * 0.5, py + 1.3 + t * 0.3, 5)];
+    let r = [
+        2.0 * ink_fbm(px + 2.2 * q[0] + 1.7 + t * 0.8, py + 2.2 * q[1] + 9.2, 9),
+        2.0 * ink_fbm(px + 2.2 * q[0] + 8.3, py + 2.2 * q[1] + 2.8 - t * 0.7, 13),
+    ];
+    let ang = py.atan2(px);
+    let plume = (px * 0.8 + 0.25 * r[0]).hypot(py * 1.15 + 0.25 * r[1]) - (0.42 + 0.12 * (ang * 3.0 + t * 4.0 + r[0] * 2.0).sin());
+    // outside the plume (and its edge's reach) there is no ink: density, filaments and edge are all 0
+    // there, so the noise only they need is skipped (the GPU works it out and multiplies by 0)
+    let inside = plume < 0.255;
+    let f = if inside { 2.0 * ink_fbm(px + 2.2 * r[0] + t * 0.3, py + 2.2 * r[1], 17) } else { 0.0 };
+    let mask = 1.0 - smooth(-0.25, 0.12, plume);
+    let ql = q[0].hypot(q[1]);
+    let rl = r[0].hypot(r[1]);
+    let dens = smooth(0.0, 0.9, f + 0.5 * ql - 0.1) * mask;
+    // (the filament's power of 14 is 0 unless its base is near 1: skip its noise when it can't show)
+    let fil_mask = 1.0 - smooth(-0.1, 0.2, plume);
+    let fil = if fil_mask > 0.0 {
+        (1.0 - (2.0 * ink_fbm(px * 1.8 + 1.6 * r[0] + t, py * 1.8 + 1.6 * r[1], 21)).abs() * 3.0).max(0.0).powi(14) * fil_mask
+    } else {
+        0.0
+    };
+    let edge = gauss((plume / 0.06) * (plume / 0.06)) * smooth(0.2, 0.8, rl);
+    let dust = if inside { smooth(-0.35, 0.1, 2.0 * ink_fbm(px * 3.0 + 1.5 * r[0], py * 3.0 + 1.5 * r[1], 25)) } else { 0.0 };
+    let (c1, c2, c3, c4, c5) = (rgb(u.p[1]), rgb(u.p[2]), rgb(u.p[3]), rgb(u.p[4]), rgb(u.p[5]));
+    let mut col = mix3(c1, c2, smooth(0.0, 0.6, f * 1.6 + 0.25));
+    col = mix3(col, c3, smooth(0.25, 0.9, ql) * 0.75);
+    col = mix3(col, c4, smooth(0.3, 0.75, r[0].abs()) * 0.55);
+    let eg = mix3(c3, c4, 0.5 + 0.5 * r[1]);
+    let dp = if dens > 0.0 { dens.powf(2.4) } else { 0.0 };
+    let k = (0.25 + 0.75 * dust) * (1.0 + 1.2 * u.flash) * INK_GAIN;
+    let mut o = [0.0f32; 3];
+    for j in 0..3 {
+        o[j] = (col[j] * dp * 1.5 + (col[j] + (1.0 - col[j]) * 0.5) * fil * 1.1 + eg[j] * edge * 0.8) * k;
+    }
+    if u.setup.light {
+        let (lx, ly) = (px - INK_LP[0], py - INK_LP[1]);
+        let d2 = lx * lx + ly * ly;
+        let b = 1.0 + 1.6 * gauss(d2 / 0.05);
+        let wh = 0.3 * gauss(d2 / 0.02);
+        let y = (o[0] + o[1] + o[2]) / 3.0;
+        let yb = y * b;
+        let cap = if y > 1e-4 { INK_CEIL * (1.0 - (-yb / INK_CEIL).exp()) / yb } else { 1.0 };
+        let star = 1.4 * gauss(d2 / 0.00015) + 0.25 * gauss(d2 / 0.002) + 0.06 * gauss(d2 / 0.02);
+        for j in 0..3 {
+            o[j] = (o[j] + (y * 1.4 - o[j]) * wh) * b * cap + c5[j] * star;
+        }
+    }
+    for (at, cc) in u.at.iter().zip(u.c) {
+        let ex = p0[0] + 0.09 * r[0] / pc[1] - at[0];
+        let ey = p0[1] + 0.09 * r[1] / pc[1] - at[1];
+        let d2 = ex * ex + ey * ey;
+        let dye = if at[2] < 0.5 {
+            gauss(d2 / 0.0016) * cc[3]
+        } else {
+            let age = at[3];
+            let rad = 0.03 + 0.13 * smooth(0.0, 4.0, age);
+            gauss(d2 / (rad * rad)) * cc[3] * smooth(0.0, 0.5, age)
+        };
+        let m = dye.min(1.0) * 0.85;
+        for j in 0..3 {
+            o[j] += (cc[j] * (0.3 + 1.6 * dens + 1.2 * fil) - o[j]) * m;
+        }
+    }
+    o
+}
+
+fn ink_light(u: &U, _: &Field, p: [f32; 2], _pix: [f32; 2], c: usize, r: usize) -> Lit {
+    let mut o = ink_plume(u, p);
+    let (cx, cy) = (c as i32, r as i32);
+    // the far veil: faint, large, cooler, drifting slower than the plume; stars behind it dimmed
+    let mut v = 0.0;
+    if u.setup.veil {
+        v = smooth(-0.04, 0.22, ink_fbm(p[0] * 0.55 - u.t * 0.002 + 4.1, p[1] * 0.55 + 0.3, 41)) * smooth(0.05, 0.45, p[0] / u.aspect + 0.15);
+        let vc = rgb(u.p[6]);
+        for j in 0..3 {
+            o[j] += vc[j] * 0.75 * v;
+        }
+    }
+    // stars as planet draws them: only in the dark, mostly faint, each twinkling slowly
+    if o[0] + o[1] + o[2] < 0.01 + 0.9 * v && hash3(cx, cy, 900) < 0.004 {
+        let h1 = hash3(cx, cy, 901);
+        let st = (0.1 + 0.22 * h1 * h1) * (0.75 + 0.25 * (u.t * 0.4 + hash3(cx, cy, 902) * TAU).sin()) * (1.0 + u.flash) * (1.0 - 0.75 * v);
+        o[0] += st;
+        o[1] += st;
+        o[2] += st * 1.05;
+    }
+    (o, [0.0, 0.0])
 }
