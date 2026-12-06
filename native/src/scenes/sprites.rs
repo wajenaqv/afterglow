@@ -288,7 +288,7 @@ impl GpuSprites {
             })
         };
         let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
-        let source_pipe = pipeline(&only, "vs_sprite", "fs_sprite", &[Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &sprite_attrs })], wgpu::PrimitiveTopology::TriangleStrip, inner, over);
+        let source_pipe = pipeline(&only, "vs_sprite", "fs_gsource", &[Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &sprite_attrs })], wgpu::PrimitiveTopology::TriangleStrip, inner, over);
         let blur_pipe = pipeline(&both, "vs", "fs_gblur", &[], wgpu::PrimitiveTopology::TriangleList, inner, None);
         let show_pipe = pipeline(&both, "vs", "fs_gshow", &[], wgpu::PrimitiveTopology::TriangleList, to.format, over);
         self.glow = Some(Glow { source_pipe, blur_pipe, show_pipe, a, b, binds });
@@ -716,6 +716,10 @@ impl CpuSprites {
         let (sx, sy) = (dims.w / w as f32, dims.h / h as f32); // CSS px per small pixel
         let (sw, sh) = (self.atlas.slot_w as f32, self.atlas.slot_h as f32);
         let mut px = vec![[0.0f32; 4]; w * h];
+        // each small pixel takes the average ink over the atlas pixels it covers
+        // (sprites.wgsl fs_gsource): n by n taps across it, kept inside the slot
+        let n = ((sx.max(sy) * dims.dpr).ceil() as usize).clamp(1, 16);
+        let (tw, th) = (sx * dims.dpr / n as f32, sy * dims.dpr / n as f32);
         for s in sprites {
             if s.col[3] <= 0.0 {
                 continue;
@@ -732,7 +736,15 @@ impl CpuSprites {
                 let ty = ((j as f32 + 0.5) * sy - s.at[1]) * dims.dpr - 0.5;
                 for i in i0..i1 {
                     let tx = ((i as f32 + 0.5) * sx - s.at[0]) * dims.dpr - 0.5;
-                    let a = self.alpha(level, base + tx, ty, s.col[3]);
+                    let mut a = 0.0;
+                    for v in 0..n {
+                        let y = (ty + (v as f32 + 0.5 - n as f32 / 2.0) * th).clamp(0.0, sh - 1.0);
+                        for u in 0..n {
+                            let x = (tx + (u as f32 + 0.5 - n as f32 / 2.0) * tw).clamp(0.0, sw - 1.0);
+                            a += self.alpha(level, base + x, y, s.col[3]);
+                        }
+                    }
+                    let a = a / (n * n) as f32;
                     if a > 0.0 {
                         let p = &mut px[j * w + i];
                         let keep = 1.0 - a;

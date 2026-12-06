@@ -3,25 +3,19 @@
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 on the owner's PC (RTX 5070) from results.json.
 big-jellyfish__tint=grey__1920x1080__gpu__t40  # light x1.095, grid 8.8%: brighter with the per-glyph ink table (was x1.084), the other tints pass; cause not found: next suspect the shading blocks, drawn by native and not in Chrome's table (WS1)
-clock__default__1080x1920__gpu__t40  # light x1.131, grid 32.7%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t137  # light x1.128, grid 32.2%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t40  # light x1.137, grid 39.4%: random glyphs: native draws its dice in HashMap order
-clock__fill=solid__1920x1080__gpu__t40  # light x1.129, grid 38.0%: random glyphs: native draws its dice in HashMap order
-clock__hours=12__1920x1080__gpu__t40  # light x1.142, grid 40.1%: random glyphs: native draws its dice in HashMap order
-clock__hours=24__1920x1080__gpu__t40  # light x1.095, grid 46.1%: random glyphs: native draws its dice in HashMap order
-clock__style=bars__1920x1080__gpu__t40  # light x1.035, grid 15.8%: clock style drawn differently from the web
-clock__style=flip-dot__1920x1080__gpu__t40  # light x1.019, grid 6.4%: the same characters; the glow round them is shaped a little differently (a canvas unites each character's own shadow)
-clock__style=hatch__1920x1080__gpu__t40  # light x0.964, grid 6.3%: the same characters; the glow round them is shaped a little differently (a canvas unites each character's own shadow)
-clock__style=radar__1920x1080__gpu__t40  # light x1.217, grid 24.3%: clock style drawn differently from the web
-clock__style=rain__1920x1080__gpu__t40  # light x1.030, grid 26.6%: clock style drawn differently from the web
-clock__style=slant__1920x1080__gpu__t40  # light x1.019, grid 8.5%: the same characters; the glow round them is shaped a little differently (a canvas unites each character's own shadow)
-clock__style=text__1920x1080__gpu__t40  # light x1.054, grid 24.9%: the reference is wrong: 0.1.24's still loads only the 700 weight, so this 400-weight style (and every still's date) fell back to Consolas
-clock__style=words__1920x1080__gpu__t40  # light x1.009, grid 5.0%: the same characters; the glow round them is shaped a little differently (a canvas unites each character's own shadow)
-clock__tint=cool__1920x1080__gpu__t40  # light x1.146, grid 40.9%: random glyphs: native draws its dice in HashMap order
-clock__tint=custom__1920x1080__gpu__t40  # light x1.087, grid 36.9%: random glyphs: native draws its dice in HashMap order
-clock__tint=green__1920x1080__gpu__t40  # light x1.163, grid 38.1%: random glyphs: native draws its dice in HashMap order
-clock__tint=grey__1920x1080__gpu__t40  # light x1.105, grid 38.2%: random glyphs: native draws its dice in HashMap order
-clock__tint=warm__1920x1080__gpu__t40  # light x1.111, grid 38.8%: random glyphs: native draws its dice in HashMap order
+clock__default__1080x1920__gpu__t40  # light x1.112, grid 13.0%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__default__1920x1080__gpu__t137  # light x1.128, grid 13.5%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__default__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__fill=solid__1920x1080__gpu__t40  # light x1.129, grid 13.6%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__hours=12__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__hours=24__1920x1080__gpu__t40  # light x1.118, grid 15.6%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__style=radar__1920x1080__gpu__t40  # light x0.944, grid 8.7%: the reference's sweep is a second or two on: crtclock.js reads new Date(), the frozen moment plus the time the page took to load
+clock__style=text__1920x1080__gpu__t40  # light x0.964, grid 24.3%: the reference is wrong: 0.1.24's still loads only the 700 weight, so this 400-weight style (and every still's date) fell back to Consolas
+clock__tint=cool__1920x1080__gpu__t40  # light x1.118, grid 13.7%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=custom__1920x1080__gpu__t40  # light x1.096, grid 12.4%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=green__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=grey__1920x1080__gpu__t40  # light x1.135, grid 14.4%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=warm__1920x1080__gpu__t40  # light x1.119, grid 13.5%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
 marble__tint=green__1920x1080__gpu__t40  # light x1.030, grid 3.5%: after the per-glyph ink table (native/src/ink.rs) still bright, less than before (x1.042); the near-white end of the stroke set .-/|= is where the table fits Chrome least (WS1)
 marble__tint=grey__1920x1080__gpu__t40  # light x1.039, grid 4.3%: after the per-glyph ink table (native/src/ink.rs) still bright, less than before (x1.052); the near-white end of the stroke set .-/|= is where the table fits Chrome least (WS1)
 sakura__default__1080x1920__gpu__t40  # light x0.973, grid 17.6%: random falling petals on a very dark picture

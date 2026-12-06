@@ -583,7 +583,7 @@ impl TextClock {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let moment = Moment::of(&self.opts, t);
         let text = moment.time_text(self.twelve);
-        let now_ms = if self.still { (moment.hour * 3600 + moment.minute * 60) as f64 * 1000.0 } else { epoch_ms() };
+        let now_ms = if self.still { moment.still_ms() } else { epoch_ms() };
         let moving = clockstyles::every(&self.style) > 0.0;
 
         // ---- the cells: the time's own, or scrambling into a new minute ----

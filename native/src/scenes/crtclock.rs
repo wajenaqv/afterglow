@@ -134,7 +134,8 @@ impl CrtClock {
             [f(self.tint[0]), f(self.tint[1]), f(self.tint[2]), 0.0],
             [f(self.pulse.0[0] * k), f(self.pulse.0[1] * k), f(self.pulse.0[2] * k), 0.0],
             [f(self.contact[0]), f(self.contact[1]), 0.0, 0.0],
-            [3.0 / 255.0, 3.0 / 255.0, 8.0 / 255.0, 0.0],
+            // the light every cell starts from: the page's --bg (crtclock.js uStart), black
+            [0.0, 0.0, 0.0, 0.0],
         ];
         match &mut self.draws {
             Draws::Gpu(layers) => {

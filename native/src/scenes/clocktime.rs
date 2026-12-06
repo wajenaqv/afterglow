@@ -118,6 +118,14 @@ impl Moment {
     }
 
     /// A still's moment when the wallpaper is one, else now
+    /// A still's moment in ms since 1970, as the web's `new Date(...).getTime()`
+    /// gives it: local time where the reference stills were made, Dubai (UTC+4).
+    /// The styles that step with the clock (rain, heywajih) pick their characters from it.
+    pub fn still_ms(&self) -> f64 {
+        let days = days_from_civil(self.year as i64, self.month as i64, self.day as i64) as f64;
+        (days * 86400.0 + (self.hour as f64 - 4.0) * 3600.0 + self.minute as f64 * 60.0 + self.second as f64) * 1000.0
+    }
+
     pub fn of(opts: &Opts, t: f64) -> Moment {
         if opts.contains_key("still") { Moment::still(t) } else { Moment::now() }
     }

@@ -25,3 +25,4 @@ blackhole__tint=natural__1920x1080__gpu__t40  # light x0.942, grid 5.9%: on the 
 blackhole__tint=spectrum__1920x1080__gpu__t40  # light x0.935, grid 6.5%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
 blackhole__view=sweep__1920x1080__gpu__t40  # light x0.931, grid 6.9%: on the software adapter the GPU draws it differently (CPU against WARP's GPU about x0.94); passes against the RTX
 silk__default__1920x1080__gpu__t137  # light x1.002, grid 0.2%: on the software adapter the GPU meets the reference, the CPU is the points family's ~4% brighter (WS4); passes against the RTX
+clock__style=words__1920x1080__gpu__t40  # light x1.034, grid 3.9%: light just over 3%, as the software adapter (x1.030 on the RTX 5070 GPU, which passes); likely the reference's date, in Consolas
