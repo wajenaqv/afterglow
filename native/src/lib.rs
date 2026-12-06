@@ -11,12 +11,15 @@
 //!             Windows, wall_macos.rs on a Mac: the same API)
 //!   edge      the edge light's four looks (what's waiting, along a screen edge)
 //!   strips    the edge light's see-through, click-through strip windows (strips.rs
-//!             on Windows; a Mac version will take the same API)
+//!             on Windows, strips_macos.rs on a Mac: the same API)
 //!   mac       (macOS) text by Core Text, the local time for the clocks
 
 pub mod apps;
 pub mod edge;
 #[cfg(windows)]
+pub mod strips;
+#[cfg(target_os = "macos")]
+#[path = "strips_macos.rs"]
 pub mod strips;
 pub mod cpu;
 pub mod headless;
