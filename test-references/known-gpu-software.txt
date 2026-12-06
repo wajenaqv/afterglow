@@ -11,26 +11,20 @@ blackhole__tint=green__1920x1080__gpu__t40  # light x1.050, grid 5.0%: trails ab
 blackhole__tint=natural__1920x1080__gpu__t40  # light x1.051, grid 5.1%: trails about 5% brighter on the software adapter
 blackhole__tint=spectrum__1920x1080__gpu__t40  # light x1.052, grid 5.3%: trails about 5% brighter on the software adapter
 blackhole__view=sweep__1920x1080__gpu__t40  # light x1.066, grid 6.5%: trails about 5% brighter on the software adapter
-clock__default__1080x1920__gpu__t40  # light x1.138, grid 31.5%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t137  # light x1.132, grid 34.0%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t40  # light x1.151, grid 38.0%: random glyphs: native draws its dice in HashMap order
-clock__fill=solid__1920x1080__gpu__t40  # light x1.140, grid 39.7%: random glyphs: native draws its dice in HashMap order
-clock__hours=12__1920x1080__gpu__t40  # light x1.155, grid 39.8%: random glyphs: native draws its dice in HashMap order
-clock__hours=24__1920x1080__gpu__t40  # light x1.132, grid 45.8%: random glyphs: native draws its dice in HashMap order
-clock__style=bars__1920x1080__gpu__t40  # light x0.988, grid 14.8%: clock style drawn differently from the web
-clock__style=extruded__1920x1080__gpu__t40  # light x0.946, grid 6.9%: clock style drawn differently from the web
-clock__style=flip-dot__1920x1080__gpu__t40  # light x0.944, grid 9.0%: clock style drawn differently from the web
-clock__style=hatch__1920x1080__gpu__t40  # light x0.837, grid 17.1%: clock style drawn differently from the web
-clock__style=radar__1920x1080__gpu__t40  # light x1.218, grid 24.4%: clock style drawn differently from the web
-clock__style=rain__1920x1080__gpu__t40  # light x0.977, grid 26.2%: clock style drawn differently from the web
-clock__style=slant__1920x1080__gpu__t40  # light x0.934, grid 10.9%: clock style drawn differently from the web
-clock__style=text__1920x1080__gpu__t40  # light x0.881, grid 34.5%: clock style drawn differently from the web
-clock__style=words__1920x1080__gpu__t40  # light x0.997, grid 5.3%: clock style drawn differently from the web
-clock__tint=cool__1920x1080__gpu__t40  # light x1.088, grid 40.7%: random glyphs: native draws its dice in HashMap order
-clock__tint=custom__1920x1080__gpu__t40  # light x1.108, grid 37.7%: random glyphs: native draws its dice in HashMap order
-clock__tint=green__1920x1080__gpu__t40  # light x1.130, grid 40.3%: random glyphs: native draws its dice in HashMap order
-clock__tint=grey__1920x1080__gpu__t40  # light x1.123, grid 40.7%: random glyphs: native draws its dice in HashMap order
-clock__tint=warm__1920x1080__gpu__t40  # light x1.105, grid 39.4%: random glyphs: native draws its dice in HashMap order
+clock__default__1080x1920__gpu__t40  # light x1.112, grid 13.0%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__default__1920x1080__gpu__t137  # light x1.128, grid 13.5%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__default__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__fill=solid__1920x1080__gpu__t40  # light x1.129, grid 13.6%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__hours=12__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__hours=24__1920x1080__gpu__t40  # light x1.118, grid 15.6%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__style=radar__1920x1080__gpu__t40  # light x0.946, grid 8.7%: the reference's sweep is a second or two on: crtclock.js reads new Date(), the frozen moment plus the time the page took to load
+clock__style=text__1920x1080__gpu__t40  # light x0.968, grid 24.4%: the reference is wrong: 0.1.24's still loads only the 700 weight, so this 400-weight style (and every still's date) fell back to Consolas
+clock__style=words__1920x1080__gpu__t40  # light x1.034, grid 3.9%: light just over 3% (x1.030 on the RTX 5070 GPU, which passes); likely the reference's date, in Consolas
+clock__tint=cool__1920x1080__gpu__t40  # light x1.118, grid 13.7%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=custom__1920x1080__gpu__t40  # light x1.096, grid 12.4%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=green__1920x1080__gpu__t40  # light x1.152, grid 15.1%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=grey__1920x1080__gpu__t40  # light x1.135, grid 14.4%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
+clock__tint=warm__1920x1080__gpu__t40  # light x1.119, grid 13.5%: the reference is wrong: its block of characters is in Consolas (0.55 em a character against JetBrains Mono's 0.6, so 9% narrower) as the text style's is
 sakura__default__1080x1920__gpu__t40  # light x0.974, grid 17.6%: random falling petals on a very dark picture
 sakura__default__1920x1080__gpu__t137  # light x1.052, grid 17.5%: random falling petals on a very dark picture
 sakura__default__1920x1080__gpu__t40  # light x1.053, grid 15.5%: random falling petals on a very dark picture

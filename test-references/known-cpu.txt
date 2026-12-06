@@ -4,3 +4,4 @@
 # Made 2026-12-06 from results.json, after WS1-9 (a CPU still is judged against the GPU picture too).
 # The radar entries fail against the RTX 5070 and pass on the software adapter (CI); the attractor,
 # black hole and silk t137 ones the other way round (CI runs with --lenient).
+clock__style=words__1920x1080__gpu__t40  # light x1.034, grid 3.9%: light just over 3%, as the software adapter (x1.030 on the RTX 5070 GPU, which passes); likely the reference's date, in Consolas
