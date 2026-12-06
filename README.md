@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/readme/banner.svg" alt="AfterGlow: living ASCII wallpapers that glow with what's waiting for you" width="100%"></p>
+<p align="center"><img src="assets/readme/banner.svg" alt="AfterGlow: live ASCII wallpapers that glow with what's waiting for you" width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/wajenaqv/afterglow/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/wajenaqv/afterglow?style=flat-square&label=release&labelColor=000000&color=33ff99"></a>
@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.sh 
 irm https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.ps1 | iex
 ```
 
-Free, no admin needed. It updates from its own menu: a line there says when a new version is ready. Read [install.sh](install.sh) or [install.ps1](install.ps1) first if you like.
+Free, no admin needed. Updates arrive in its menu; nothing installs until you click. Read [install.sh](install.sh) or [install.ps1](install.ps1) first if you like.
 
 > [!IMPORTANT]
 > Quit other live wallpaper apps first, or they cover AfterGlow.
@@ -66,13 +66,11 @@ Get the `.dmg` or `.exe` from the [latest release](https://github.com/wajenaqv/a
 
 | when… | your wallpaper… |
 | --- | --- |
-| a message arrives | lights up in that app's colour, then fades |
-| something is still waiting | can keep a light on until you've seen it |
-| your inbox fills up | gets busier, the more that's waiting |
+| a message arrives | lights up in that app's colour |
+| it's still waiting | stays lit until you've seen it |
 | you were away | replays what you missed when you're back |
 | Do Not Disturb is on (Windows) | stays calm, and replays after |
-| a game or video goes fullscreen | pauses |
-| windows cover it, or you're on battery | pauses |
+| a game goes fullscreen, windows cover it, or you're on battery | pauses |
 
 Each wallpaper reacts in its own way. Every app starts switched off; you choose what AfterGlow listens to in **Settings → apps**.
 
@@ -82,22 +80,21 @@ Each wallpaper reacts in its own way. Every app starts switched off; you choose 
   your apps                 AfterGlow                   your wallpaper
  ───────────           ──────────────────            ──────────────────
   notifications  ──►    something new          ──►    lights up
-  dock badges    ──►    14 waiting             ──►    fills up
-  your accounts  ──►    your rules per app     ──►    flashes, or stays calm
+  dock badges    ──►    14 waiting             ──►    stays lit
+  your accounts  ──►    your rules per app     ──►    your colour, or nothing
   your scripts   ──►    POST 127.0.0.1:47811/signal
 ```
 
-- **Two signals.** Every app boils down to *something just happened* and *this many are waiting*.
+- **Two signals.** Every app comes down to two things: something new, and how many are waiting.
 - **Your rules.** For each app: allow or block it, light up or flash, in its own colour or one you pick.
-- **Light on your computer.** Drawn on the graphics card, with a CPU version when there isn't one.
+- **Easy on your computer.** Drawn on the graphics card, and paused when you can't see it.
 
 ## ⚙ Make it yours
 
-<p align="center"><img src="assets/readme/reel.gif" alt="Twenty AfterGlow wallpapers, one after another" width="100%"></p>
+<p align="center"><img src="assets/readme/reel.gif" alt="AfterGlow's wallpapers, one after another" width="100%"></p>
 
 - **Wallpapers** with their own palettes and options, and more on the way
 - **Rotation**: a different one every 5, 10, 30 or 60 minutes
-- **Corners**: rest the cursor in a corner of the desktop for the time, what's waiting, your calendar or what's playing, or to go quiet
 - **Stills**: save any wallpaper as a PNG at your screen's size
 - **Frame rate** and rendering, to suit your machine
 - **OLED care**: an option that lowers the risk of burn-in
@@ -107,8 +104,8 @@ Each wallpaper reacts in its own way. Every app starts switched off; you choose 
 ### More it does
 
 <table>
-<tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="A red and a green line of light glow along the bottom edge of the screen" width="100%"><br><b>Edge</b><br>Windows in the way? What's waiting glows along the edge of the screen instead.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps the computer awake while your apps work: by hand, or while the apps you pick run.</td></tr>
-<tr><td width="50%" valign="top"><img src="assets/readme/tile-jobs.gif" alt="A Claude Code session works through a task and finishes" width="100%"><br><b>Jobs</b><br>A build or a coding agent lights up when it's done, failed or needs you.</td><td width="50%" valign="top"><img src="assets/readme/tile-corners.gif" alt="The cursor rests in a corner: a bracket grows, [ quiet ] lights up letter by letter, then says quiet for 1 h" width="100%"><br><b>Corners</b><br>Rest the cursor in a corner: see the time, what's waiting or your calendar, or go quiet. No app to open.</td></tr>
+<tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="A red and a green line of light glow along the bottom edge of the screen" width="100%"><br><b>Edge</b><br>Windows in the way? What's waiting glows along the edge of the screen instead.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps your computer awake while the apps you pick are running, or until you say stop.</td></tr>
+<tr><td width="50%" valign="top"><img src="assets/readme/tile-jobs.gif" alt="A Claude Code session works through a task and finishes" width="100%"><br><b>Jobs</b><br>A build or a coding agent lights up when it's done.</td><td width="50%" valign="top"><img src="assets/readme/tile-corners.gif" alt="The cursor rests in a corner: a bracket grows, [ quiet ] lights up letter by letter, then says quiet for 1 h" width="100%"><br><b>Corners</b><br>Rest the cursor in a corner: see the time, what's waiting or your calendar, or go quiet. No app to open.</td></tr>
 </table>
 
 ### Jobs
@@ -129,6 +126,12 @@ A build finished, the laundry's done, the doorbell rang:
 curl -X POST http://127.0.0.1:47811/signal -d '{"source":"build","kind":"new"}'
 ```
 
+On Windows, in PowerShell:
+
+```powershell
+irm -Method Post http://127.0.0.1:47811/signal -Body '{"source":"build","kind":"new"}'
+```
+
 AfterGlow listens on your own computer only, and refuses requests from web pages. [All the options](docs/signals.md).
 
 ## ⚿ Private by design
@@ -137,8 +140,6 @@ AfterGlow listens on your own computer only, and refuses requests from web pages
 - AfterGlow keeps *which app* and *how many*, never what a message says. For jobs: a program's or folder's name and how it ended, never prompts or output.
 - It only goes online to look for updates on GitHub once a day (you can switch that off), and for the accounts you connect yourself.
 - Sign-in tokens stay in your OS keychain.
-
-Ideas and bugs are welcome in [issues](https://github.com/wajenaqv/afterglow/issues).
 
 ## ⌘ Build from source
 
@@ -151,6 +152,8 @@ bun install
 bun run tauri dev      # run with hot reload
 bun run tauri build    # build an installer / app bundle
 ```
+
+Ideas and bugs are welcome in [issues](https://github.com/wajenaqv/afterglow/issues).
 
 <br>
 
