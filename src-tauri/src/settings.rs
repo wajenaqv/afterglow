@@ -180,10 +180,11 @@ pub fn is_known(id: &str) -> bool {
     WALLPAPERS.iter().any(|(w, _)| *w == id)
 }
 
-/// Option keys and values are short words like "cool" or "3": anything else
+/// Option keys and values are short words or numbers like "cool", "3" or "3.5"
+/// (pond's heavy rain: dropped before 0.2.0, so it never showed): anything else
 /// is dropped, so nothing odd ever reaches a page URL.
 fn safe(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
 }
 
 fn path(app: &AppHandle) -> Option<PathBuf> {
@@ -572,5 +573,84 @@ mod migration {
     fn an_unknown_wallpaper_falls_back_to_the_default() {
         let s = load_text(r#"{"wallpaper": "aurora"}"#);
         assert_eq!(s.wallpaper, "jellyfish");
+    }
+
+    // ---- what 0.2.0 renamed or dropped (WS9-2) ----
+
+    /// Every wallpaper and option choice Settings offered in 0.1.24 (its
+    /// src/wallpapers/catalog.js), as [wallpaper, option, value]; "" = defaults
+    const CHOICES_0_1_24: &str = include_str!("../tests/fixtures/choices-0.1.24.json");
+
+    fn choices() -> Vec<[String; 3]> {
+        serde_json::from_str(CHOICES_0_1_24).expect("the 0.1.24 choices")
+    }
+
+    #[test]
+    fn every_0_1_24_wallpaper_is_still_offered() {
+        let mut walls: Vec<String> = choices().into_iter().map(|[w, _, _]| w).collect();
+        walls.dedup();
+        assert_eq!(walls.len(), 25);
+        for w in &walls {
+            assert!(is_known(w), "0.1.24's {w} is gone: a saved choice of it would fall back to jellyfish");
+            let s = load_text(&format!(r#"{{"wallpaper": "{w}"}}"#));
+            assert_eq!(&s.wallpaper, w);
+        }
+    }
+
+    #[test]
+    fn every_0_1_24_option_choice_is_kept() {
+        for [w, key, value] in choices().into_iter().filter(|c| !c[1].is_empty()) {
+            let text = serde_json::json!({ "wallpaper": w, "options": { &w: { &key: &value } } }).to_string();
+            let s = load_text(&text);
+            // silk's shape and silicon's board became listings of their own
+            let moved = (w == "silk" && key == "shape") || (w == "silicon" && key == "board");
+            if !moved {
+                assert_eq!(s.options[&w].get(&key), Some(&value), "{w} {key}={value}");
+                assert!(s.query().contains(&format!("{key}={value}")), "{w} {key}={value} isn't told to the wallpaper");
+            }
+        }
+    }
+
+    #[test]
+    fn every_renderer_0_1_24_saved_loads() {
+        for r in ["auto", "gpu", "cpu"] {
+            let s = load_text(&format!(r#"{{"renderer": "{r}"}}"#));
+            // the Mac has no CPU path in 0.2.0: "cpu" loads as "auto" there
+            let want = if cfg!(target_os = "macos") && r == "cpu" { "auto" } else { r };
+            assert_eq!(s.renderer, want);
+        }
+    }
+
+    /// 0.2.0 draws every wallpaper natively: each one 0.1.24 offered has a native
+    /// scene, and each hover-clock style a native style
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn every_0_1_24_wallpaper_and_clock_style_is_drawn_natively() {
+        for [w, _, _] in choices() {
+            assert!(afterglow_native::scenes::by_name(&w).is_some(), "no native {w}");
+        }
+        assert_eq!(crate::extras::CLOCK_STYLES, &afterglow_native::scenes::clockstyles::STYLES[..]);
+    }
+
+    /// Not a pass/fail test (WS1 is still adding CPU versions): which saved
+    /// 0.1.24 choices have no native CPU version, so with Rendering = CPU they
+    /// are still drawn by the web engine. Workstream 8 removes that engine.
+    ///   cargo test --lib cpu_gaps -- --ignored --nocapture
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn cpu_gaps_in_0_1_24_choices() {
+        let mut gaps = Vec::new();
+        let all = choices();
+        for [w, key, value] in &all {
+            let mut opts = afterglow_native::scenes::Opts::new();
+            if !key.is_empty() {
+                opts.insert(key.clone(), value.clone());
+            }
+            if !afterglow_native::wall::cpu_can_draw(w, &opts) {
+                gaps.push(if key.is_empty() { w.clone() } else { format!("{w} {key}={value}") });
+            }
+        }
+        println!("{} of {} 0.1.24 choices have no native CPU version:\n  {}", gaps.len(), all.len(), gaps.join("\n  "));
     }
 }

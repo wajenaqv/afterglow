@@ -406,9 +406,32 @@ pub fn autostart_state(app: AppHandle) -> bool {
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, on: bool) -> Result<bool, String> {
+    if !owns_autostart(&app) {
+        return Err("Start at login is set from the installed app, not from a development build or a test copy".into());
+    }
     let result = if on { app.autolaunch().enable() } else { app.autolaunch().disable() };
     result.map_err(|e| e.to_string())?;
     Ok(app.autolaunch().is_enabled().unwrap_or(on))
+}
+
+/// The start-at-login entry is the app's name and the path of the copy that
+/// turned it on, and "is it on" only asks whether the name is there. So a
+/// development build or a test copy (same name) that turned it on left login
+/// starting target\debug\afterglow.exe while the installed app said "on".
+/// Only the installed app writes it.
+fn owns_autostart(app: &AppHandle) -> bool {
+    !cfg!(debug_assertions) && app.config().identifier == "com.wajenaqv.afterglow"
+}
+
+/// At start: if start at login is on, point it at this copy, so it follows
+/// the installed app (an update, a reinstall somewhere else, an entry left by
+/// a development build)
+pub fn repoint_autostart(app: &AppHandle) {
+    if owns_autostart(app) && app.autolaunch().is_enabled().unwrap_or(false) {
+        if let Err(e) = app.autolaunch().enable() {
+            crate::alog!("afterglow: start at login not pointed at this copy: {e}");
+        }
+    }
 }
 
 /// Opens the Settings window. It only exists while open: created here and

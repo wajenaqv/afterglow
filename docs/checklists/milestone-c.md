@@ -20,6 +20,6 @@ The detailed first-session steps are in [docs/macos-native-checklist.md](../maco
 - [ ] Mission Control and Spaces: the wallpaper stays on every Space
 - [ ] the notched MacBook: hidden under a fullscreen app
 - [ ] sleep and wake, lid closed and opened, plugging a screen
-- [ ] start at login, Quit restores the desktop, update in place
+- [ ] start at login (`~/Library/LaunchAgents/AfterGlow.plist` names /Applications/AfterGlow.app), Quit restores the desktop, update in place
 - [ ] the overlay and the now-playing card (test matrix 2)
 - [ ] a week as the daily wallpaper; the log reviewed

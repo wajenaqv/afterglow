@@ -14,6 +14,7 @@ No paid licences: Windows is unsigned, macOS is self-signed (or ad hoc) and not 
    - `AfterGlow_<version>_x64-setup.exe` (Windows)
    - `AfterGlow_<version>_universal.dmg` (macOS, Apple Silicon + Intel)
 4. Download both, try them, then press **Publish** on the draft. The release text comes from `.github/release-notes.md`.
+   Check that start at login points at the installed app, not a build in the repo: on Windows `Get-ItemProperty HKCU:SoftwareMicrosoftWindowsCurrentVersionRun` shows `AfterGlow` as `...AppDataLocalAfterGlowafterglow.exe`; on macOS `~/Library/LaunchAgents/AfterGlow.plist` names `/Applications/AfterGlow.app`. (The installed app re-points it each time it starts; development builds and test copies don't touch it.)
 
 `install.sh` (macOS) and `install.ps1` (Windows), the one-liners, always take the latest **published** release, so drafts never reach anyone. Publishing also runs `.github/workflows/winget.yml`, which sends the new version to winget (once the first version is in, see below).
 

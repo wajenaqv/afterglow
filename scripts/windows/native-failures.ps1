@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 # The log is always in com.wajenaqv.afterglow, whatever the identifier
 # (logfile.rs folder()). Started from the Claude app, APPDATA writes land in its
 # package copy of Roaming, and reads from the same shell follow them.
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 
 # What each case must end in, as log lines (regexes) in order
 $starting = @("native wall stopped \(.*while starting\)|native wall couldn't start", "drawn as a web wallpaper \(native drawing off")

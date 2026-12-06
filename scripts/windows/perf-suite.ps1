@@ -43,7 +43,7 @@ $ErrorActionPreference = "Stop"
 $Paths = @($Paths -split ","); $Wallpapers = @($Wallpapers -split ",")
 $Exe = (Resolve-Path $Exe).Path
 $base = "http://127.0.0.1:$Port"
-$log = Join-Path $env:APPDATA "com.wajenaqv.afterglow\afterglow.log"
+$log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier logs in its own folder (logfile.rs)
 $folder = Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent) "perf"
 if (-not $Out) { $Out = Join-Path $folder ("{0}-{1}.csv" -f (Get-Date -Format "yyyy-MM-dd-HHmm"), $env:COMPUTERNAME) }
 [void](New-Item -ItemType Directory -Force (Split-Path $Out -Parent))

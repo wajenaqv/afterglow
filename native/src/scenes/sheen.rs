@@ -39,7 +39,8 @@ impl Out {
 struct Setup {
     /// the palette: line, highlight, shade (planet: its two colours)
     colours: [[f32; 3]; 3],
-    /// planet: how it is lit (0 rim, 1 lantern, 2 crescent), with rings, and how a waiting app shows
+    /// planet: how it is lit (0 rim, 1 lantern, 2 crescent), with rings, and how a waiting app shows;
+    /// marble: 1 for the hairline look
     look: u8,
     rings: bool,
     lanterns: Lanterns,
@@ -119,8 +120,23 @@ fn cloth(opts: &Opts, natural: &str) -> [[f32; 3]; 3] {
 pub fn satin(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     make(gpu, to, "satin", include_str!("satin.wgsl"), STROKES, satin_frame, Setup { colours: cloth(opts, "emerald"), ..Default::default() })
 }
+/// ?look=lines: the first look, every crest a hairline with dark between (URL only)
 pub fn marble(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, "marble", include_str!("marble.wgsl"), STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() })
+    let lines = opts.get("look").is_some_and(|v| v == "lines");
+    // in front of marble.wgsl: a reaction's reach, base light and glow, then the look (marble.js `look`)
+    let head = if lines {
+        "const LINES = true;\nconst RW = 1.1;\nconst RB = 0.25;\nconst RG = 0.12;\n\
+         const WASH = 0.26;\nconst WEXP = 2.0;\nconst WPOW = 1.6;\nconst LIFT = 0.35;\nconst T0 = 0.01;\nconst GAIN = 3.0;\nconst BASE = 2.4;\n\
+         const WHITE = 0.25;\nconst DICE = 0.12;\nconst JSCALE = 1.0;\nconst EQ = 0;\nconst BY_TONE = false;\nconst NR = 6.0;\n"
+    } else {
+        // satin's, but level strokes always "=" and a short turn (8 degrees of the usual 22);
+        // in the sheen look a reaction takes a whole band and stands well clear of the wine
+        "const LINES = false;\nconst RW = 2.6;\nconst RB = 0.5;\nconst RG = 0.3;\n\
+         const WASH = 0.28;\nconst WEXP = 2.0;\nconst WPOW = 1.5;\nconst LIFT = 0.7;\nconst T0 = 0.01;\nconst GAIN = 5.0;\nconst BASE = 2.2;\n\
+         const WHITE = 0.1;\nconst DICE = 0.4;\nconst JSCALE = 0.36363636;\nconst EQ = 2;\nconst BY_TONE = false;\nconst NR = 6.0;\n"
+    };
+    let wgsl = format!("{head}{}", include_str!("marble.wgsl"));
+    make(gpu, to, "marble", &wgsl, STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), look: lines as u8, ..Default::default() })
 }
 /// What planet's options chose
 fn planet_setup(opts: &Opts) -> Setup {
@@ -158,6 +174,10 @@ pub fn satin_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     make_cpu(to, STROKES, satin_frame, Setup { colours: cloth(opts, "emerald"), ..Default::default() }, cpu::SATIN_SCENE)
 }
 pub fn marble_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    // the hairline look has no CPU version yet (cpu::MARBLE_SCENE is the sheen look's)
+    if opts.get("look").is_some_and(|v| v == "lines") {
+        return None;
+    }
     make_cpu(to, STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() }, cpu::MARBLE_SCENE)
 }
 pub fn planet_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
@@ -224,8 +244,9 @@ fn marble_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
     const MS: f32 = 0.95;
     let (apps, now, t) = (look.apps, look.now, look.t as f32);
     let aspect = d.w / d.h;
-    // bands per screen height: one every 5.5 x 2.6 rows
-    let ln = 1.0 / (2.6 * 5.5 * (d.ch / d.h));
+    // bands per screen height: one every 5.5 x 2.6 rows (lines: 1.9 x 2.6)
+    let spacing = if set.look == 1 { 1.9 } else { 5.5 };
+    let ln = 1.0 / (2.6 * spacing * (d.ch / d.h));
     // the bands' phase at (x, y): the same maths as marble.wgsl `phase`
     let fbm2 = |x: f32, y: f32| 0.84 * vnq(x, y, 1) + 0.16 * vnq(1.97 * x + 17.1, 1.97 * y + 3.7, 2);
     let phase = |x: f32, y: f32| {

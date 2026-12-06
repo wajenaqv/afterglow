@@ -145,7 +145,7 @@ Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported 
 
 - Delete from the app: `wallpapers/*.html`, `src/wallpapers/` scene and renderer code, `host.js`, the wallpaper windows' webview path in `host.rs`, the WebGL settings.
 - Keep what Settings itself needs.
-- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them.
+- `palettes.js` stays the one place for wallpaper colours until `native/wallcolours.rs` is generated in the build instead of by hand; then decide which side owns them. Done 2026-12-06 (WS8-2): `bun run colours` makes it, and CI fails (`bun run colours -- --check`) while it is out of date, so palettes.js owns them for now. Removing the web engine must keep `palettes.js` and `clockcolours.js` (Settings' clock page uses them too); moving the colours into Rust for good is a later choice.
 - Update CLAUDE.md's "Rules for wallpapers": a new wallpaper needs a native GPU and a native CPU renderer that match.
 
 **Done when:** a release build contains no wallpaper JavaScript. The installer will likely grow, not shrink: the wallpaper JS is about 1.3 MB in `dist/`, and wgpu alone makes the native test program 6.5 MB. The gain is memory and CPU, not download size.
@@ -154,9 +154,9 @@ Windows done 2026-12-06 (WS6-1, WS6-2): `native/src/edge.rs` (the looks, ported 
 
 - CI already builds `native/` on Windows and macOS (`src-tauri` depends on it). New: run its tests, and the GPU/CPU compare on a Windows runner without a GPU (which also tests the CPU path on every push).
 - Version 0.2.0 in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
-- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap.
+- The in-app update from 0.1.x to 0.2.0 tried on both platforms: settings kept, Accessibility kept on the Mac, desktop restored before the swap. Settings part (WS9-2, 2026-12-06): every wallpaper, option, clock style and renderer 0.1.24 offered loads and reaches the native wallpaper (tests in settings.rs); 59 of 193 choices still have no native CPU version, so Rendering = CPU needs the web engine for them until WS1 covers them.
 - Release notes, README numbers, the website's claims (memory, CPU) from real measurements.
-- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it.
+- A way back: 0.1.24 stays downloadable, and the release notes say how to return to it. Steps in `docs/way-back-to-0.1.24.md` (WS9-4, 2026-12-06); `scripts/windows/way-back.ps1` passes on Windows (0.1.24 -> 0.2.0 -> 0.1.24 -> 0.2.0 test copies, every setting kept). Not tried: the installer downgrade itself, the Mac.
 
 ### 10. Testing (L)
 
