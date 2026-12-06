@@ -6,9 +6,10 @@
 // that thing's options beside the list (the clock's are clockpage.js's, now
 // playing's nowplayingpage.js's).
 //
-// The picture draws the real things (hoverclock.js, nowplaying.js,
-// hovercorners.js) on a 1920 x 1080 screen (a real monitor, so they keep
-// their desktop proportions) scaled to fit. "arrange" shows
+// The picture draws the real things on a 1920 x 1080 screen (a real
+// monitor, so they keep their desktop proportions) scaled to fit: in the app
+// the walls' own native corners drawn off screen (previews.rs corners_*),
+// else the web ones (hoverclock.js, nowplaying.js, hovercorners.js). "arrange" shows
 // everything at once and a click picks a corner; "try it" behaves like the
 // desktop: rest the cursor in a corner. Trying an action only says what it
 // would do. The wallpaper only runs while this page is open and in front.
@@ -141,7 +142,8 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       clock.setWall(w);
       tryCorners.setWall(w);
     });
-    once("clock", { ...c, on: !!clockAt, corner: clockAt ?? c.corner, always: arranging || c.always }, (v) => clock.configure(v));
+    const clockCfg = { ...c, on: !!clockAt, corner: clockAt ?? c.corner, always: arranging || c.always };
+    once("clock", clockCfg, (v) => clock.configure(v));
     // the card only hears about a new song (it decodes the cover again)
     const song = track?.title ? track : SAMPLE;
     const key = `${song.song}|${song.playing}|${song.cover.length}`;
@@ -149,9 +151,24 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       shownSong = key;
       music.setTrack({ ...song, at: song === SAMPLE ? Date.now() : song.at });
     }
-    once("music", { ...np, on: !!cardAt, corner: cardAt ?? np.corner, show: arranging ? "always" : np.show }, (v) => music.configure(v));
+    const musicCfg = { ...np, on: !!cardAt, corner: cardAt ?? np.corner, show: arranging ? "always" : np.show };
+    once("music", musicCfg, (v) => music.configure(v));
     const actions = Object.fromEntries(Object.entries(layout).filter(([, t]) => t !== "clock" && t !== "playing"));
     once("corners", { ...hover, corners: arranging ? {} : actions }, (v) => tryCorners.configure(v));
+    // drawn by the app: the walls' own corners hear the same, and arranging shows them all at once
+    if (nativeWall) {
+      tellNative("clock", clockCfg);
+      tellNative("nowplaying-prefs", musicCfg);
+      tellNative("nowplaying", { ...song, at: song === SAMPLE ? sampleAt : song.at });
+      tellNative("hover", { ...hover, corners: actions });
+      tellNative("state", {
+        ...st,
+        list: st.list?.length ? st.list : SAMPLE_LIST,
+        meetings: st.meetings?.length ? st.meetings : sampleMeetings(sampleAt),
+        try_labels: Object.fromEntries(Object.values(actions).map((a) => [a, `${labelFor(a, st) ?? THINGS[a]?.name ?? a} (just trying)`])),
+      });
+      tellNative("arrange", arranging);
+    }
     still.hidden = !arranging;
     const colours = cornerColours(hover, wall().wall, wall().tint);
     still.innerHTML = Object.entries(actions)
@@ -175,9 +192,13 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
   // the page opens (so switching doesn't stall), drawn for a moment and then
   // held still while arranging (live only in "try it"), paused when you leave
   // the page and unloaded a minute later (so coming back is instant).
-  // In the app it's drawn natively onto the canvas (WS5-4, livepics.js): held
-  // still, the canvas keeps its last frame and nothing is drawn. A wallpaper
-  // the app can't draw natively here is the web one, in the frame.
+  // In the app it's drawn natively onto the canvas with the walls' own corners
+  // on it (WS5-4, previews.rs corners_*): 20 frames a second in "try it",
+  // twice a second while arranging (the wallpaper held, the clock still
+  // moving), none while the page is away. The page's own corners (.face) are
+  // hidden then; the slots over the corners still take the clicks. A
+  // wallpaper the app can't draw natively here is the web one, in the frame,
+  // with the page's corners.
   let settled = false; // the first frames are drawn: arranging can hold it still
   let loadTimer = 0;
   let unloadTimer = 0;
@@ -189,8 +210,10 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       tell();
       unloadTimer = setTimeout(() => {
         loadFrame(frame, "about:blank");
+        if (nativeWall) invoke("card_live_stop");
         nativeWall = "";
         canvas.hidden = true;
+        face.hidden = false;
         settled = false;
       }, 60000);
       return;
@@ -209,6 +232,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
   function loadWeb(w) {
     nativeWall = "";
     canvas.hidden = true;
+    face.hidden = false;
     const q = queryFor(w.options);
     const want = w.wall === "clock" ? "about:blank" : `/wallpapers/${w.wall}.html?hover=0&fps=15${q ? `&${q}` : ""}`;
     if (frameUrl(frame) === want) return tell();
@@ -217,43 +241,74 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       loadFrame(frame, want);
     }, 120);
   }
-  // start (or carry on) drawing the wallpaper natively; false when it can't be
+  // start drawing the wallpaper and the corners natively; false when it can't be
   async function drawNative(w, key) {
     const width = Math.min(1920, Math.max(64, Math.round(screen.clientWidth * devicePixelRatio)));
-    if (canvas.width !== width) {
-      canvas.width = width;
-      canvas.height = Math.round((width * 9) / 16);
-    }
-    const drawn = await pics.live(canvas, w.wall, query(w.options));
-    if (!drawn) {
+    canvas.width = width;
+    canvas.height = Math.round((width * 9) / 16);
+    let hue;
+    try {
+      hue = await invoke("corners_live", { id: w.wall, query: query(w.options), w: canvas.width, h: canvas.height });
+    } catch {
       nativeWall = "";
       canvas.hidden = true;
+      face.hidden = false;
       return false;
     }
-    const fresh = nativeWall !== key;
     nativeWall = key;
     canvas.hidden = false;
+    face.hidden = true;
     loadFrame(frame, "about:blank");
-    clock.setHue(0, drawn.hue);
-    clockPage.setHue(drawn.hue);
-    if (fresh) {
-      settled = false;
-      setTimeout(() => {
-        settled = true;
-        tell();
-      }, 1200);
-    }
-    tell();
+    clock.setHue(0, hue);
+    clockPage.setHue(hue);
+    for (const k of Object.keys(toldNative)) delete toldNative[k];
+    drawPicture(); // tells the new corners everything
+    loop();
     return true;
+  }
+  // what the app's corners were last told, each sent again only when it changes
+  // (telling the clock or the corners again resets them, cutting a rest short)
+  const toldNative = {};
+  const sampleAt = Date.now();
+  function tellNative(name, value) {
+    const key = JSON.stringify(value);
+    if (toldNative[name] === key) return;
+    toldNative[name] = key;
+    if (name === "arrange") invoke("corners_arrange", { on: value });
+    else if (name === "state") invoke("corners_state", { value });
+    else invoke("corners_event", { name, value });
+  }
+  let looping = false;
+  async function loop() {
+    if (looping) return;
+    looping = true;
+    const ctx = canvas.getContext("2d");
+    try {
+      while (nativeWall && !page.hidden && !document.hidden) {
+        const t0 = performance.now();
+        const p = mode === "try" ? lastP : null;
+        let bytes;
+        try {
+          bytes = await invoke("corners_frame", { cursor: p ? [p.x, p.y] : null, ctrl: !!p?.ctrl });
+        } catch {
+          // another picture took the app's preview (a card): start again
+          nativeWall = "";
+          load();
+          break;
+        }
+        if (!nativeWall) break;
+        ctx.putImageData(new ImageData(new Uint8ClampedArray(bytes), canvas.width, canvas.height), 0, 0);
+        const every = mode === "try" && document.hasFocus() ? 50 : 500;
+        await new Promise((r) => setTimeout(r, Math.max(0, every - (performance.now() - t0))));
+      }
+    } finally {
+      looping = false;
+    }
   }
   const holdStill = () => document.hidden || !document.hasFocus() || page.hidden || (mode === "edit" && settled);
   const tell = () => {
     frame.contentWindow?.postMessage({ type: "paused", value: holdStill() }, location.origin);
-    if (!nativeWall) return;
-    // native: held still, stop drawing (the canvas keeps the last frame); else draw again
-    const hold = holdStill();
-    if (hold && pics.drawing(canvas)) pics.stop();
-    else if (!hold && !pics.drawing(canvas)) drawNative(wall(), nativeWall);
+    if (nativeWall) loop();
   };
   frame.addEventListener("load", () => {
     if (nativeWall) return; // drawn natively: the blank frame says nothing
@@ -293,6 +348,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     tryCorners.cursor(p);
   });
   screen.addEventListener("pointerleave", () => {
+    lastP = null;
     clock.cursor(null);
     music.cursor(null);
     tryCorners.cursor(null);

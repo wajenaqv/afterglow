@@ -18,19 +18,33 @@ use std::sync::{Mutex, OnceLock};
 use tauri::ipc::Response;
 
 /// What the preview thread is asked. A wallpaper's painter stays on the
-/// thread that made it (painters aren't Send), so the live card lives there.
+/// thread that made it (painters aren't Send), so the live picture lives
+/// there: one at a time, a card's or the corners page's.
 enum Job {
     Live { id: String, query: String, w: u32, h: u32, dpr: f32, reply: Sender<Result<Option<usize>, String>> },
     Frame(Sender<Result<Vec<u8>, String>>),
     Stop,
+    /// the corners page: the wallpaper with the walls' corners on it
+    Corners { id: String, query: String, w: u32, h: u32, reply: Sender<Result<Option<usize>, String>> },
+    /// one of the walls' events for its corners ("clock", "hover", ...)
+    CornersEvent(String, serde_json::Value),
+    /// what the corners know (hover_state, or the page's sample), and what
+    /// trying an action says (`try_labels`: action -> text)
+    CornersState(serde_json::Value),
+    /// arranging: every corner at once, and the wallpaper held still
+    CornersArrange(bool),
+    /// the next frame, the cursor in CSS px of the 1920 x 1080 screen, Ctrl held
+    CornersFrame { cursor: Option<(f32, f32)>, ctrl: bool, reply: Sender<Result<Vec<u8>, String>> },
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 mod imp {
     use super::Job;
-    use afterglow_native::offscreen::{self, Offscreen, Preview};
+    use afterglow_native::offscreen::{self, Corners, Offscreen, Preview};
     use afterglow_native::scenes::Opts;
-    use std::sync::mpsc::Receiver;
+    use serde_json::Value;
+    use std::sync::mpsc::{Receiver, Sender};
+    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
     fn opts(query: &str) -> Opts {
@@ -42,10 +56,29 @@ mod imp {
         offscreen::png(shot.w, shot.h, &shot.rgba)
     }
 
-    /// The preview thread: one live card at a time
+    enum Showing {
+        Card(Preview),
+        /// with the moment the wallpaper is held at while arranging
+        Corners(Box<Corners>, Option<f64>),
+    }
+
+    /// A wallpaper that panics ends the preview, not the app
+    fn guarded(f: impl FnOnce()) -> Result<(), String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "the wallpaper stopped".to_string())
+    }
+
+    /// The preview thread: one live picture at a time
     pub fn serve(jobs: Receiver<Job>) {
-        let mut live: Option<(Offscreen, Preview, Instant)> = None;
+        let mut live: Option<(Offscreen, Showing, Instant)> = None;
         let mut rgba = Vec::new();
+        // what trying a corner's action says, from the page (CornersState's try_labels)
+        let labels = Arc::new(Mutex::new(Value::Null));
+        let frame_out = |r: Result<(), String>, rgba: &Vec<u8>, live: &mut Option<_>, reply: Sender<Result<Vec<u8>, String>>| {
+            if r.is_err() {
+                *live = None;
+            }
+            let _ = reply.send(r.map(|()| rgba.clone()));
+        };
         for job in jobs {
             match job {
                 Job::Live { id, query, w, h, dpr, reply } => {
@@ -54,27 +87,58 @@ mod imp {
                     let made = off.preview(&id, &opts(&query), w, h, dpr).map_err(|e| format!("web: {e}"));
                     let _ = reply.send(made.map(|p| {
                         let hue = p.hue();
-                        live = Some((off, p, Instant::now()));
+                        live = Some((off, Showing::Card(p), Instant::now()));
                         hue
                     }));
                 }
-                Job::Frame(reply) => {
-                    let _ = reply.send(match live.as_mut() {
-                        Some((off, preview, start)) => {
-                            // the wallpaper's time runs from 20 s, as on the walls
-                            let t = 20.0 + start.elapsed().as_secs_f64();
-                            // a wallpaper that panics ends the preview, not the app
-                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| preview.frame(off, t, &mut rgba))) {
-                                Ok(()) => Ok(rgba.clone()),
-                                Err(_) => {
-                                    live = None;
-                                    Err("the wallpaper stopped".into())
-                                }
-                            }
-                        }
-                        None => Err("no card is live".into()),
-                    });
+                Job::Corners { id, query, w, h, reply } => {
+                    live = None;
+                    let mut off = Offscreen::on_walls();
+                    let said = labels.clone();
+                    let act = Box::new(move |action: &str| Ok(said.lock().ok().and_then(|l| l[action].as_str().map(String::from)).unwrap_or_else(|| format!("{action} (just trying)"))));
+                    let made = off.corners(&id, &opts(&query), w, h, act).map_err(|e| format!("web: {e}"));
+                    let _ = reply.send(made.map(|c| {
+                        let hue = c.hue();
+                        live = Some((off, Showing::Corners(Box::new(c), None), Instant::now()));
+                        hue
+                    }));
                 }
+                Job::CornersEvent(name, v) => {
+                    if let Some((_, Showing::Corners(c, _), _)) = live.as_mut() {
+                        c.event(&name, &v);
+                    }
+                }
+                Job::CornersState(v) => {
+                    if let Ok(mut l) = labels.lock() {
+                        *l = v["try_labels"].clone();
+                    }
+                    if let Some((_, Showing::Corners(c, _), _)) = live.as_mut() {
+                        c.set_state(v);
+                    }
+                }
+                Job::CornersArrange(on) => {
+                    if let Some((_, Showing::Corners(c, held), start)) = live.as_mut() {
+                        c.overlay.show_all(on);
+                        *held = on.then(|| 20.0 + start.elapsed().as_secs_f64());
+                    }
+                }
+                Job::Frame(reply) => match live.as_mut() {
+                    Some((off, Showing::Card(preview), start)) => {
+                        // the wallpaper's time runs from 20 s, as on the walls
+                        let t = 20.0 + start.elapsed().as_secs_f64();
+                        let r = guarded(|| preview.frame(off, t, &mut rgba));
+                        frame_out(r, &rgba, &mut live, reply);
+                    }
+                    _ => drop(reply.send(Err("no card is live".into()))),
+                },
+                Job::CornersFrame { cursor, ctrl, reply } => match live.as_mut() {
+                    Some((off, Showing::Corners(c, held), start)) => {
+                        let t = held.unwrap_or_else(|| 20.0 + start.elapsed().as_secs_f64());
+                        let r = guarded(|| c.frame(off, t, cursor, ctrl, &mut rgba));
+                        frame_out(r, &rgba, &mut live, reply);
+                    }
+                    _ => drop(reply.send(Err("the corners page isn't live".into()))),
+                },
                 Job::Stop => live = None,
             }
         }
@@ -88,11 +152,12 @@ mod imp {
         Err("web: no native wallpapers on this system".into())
     }
     pub fn serve(jobs: std::sync::mpsc::Receiver<Job>) {
+        const NONE: &str = "web: no native wallpapers on this system";
         for job in jobs {
             match job {
-                Job::Live { reply, .. } => drop(reply.send(Err("web: no native wallpapers on this system".into()))),
-                Job::Frame(reply) => drop(reply.send(Err("no card is live".into()))),
-                Job::Stop => {}
+                Job::Live { reply, .. } | Job::Corners { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::Frame(reply) | Job::CornersFrame { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::Stop | Job::CornersEvent(..) | Job::CornersState(_) | Job::CornersArrange(_) => {}
             }
         }
     }
@@ -145,6 +210,55 @@ pub async fn card_frame() -> Result<Response, String> {
 #[tauri::command]
 pub fn card_live_stop() {
     ask(Job::Stop);
+}
+
+/// Wait for the preview thread's answer, off the async runtime
+async fn answer<T: Send + 'static>(rx: mpsc::Receiver<Result<T, String>>) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_else(|_| Err("the previews stopped".into()))).await.map_err(|e| e.to_string())?
+}
+
+/// Settings' corners page (WS5-4): start drawing wallpaper `id` with the
+/// walls' own corners on it, `w` x `h` px for a 1920 x 1080 screen. Tell the
+/// corners what to show with corners_event / corners_state, then take frames
+/// with corners_frame. Returns the wallpaper's own hue, if it picks one.
+#[tauri::command]
+pub async fn corners_live(id: String, query: String, w: u32, h: u32) -> Result<Option<usize>, String> {
+    if let Some(why) = crate::nativewall::why_web(&id, &query) {
+        ask(Job::Stop);
+        return Err(format!("web: {why}"));
+    }
+    let (reply, rx) = mpsc::channel();
+    ask(Job::Corners { id, query, w: w.clamp(16, 1920), h: h.clamp(9, 1080), reply });
+    answer(rx).await
+}
+
+/// One of the walls' events for the corners page's corners: "clock",
+/// "hover", "nowplaying-prefs", "nowplaying" (the same JSON as the walls get)
+#[tauri::command]
+pub fn corners_event(name: String, value: serde_json::Value) {
+    ask(Job::CornersEvent(name, value));
+}
+
+/// What the corners know (hover_state, or the page's sample), with
+/// `try_labels`: what trying each action says
+#[tauri::command]
+pub fn corners_state(value: serde_json::Value) {
+    ask(Job::CornersState(value));
+}
+
+/// Arranging: every corner shown at once, still, and the wallpaper held
+#[tauri::command]
+pub fn corners_arrange(on: bool) {
+    ask(Job::CornersArrange(on));
+}
+
+/// The corners page's next frame (RGBA). `cursor`: [x, y] in CSS px of the
+/// 1920 x 1080 screen, or null; `ctrl`: Ctrl held
+#[tauri::command]
+pub async fn corners_frame(cursor: Option<(f32, f32)>, ctrl: bool) -> Result<Response, String> {
+    let (reply, rx) = mpsc::channel();
+    ask(Job::CornersFrame { cursor, ctrl, reply });
+    Ok(Response::new(answer(rx).await?))
 }
 
 /// One clock style drawn for the clock page's tiles (WS5-5)
