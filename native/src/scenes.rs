@@ -127,15 +127,15 @@ impl Scene {
 }
 
 pub const ALL: &[Scene] = &[
-    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: None },
-    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: None },
+    Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: Some(Cpu { make: jellyfish::jellyfish_cpu, fps: 15 }) },
+    Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: Some(Cpu { make: jellyfish::big_jellyfish_cpu, fps: 15 }) },
     Scene { name: "satin", fps: 20, make: sheen::satin, cpu: Some(Cpu { make: sheen::satin_cpu, fps: 10 }) },
     Scene { name: "marble", fps: 20, make: sheen::marble, cpu: Some(Cpu { make: sheen::marble_cpu, fps: 10 }) },
     Scene { name: "planet", fps: 20, make: sheen::planet, cpu: Some(Cpu { make: sheen::planet_cpu, fps: 10 }) },
     Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: Some(Cpu { make: glow::shimmer_cpu, fps: 10 }) },
     Scene { name: "pond", fps: 20, make: glow::pond, cpu: Some(Cpu { make: glow::pond_cpu, fps: 10 }) },
     Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: Some(Cpu { make: glow::cloudsea_cpu, fps: 10 }) },
-    Scene { name: "paws", fps: 15, make: paws::paws, cpu: None },
+    Scene { name: "paws", fps: 15, make: paws::paws, cpu: Some(Cpu { make: paws::paws_cpu, fps: 15 }) },
     Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15 }) },
     Scene { name: "impossible", fps: 20, make: impossible::impossible, cpu: Some(Cpu { make: impossible::impossible_cpu, fps: 15 }) },
     Scene { name: "silicon", fps: 20, make: silicon::stacked_chips, cpu: Some(Cpu { make: silicon::stacked_chips_cpu, fps: 15 }) },
@@ -149,9 +149,9 @@ pub const ALL: &[Scene] = &[
     Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15 }) },
     Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15 }) },
     Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15 }) },
-    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: None },
-    Scene { name: "silk", fps: 20, make: silk::silk, cpu: None },
-    Scene { name: "drape", fps: 20, make: silk::drape, cpu: None },
+    Scene { name: "attractor", fps: 20, make: attractor::attractor, cpu: Some(Cpu { make: attractor::attractor_cpu, fps: 10 }) },
+    Scene { name: "silk", fps: 20, make: silk::silk, cpu: Some(Cpu { make: silk::silk_cpu, fps: 10 }) },
+    Scene { name: "drape", fps: 20, make: silk::drape, cpu: Some(Cpu { make: silk::drape_cpu, fps: 10 }) },
 ];
 
 pub fn by_name(name: &str) -> Option<&'static Scene> {
@@ -163,9 +163,9 @@ fn black_hole(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua(gpu, to, opts) } else { blackholetrails::trails(gpu, to, opts) }
 }
 
-/// On the CPU so far only gargantua (characters); trails and sweep are lines (WS1-18)
+/// The same on the CPU: trails and sweep as added-up lines (blackholetrails/cpu.rs), gargantua as characters
 fn black_hole_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua_cpu(to, opts) } else { None }
+    if opts.get("view").is_some_and(|v| v == "gargantua") { blackhole::gargantua_cpu(to, opts) } else { blackholetrails::trails_cpu(to, opts) }
 }
 
 #[cfg(test)]
@@ -202,12 +202,11 @@ mod tests {
     }
 
     #[test]
-    fn looks_without_a_cpu_version_say_so() {
+    fn every_black_hole_view_has_a_cpu_version() {
         let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: 64, px_h: 64, dpr: 1.0 };
-        let mut opts = Opts::new();
-        assert!(by_name("blackhole").and_then(|s| s.make_cpu(to, &opts)).is_none(), "trails are lines: not yet");
-        opts.insert("style".into(), "radar".into());
-        assert!(by_name("clock").and_then(|s| s.make_cpu(to, &opts)).is_none());
-        assert!(by_name("jellyfish").and_then(|s| s.make_cpu(to, &Opts::new())).is_none());
+        for view in ["trails", "sweep", "gargantua"] {
+            let opts: Opts = [("view".to_string(), view.to_string())].into();
+            assert!(by_name("blackhole").and_then(|s| s.make_cpu(to, &opts)).is_some(), "{view}");
+        }
     }
 }

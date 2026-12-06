@@ -18,6 +18,7 @@
 pub mod blit;
 pub mod cells;
 pub mod glyphs;
+pub mod fast;
 pub mod inkwash;
 pub mod lines;
 pub mod points;
@@ -111,6 +112,42 @@ where
     });
 }
 
+/// Like `in_bands`, but in strips of `rows` rows that the threads take one at
+/// a time until none are left, as `f(strip_number, first_row, strip)`. For
+/// pictures whose work is bunched up in a few rows (the black hole's disk):
+/// equal bands would leave most threads waiting for the one with the disk.
+///
+/// (Rust note: the strips wait in a `Mutex`-guarded list; a thread locks it
+/// only for the moment it takes the next strip.)
+pub fn in_strips<T: Send, F>(px: &mut [T], w: usize, rows: usize, f: F)
+where
+    F: Fn(usize, usize, &mut [T]) + Sync,
+{
+    let size = rows.max(1) * w.max(1);
+    let n = threads().min(px.len().div_ceil(size)).max(1);
+    if n == 1 {
+        for (i, strip) in px.chunks_mut(size).enumerate() {
+            f(i, i * rows, strip);
+        }
+        return;
+    }
+    let todo = std::sync::Mutex::new(px.chunks_mut(size).enumerate());
+    let work = || {
+        loop {
+            // take the next strip (the lock is let go at the end of this line)
+            let next = todo.lock().unwrap_or_else(|e| e.into_inner()).next();
+            let Some((i, strip)) = next else { break };
+            f(i, i * rows, strip);
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 1..n {
+            s.spawn(work);
+        }
+        work();
+    });
+}
+
 /// Light added up in floats (points, lines, blooms): red, green, blue per pixel
 pub struct Light {
     pub w: usize,
@@ -149,6 +186,21 @@ mod tests {
         let mut px = vec![0u32; w * h];
         in_bands(&mut px, w, |y0, band| {
             for (i, p) in band.iter_mut().enumerate() {
+                *p += (y0 + i / w) as u32 + 1;
+            }
+        });
+        for y in 0..h {
+            assert!(px[y * w..(y + 1) * w].iter().all(|&p| p == y as u32 + 1), "row {y}");
+        }
+    }
+
+    #[test]
+    fn strips_cover_every_row_once() {
+        let (w, h) = (5, 37);
+        let mut px = vec![0u32; w * h];
+        in_strips(&mut px, w, 4, |n, y0, strip| {
+            assert_eq!(y0, n * 4);
+            for (i, p) in strip.iter_mut().enumerate() {
                 *p += (y0 + i / w) as u32 + 1;
             }
         });

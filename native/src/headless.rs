@@ -194,6 +194,18 @@ mod tests {
     }
 }
 
+/// The same still drawn by the CPU renderer (no graphics card needed), as
+/// red, green, blue, alpha bytes; None when these options have no CPU version
+#[allow(clippy::too_many_arguments)]
+pub fn still_cpu(scene: &crate::scenes::Scene, opts: &crate::scenes::Opts, px_w: u32, px_h: u32, dpr: f32, t: f64, apps: &crate::apps::Apps, now: f64) -> Option<Vec<u8>> {
+    let mut opts = opts.clone();
+    opts.insert("still".into(), "1".into());
+    let mut painter = scene.make_cpu(crate::scenes::Target { format: FORMAT, px_w, px_h, dpr }, &opts)?;
+    let mut frame = crate::cpu::Frame::new(px_w as usize, px_h as usize);
+    painter.paint_cpu(&mut frame, &crate::scenes::Look { t, now, apps, cursor: None });
+    Some(frame.rgba())
+}
+
 /// One frame of a wallpaper at scene time `t`, as the web's still mode draws
 /// it (`still=1`: a wallpaper that fades in shows its whole picture at once),
 /// `px_w` x `px_h` px at display scale `dpr`, with the reactions in `apps` at

@@ -25,6 +25,9 @@ impl Pic {
     }
 }
 
+/// pixels of a picture worth sharing out between threads (a quarter of 1080p)
+const BIG: usize = 500_000;
+
 /// Lay `pic` over the frame with its top-left at (x, y) and stretched to w by h
 /// (px of the frame), faded by `alpha`. Each pixel reads the picture where its
 /// middle falls, blended between texels when the picture is moved by a
@@ -43,9 +46,13 @@ pub fn over(frame: &mut Frame, pic: &Pic, x: f32, y: f32, w: f32, h: f32, alpha:
     let (sx, sy) = (pic.w as f32 / w, pic.h as f32 / h);
     // a picture at its own size on whole pixels reads one texel per pixel
     let exact = sx == 1.0 && sy == 1.0 && x.fract() == 0.0 && y.fract() == 0.0;
-    in_bands(&mut frame.px, fw, |band_y0, band| {
+    // only the rows the picture covers; threads only for a big picture (a small
+    // corner is quicker drawn here than shared out)
+    let rows = &mut frame.px[y0 * fw..y1 * fw];
+    let draw = |band_y0: usize, band: &mut [u32]| {
+        let band_y0 = y0 + band_y0;
         let rows = band.len() / fw;
-        for py in y0.max(band_y0)..y1.min(band_y0 + rows) {
+        for py in band_y0..band_y0 + rows {
             let line = &mut band[(py - band_y0) * fw..(py - band_y0 + 1) * fw];
             let v = (py as f32 + 0.5 - y) * sy - 0.5;
             let (vi, kv) = (v.floor() as i64, v - v.floor());
@@ -74,7 +81,12 @@ pub fn over(frame: &mut Frame, pic: &Pic, x: f32, y: f32, w: f32, h: f32, alpha:
                 *dst = pack(mix(0), mix(1), mix(2));
             }
         }
-    });
+    };
+    if (x1 - x0) * (y1 - y0) >= BIG {
+        in_bands(rows, fw, draw);
+    } else {
+        draw(0, rows);
+    }
 }
 
 #[cfg(test)]

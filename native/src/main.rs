@@ -44,6 +44,11 @@ fn main() {
     if flag("--cpu") && !flag("--still") {
         opts.insert("render".into(), "cpu".into());
     }
+    // --frozen: the clocks show the reference stills' moment instead of now
+    // (so two stills made a moment apart, on the GPU and the CPU, can be compared)
+    if flag("--frozen") {
+        scenes::clocktime::freeze(Some(scenes::clocktime::reference_moment()));
+    }
     let frames = || args.iter().position(|a| a == "--frames").map_or(90, |i| num(i + 1, 90.0) as u32);
     let seconds = args.iter().position(|a| a == "--seconds").map(|i| num(i + 1, 10.0));
     match args.first().map(String::as_str) {
@@ -165,9 +170,14 @@ fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
     let mut cases: Vec<(String, &'static Scene, Opts)> = Vec::new();
     for scene in scenes::ALL.iter().filter(|s| s.cpu.is_some() && only.is_none_or(|o| o.name == s.name)) {
         match scene.name {
-            "blackhole" => cases.push(("blackhole gargantua".into(), scene, Opts::from([("view".to_string(), "gargantua".to_string())]))),
+            "blackhole" => {
+                for view in ["trails", "sweep", "gargantua"] {
+                    cases.push((format!("blackhole {view}"), scene, Opts::from([("view".to_string(), view.to_string())])));
+                }
+            }
             "clock" => {
-                for style in scenes::clockstyles::STYLES {
+                // the text styles, the CRT ones and the glowing ones
+                for style in scenes::clockstyles::STYLES.iter().chain(&["radar", "scope", "tube", "jelly", "eclipse"]) {
                     cases.push((format!("clock {style}"), scene, Opts::from([("style".to_string(), style.to_string())])));
                 }
             }
@@ -204,7 +214,7 @@ fn cpu_cost(w: u32, h: u32, frames: u32, only: Option<&'static Scene>) {
 }
 
 /// --trails-trial [w h] [--frames N]: an early trial of the black hole's
-/// trails on the CPU (WS1-18, not built yet): 1700 orbits of 320 one-pixel
+/// trails on the CPU (before WS1-18 built the real one, blackholetrails/cpu.rs): 1700 orbits of 320 one-pixel
 /// lines added up as light (cpu::lines, on one thread), then turned into
 /// pixels. Roughly the trails view's geometry; no glow, no lens.
 fn trails_trial(w: u32, h: u32, frames: u32) {

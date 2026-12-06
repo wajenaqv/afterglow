@@ -3,10 +3,11 @@
 //! same cats as the web version's. A message is another cat in the app's
 //! colour; rest the cursor and the walking cat comes over, circles it and sits.
 
-use super::night::{self, Flags};
-use super::{Look, Opts, Painter, Target};
+use super::night::{self, Flags, Grid};
+use super::{Device, Look, Opts, Out, Painter, Target};
 use crate::apps::Fresh;
-use crate::gpu::{FontSize, Gpu, Layers};
+use crate::cpu::Frame;
+use crate::gpu::{Dims, FontSize, Gpu, Layers};
 use crate::noise::{Seeded, hash3};
 use std::f64::consts::PI;
 
@@ -64,9 +65,17 @@ struct Cat {
     n: i32,
 }
 
+/// How the prints get drawn
+enum Draws {
+    /// paws.wgsl, reading the glowing prints from a small texture
+    Gpu(Layers, wgpu::Texture),
+    /// the same light worked out in Rust (`light_cpu`), into a grid of characters
+    Cpu(Grid),
+}
+
 struct Paws {
-    layers: Layers,
-    prints: wgpu::Texture,
+    draws: Draws,
+    dims: Dims,
     tints: Vec<Rgb>,
     old: Rgb,
     /// the screen's width in heights, a print's size
@@ -87,16 +96,32 @@ struct Paws {
 }
 
 pub fn paws(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    let prints = crate::gpu::data_texture(gpu, MAX_PRINTS as u32, 2, wgpu::TextureFormat::Rgba32Float, &vec![0u8; MAX_PRINTS * 2 * 16]);
+    make(Some(gpu), to, opts)
+}
+pub fn paws_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts))
+}
+fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // a finer character grid than the other scenes keeps the prints small but detailed
     let font = FontSize { rows: 165.0, min: 5.0, max: 10.0, line: 1.02 };
-    let layers = night::lit(gpu, to, "paws", font, night::RAMP, Flags::default(), include_str!("paws.wgsl"), vec![prints.create_view(&Default::default())], &[(3, 1)]);
+    let (draws, d) = match gpu {
+        Some(gpu) => {
+            let prints = crate::gpu::data_texture(gpu, MAX_PRINTS as u32, 2, wgpu::TextureFormat::Rgba32Float, &vec![0u8; MAX_PRINTS * 2 * 16]);
+            let layers = night::lit(gpu, to, "paws", font, night::RAMP, Flags::default(), include_str!("paws.wgsl"), vec![prints.create_view(&Default::default())], &[(3, 1)]);
+            let d = layers.dims;
+            (Draws::Gpu(layers, prints), d)
+        }
+        None => {
+            let grid = Grid::lit_cpu(to, "paws", font, night::RAMP, Flags::default());
+            let d = grid.dims();
+            (Draws::Cpu(grid), d)
+        }
+    };
     let (tints, old) = palette(opts);
     let size = opts.get("size").and_then(|s| s.parse::<f64>().ok()).unwrap_or(1.0).clamp(0.3, 2.5);
-    let d = layers.dims;
     Box::new(Paws {
-        layers,
-        prints,
+        draws,
+        dims: d,
         tints,
         old,
         aspect: (d.w / d.h) as f64,
@@ -247,7 +272,17 @@ impl Paws {
 
 impl Painter for Paws {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
-        let (t, d) = (look.t, self.layers.dims);
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Paws {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
+        let (t, d) = (look.t, self.dims);
         // the cursor resting a moment: the cat that's walking comes over
         self.cursor = match (look.cursor.filter(|_| self.visits), self.cursor) {
             (Some(now_at), Some((was, since))) if now_at == was => Some((was, since)),
@@ -301,14 +336,101 @@ impl Painter for Paws {
                 n += 1;
             }
         }
-        gpu.queue.write_texture(
-            self.prints.as_image_copy(),
-            bytemuck::cast_slice(&data),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MAX_PRINTS as u32 * 16), rows_per_image: None },
-            wgpu::Extent3d { width: MAX_PRINTS as u32, height: 2, depth_or_array_layers: 1 },
-        );
-        let x = [[n as f32, self.u as f32, 0.0, 0.0], [3.0 / 255.0, 3.0 / 255.0, 8.0 / 255.0, 0.0]];
-        self.layers.draw(gpu, target, t as f32, 0.0, 0.0, &x);
+        match (&mut self.draws, out) {
+            (Draws::Gpu(layers, prints), Out::Gpu(gpu, target)) => {
+                gpu.queue.write_texture(
+                    prints.as_image_copy(),
+                    bytemuck::cast_slice(&data),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MAX_PRINTS as u32 * 16), rows_per_image: None },
+                    wgpu::Extent3d { width: MAX_PRINTS as u32, height: 2, depth_or_array_layers: 1 },
+                );
+                let x = [[n as f32, self.u as f32, 0.0, 0.0], BACKGROUND];
+                layers.draw(gpu, target, t as f32, 0.0, 0.0, &x);
+            }
+            (Draws::Cpu(grid), out) => {
+                light_cpu(grid, &data, n, self.u as f32);
+                grid.draw_to(out, t as f32);
+            }
+            _ => {}
+        }
         None
+    }
+}
+
+/// The scene's own faint background light
+const BACKGROUND: [f32; 4] = [3.0 / 255.0, 3.0 / 255.0, 8.0 / 255.0, 0.0];
+
+/// paws.wgsl `ellipseD`: about how far outside an ellipse (in its smaller radius's units)
+fn ellipse_d(p: [f32; 2], c: [f32; 2], r: [f32; 2]) -> f32 {
+    let (x, y) = ((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1]);
+    ((x * x + y * y).sqrt() - 1.0) * r[0].min(r[1])
+}
+
+/// One bean's light: translucent, a little brighter towards its edge, with a soft halo
+fn bean(d: f32) -> f32 {
+    if d < 0.0 {
+        return 0.62 + 0.38 * crate::noise::smooth(-0.09, 0.0, d);
+    }
+    0.32 * (-d / 0.07).exp()
+}
+
+/// paws.wgsl `printLight`: a print's light at `l` (in print sizes, along its heading)
+fn print_light(l: [f32; 2]) -> f32 {
+    let mut s = bean(ellipse_d(l, [0.62, -0.27], [0.25, 0.15])); // tall middle toes
+    s += bean(ellipse_d(l, [0.62, 0.27], [0.25, 0.15]));
+    s += bean(ellipse_d(l, [0.3, -0.64], [0.17, 0.155])); // smaller outer toes, lower
+    s += bean(ellipse_d(l, [0.3, 0.64], [0.17, 0.155]));
+    // the pad: a rounded triangle with a flat base
+    let (dx, dy) = (l[0] + 0.06, l[1]);
+    s += bean(ellipse_d(l, [-0.34, 0.0], [0.36, 0.52]).max(-(l[0] + 0.62)).min((dx * dx + dy * dy).sqrt() - 0.21));
+    s
+}
+
+/// paws.wgsl `sampleCell` on the CPU, then each cell into a character. The
+/// shader asks every print for every cell; here each print adds its light
+/// only to the cells within its reach, in the same order (so the sums come
+/// out the same). `data`: as for the texture, row 0 x, y, cos, sin of the
+/// first `n` prints, row 1 their colour and glow; `u`: a print's size.
+fn light_cpu(grid: &mut Grid, data: &[f32], n: usize, u: f32) {
+    let d = grid.dims();
+    let (cols, rows) = (grid.cols, grid.rows);
+    // a cell in screen heights
+    let (cw, ch) = (d.cw / d.h, d.ch / d.h);
+    let mut light = vec![[BACKGROUND[0], BACKGROUND[1], BACKGROUND[2]]; cols * rows];
+    let reach = u * 1.15;
+    for i in 0..n {
+        let a = &data[i * 4..i * 4 + 4];
+        let b = &data[(MAX_PRINTS + i) * 4..(MAX_PRINTS + i) * 4 + 4];
+        // the cells whose middles ((c + 0.5) cw) may be within reach
+        let first_col = ((a[0] - reach) / cw - 0.5).ceil().max(0.0) as usize;
+        let last_col = ((a[0] + reach) / cw - 0.5).floor().min(cols as f32 - 1.0);
+        let first_row = ((a[1] - reach) / ch - 0.5).ceil().max(0.0) as usize;
+        let last_row = ((a[1] + reach) / ch - 0.5).floor().min(rows as f32 - 1.0);
+        if last_col < 0.0 || last_row < 0.0 {
+            continue;
+        }
+        for r in first_row..=last_row as usize {
+            for c in first_col..=last_col as usize {
+                let (dx, dy) = ((c as f32 + 0.5) * cw - a[0], (r as f32 + 0.5) * ch - a[1]);
+                if dx * dx + dy * dy > reach * reach {
+                    continue;
+                }
+                let l = print_light([(dx * a[2] + dy * a[3]) / u, (-dx * a[3] + dy * a[2]) / u]);
+                if l > 0.01 {
+                    let p = &mut light[r * cols + c];
+                    for j in 0..3 {
+                        p[j] += b[j] * (1.25 * l * b[3]);
+                    }
+                }
+            }
+        }
+    }
+    grid.clear();
+    for r in 0..rows {
+        for c in 0..cols {
+            if let Some((slot, rgb)) = night::lit_cell(light[r * cols + c], c as i32, r as i32) {
+                grid.put_bytes(r * cols + c, slot, rgb);
+            }
+        }
     }
 }

@@ -8,8 +8,12 @@
 //! in the app's colour; each waiting app lights one jelly (a lantern) until
 //! the cursor rests on it; more waiting means more jellies; a flash excites all.
 
-use super::{Look, Opts, Painter, Target};
+mod cpu;
+
+use super::night::{Flags, Grid};
+use super::{Device, Look, Opts, Out, Painter, Target};
 use crate::apps::Fresh;
+use crate::cpu::Frame;
 use crate::gpu::{Dims, FontSize, Gpu, HALF, Layers, PassSpec, TexSpec, shader};
 use crate::noise::{Seeded, hash};
 use std::f64::consts::PI;
@@ -135,7 +139,8 @@ struct Jelly {
     pulsed_at: i64,
     /// where its bell is on screen: x, y, radius (px)
     screen: Option<(f64, f64, f64)>,
-    verts: Option<(wgpu::Buffer, u32)>,
+    /// its samples (`template`), 5 numbers each
+    samples: Vec<f32>,
 }
 
 /// What the shader needs of one jelly this frame (jellyfish.js jellyState)
@@ -153,7 +158,8 @@ struct State {
     col: Hue,
 }
 
-struct Jellyfish {
+/// The graphics card's side: the samples as vertex buffers, the pipeline that adds their light up, the glow and characters
+struct GpuJelly {
     layers: Layers,
     points: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
@@ -161,6 +167,22 @@ struct Jellyfish {
     light: wgpu::TextureView,
     tent: wgpu::TextureView,
     snow: Option<(wgpu::Buffer, u32)>,
+    /// each jelly's samples
+    verts: Vec<Option<(wgpu::Buffer, u32)>>,
+}
+
+/// How the jellies get drawn
+enum Draws {
+    Gpu(Box<GpuJelly>),
+    /// the same in Rust (jellyfish/cpu.rs): the light per cell, then characters in a grid
+    Cpu(Grid, cpu::Light),
+}
+
+struct Jellyfish {
+    dims: Dims,
+    draws: Draws,
+    /// the marine snow's samples, 5 numbers each
+    snow: Vec<f32>,
     tint: &'static Tint,
     size: f64,
     scramble: bool,
@@ -235,13 +257,19 @@ fn points(gpu: &Gpu, data: &[f32]) -> Option<(wgpu::Buffer, u32)> {
 }
 
 pub fn jellyfish(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, opts, false)
+    make(Some(gpu), to, opts, false)
 }
 pub fn big_jellyfish(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
-    make(gpu, to, opts, true)
+    make(Some(gpu), to, opts, true)
+}
+pub fn jellyfish_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts, false))
+}
+pub fn big_jellyfish_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts, true))
 }
 
-fn make(gpu: &Gpu, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
+fn make(gpu: Device, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
     let num = |key: &str, default: f64, lo: f64, hi: f64| opts.get(key).and_then(|v| v.parse::<f64>().ok()).map_or(default, |v| v.clamp(lo, hi));
     let tint: &'static Tint = match opts.get("tint").map(String::as_str) {
         Some("cool") => &COOL,
@@ -281,7 +309,7 @@ fn make(gpu: &Gpu, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
         over_since: None,
         pulsed_at: -1,
         screen: None,
-        verts: None,
+        samples: Vec::new(),
     };
     // Spread evenly across the width, at staggered heights, so they don't bunch up
     let mut random = Seeded::new(4242);
@@ -351,10 +379,36 @@ fn make(gpu: &Gpu, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
         }
     }
     for j in &mut jellies {
-        j.verts = points(gpu, &template(j, size));
+        j.samples = template(j, size);
     }
+    let font = FontSize { rows: 105.0, min: 6.0, max: 12.0, line: 1.02 };
+    let glyphs = ".'`:|!:;.:-=+*oO#%@░▒▓";
+    let draws = match gpu {
+        Some(gpu) => Draws::Gpu(Box::new(gpu_side(gpu, to, dims, glyphs, &jellies, &snow))),
+        None => Draws::Cpu(Grid::lit_cpu(to, "jellyfish", font, glyphs, Flags::default()), cpu::Light::new((dims.cols * dims.rows) as usize)),
+    };
+    Box::new(Jellyfish {
+        hero,
+        dims,
+        draws,
+        snow,
+        tint,
+        size,
+        scramble: opts.get("scramble").is_none_or(|v| v != "0"),
+        jellies,
+        count,
+        clock: 0.0,
+        lantern_check: 0.0,
+        pulse_clock: 0,
+        fresh: Fresh::default(),
+        last: None,
+        last_flash: 0.0,
+        dice,
+    })
+}
 
-    // ---- the graphics side ----
+/// The graphics card's side: the samples' vertex buffers, the pipeline that adds their light up, the glow and characters
+fn gpu_side(gpu: &Gpu, to: Target, dims: Dims, glyphs: &str, jellies: &[Jelly], snow: &[f32]) -> GpuJelly {
     let cells = |label| {
         gpu.device
             .create_texture(&wgpu::TextureDescriptor {
@@ -414,31 +468,9 @@ fn make(gpu: &Gpu, to: Target, opts: &Opts, hero: bool) -> Box<dyn Painter> {
         PassSpec { entry: "fs_blur_y", uniform: false, out: &[1], ins: &[(5, 0)], atlas: None, sampler: None },
         PassSpec { entry: "fs_glyph", uniform: true, out: &[], ins: &[(1, 2), (2, 3), (3, 1)], atlas: Some(4), sampler: None },
     ];
-    let glyphs = ".'`:|!:;.:-=+*oO#%@░▒▓";
     let half = TexSpec { size: None, format: HALF };
     let layers = Layers::new(gpu, to.format, dims, "jellyfish", &parts, glyphs, &[half, half], vec![light.clone(), tent.clone()], &passes, 2);
-    Box::new(Jellyfish {
-        hero,
-        layers,
-        points: points_pipeline,
-        bind,
-        numbers,
-        light,
-        tent,
-        snow: points(gpu, &snow),
-        tint,
-        size,
-        scramble: opts.get("scramble").is_none_or(|v| v != "0"),
-        jellies,
-        count,
-        clock: 0.0,
-        lantern_check: 0.0,
-        pulse_clock: 0,
-        fresh: Fresh::default(),
-        last: None,
-        last_flash: 0.0,
-        dice,
-    })
+    GpuJelly { layers, points: points_pipeline, bind, numbers, light, tent, snow: points(gpu, snow), verts: jellies.iter().map(|j| points(gpu, &j.samples)).collect() }
 }
 
 /// A random number 0..1 (xorshift): where lanterns and pulses land need not repeat
@@ -451,17 +483,17 @@ fn roll(state: &mut u64) -> f64 {
 
 impl Jellyfish {
     fn visible(&self, i: usize) -> bool {
-        let (j, d) = (&self.jellies[i], &self.layers.dims);
+        let (j, d) = (&self.jellies[i], &self.dims);
         j.presence > 0.5 && j.screen.is_some_and(|s| s.0 > 0.0 && s.0 < d.w as f64 && s.1 > d.h as f64 * 0.1 && s.1 < d.h as f64 * 0.9)
     }
     fn leaving(&self, i: usize) -> bool {
-        let (j, d) = (&self.jellies[i], &self.layers.dims);
+        let (j, d) = (&self.jellies[i], &self.dims);
         j.presence <= 0.5 || j.screen.is_none_or(|s| s.0 < 0.0 || s.0 > d.w as f64 || s.1 < d.h as f64 * 0.04 || s.1 > d.h as f64)
     }
 
     /// A jelly for a new lantern: one low on the screen (jellies rise, so it stays longest)
     fn lantern_jelly(&mut self, skip: Option<usize>) -> usize {
-        let h = self.layers.dims.h as f64;
+        let h = self.dims.h as f64;
         let free: Vec<usize> = (0..self.jellies.len()).filter(|&i| Some(i) != skip && self.visible(i) && self.jellies[i].lanterns.is_empty()).collect();
         let low: Vec<usize> = free.iter().copied().filter(|&i| self.jellies[i].screen.unwrap().1 > h * 0.45).collect();
         let pool = if low.is_empty() { free } else { low };
@@ -518,7 +550,7 @@ impl Jellyfish {
 
     /// One jelly at time t: where it is, how contracted, how bright. None when it's faded out.
     fn state(&mut self, i: usize, t: f64) -> Option<State> {
-        let (w, h) = (self.layers.dims.w as f64, self.layers.dims.h as f64);
+        let (w, h) = (self.dims.w as f64, self.dims.h as f64);
         let (focal, half_w, size) = (h / 20.0 * CAM_DIST, 10.0 * w / h, self.size);
         let j = &self.jellies[i];
         let p = pulse(t, j.period, j.phase).max(0.75 * j.excite);
@@ -571,7 +603,7 @@ impl Jellyfish {
         }
         // a message: the app's lantern jelly if it has one, so the arrival and what's
         // left waiting are the same jelly; else one on screen that pulsed longest ago
-        let (w, h) = (self.layers.dims.w as f64, self.layers.dims.h as f64);
+        let (w, h) = (self.dims.w as f64, self.dims.h as f64);
         for m in self.fresh.messages(apps) {
             let mut pick = self.lantern_of(&m.source).filter(|&i| self.visible(i));
             if pick.is_none() {
@@ -676,6 +708,16 @@ impl Painter for Jellyfish {
     }
 
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Jellyfish {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let t = look.t;
         let dt = self.last.map_or(0.0, |l| (look.now - l).clamp(0.0, 0.2));
         self.last = Some(look.now);
@@ -683,7 +725,7 @@ impl Painter for Jellyfish {
         let (scramble, over) = self.hover(look, dt);
 
         // ---- the numbers: what is the same for all, then one block per jelly ----
-        let d = self.layers.dims;
+        let d = self.dims;
         let (w, h) = (d.w as f64, d.h as f64);
         // Far away with a narrow view, so tentacles hang straight; about 20 units of water from top to bottom
         let focal = h / 20.0 * CAM_DIST;
@@ -698,7 +740,7 @@ impl Painter for Jellyfish {
         ];
         let mut block = vec![0f32; SLOT / 4 * (1 + MAX_JELLIES)];
         block[..24].copy_from_slice(&shared);
-        let mut draws: Vec<(usize, u32)> = Vec::new(); // which jelly, which block
+        let mut draws: Vec<(usize, usize)> = Vec::new(); // which jelly, which block
         for i in 0..self.jellies.len().min(MAX_JELLIES) {
             let Some(s) = self.state(i, t) else { continue };
             let j = &self.jellies[i];
@@ -716,11 +758,32 @@ impl Painter for Jellyfish {
                 s.col.tent[0] as f32, s.col.tent[1] as f32, s.col.tent[2] as f32, 0.0,
             ];
             block[at + 24..at + 52].copy_from_slice(&own);
-            draws.push((i, (slot * SLOT) as u32));
+            draws.push((i, slot));
         }
-        gpu.queue.write_buffer(&self.numbers, 0, bytemuck::cast_slice(&block));
+        let bucket = ((look.now * 1000.0 / 90.0).floor() % 10000.0) as f32;
+        match (&mut self.draws, out) {
+            (Draws::Gpu(g), Out::Gpu(gpu, target)) => g.draw(gpu, target, t, &block, &draws, scramble, bucket),
+            (Draws::Cpu(grid, light), out) => {
+                // the light: every sample adds to its cell, the snow first, then each jelly (the order the graphics card draws them)
+                light.clear();
+                light.add(&cpu::J::new(&block[..52]), &self.snow);
+                for &(i, slot) in &draws {
+                    light.add(&cpu::J::new(&block[slot * SLOT / 4..slot * SLOT / 4 + 52]), &self.jellies[i].samples);
+                }
+                cpu::characters(grid, light, scramble, bucket);
+                grid.draw_to(out, t as f32);
+            }
+            _ => {}
+        }
+        over
+    }
+}
 
-        // ---- the light: every sample a point, adding up ----
+impl GpuJelly {
+    /// The light on the graphics card: every sample a point, adding up; then the glow and the characters
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f64, block: &[f32], draws: &[(usize, usize)], scramble: [f32; 4], bucket: f32) {
+        gpu.queue.write_buffer(&self.numbers, 0, bytemuck::cast_slice(block));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let attach = |view| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } });
@@ -738,20 +801,15 @@ impl Painter for Jellyfish {
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..*count, 0..1);
             }
-            for &(i, offset) in &draws {
-                if let Some((buffer, count)) = &self.jellies[i].verts {
-                    pass.set_bind_group(0, &self.bind, &[offset]);
+            for &(i, slot) in draws {
+                if let Some((buffer, count)) = &self.verts[i] {
+                    pass.set_bind_group(0, &self.bind, &[(slot * SLOT) as u32]);
                     pass.set_vertex_buffer(0, buffer.slice(..));
                     pass.draw(0..*count, 0..1);
                 }
             }
         }
         gpu.queue.submit([encoder.finish()]);
-
-        // ---- the glow and the characters ----
-        let bucket = ((look.now * 1000.0 / 90.0).floor() % 10000.0) as f32;
         self.layers.draw(gpu, target, t as f32, 0.0, 0.0, &[scramble, [bucket, 0.0, 0.0, 0.0]]);
-        over
     }
 }
-

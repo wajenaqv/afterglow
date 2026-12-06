@@ -20,9 +20,12 @@
 //! bright clump on a slow orbit until the cursor rests on it (then it fades
 //! where it is); a flash brightens every trail.
 
+mod cpu;
+
 use super::blackhole::palette;
 use super::techy::{Rgb, mixc};
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
 use crate::gpu::{Gpu, shader};
 use crate::noise::{hash, sstep};
 use std::f64::consts::{PI, TAU};
@@ -220,10 +223,25 @@ struct Trails {
     far: Vec<(f64, f64)>,
     ring_col: Rgb,
     glow: bool,
+    draws: Draws,
+    // reactions
+    angles: [Option<f64>; 8],
+    gone: Vec<Gone>,
+    known: Vec<u64>,
+    last: Option<f64>,
+}
+
+/// How the trails are drawn: on the graphics card, or on the CPU (cpu.rs)
+enum Draws {
+    Gpu(Box<GpuTrails>),
+    Cpu(Box<cpu::Pictures>),
+}
+
+/// The graphics card's side: the orbits, stars and dark in buffers, the passes' pipelines and pictures
+struct GpuTrails {
     orbits: u32,
     stars: u32,
     dark: u32,
-    // the GPU's things
     numbers: wgpu::Buffer,
     scene_bind: wgpu::BindGroup,
     orbit_buf: wgpu::Buffer,
@@ -244,17 +262,19 @@ struct Trails {
     glows: [wgpu::TextureView; 2],
     pic_bind: wgpu::BindGroup,
     glow_binds: [wgpu::BindGroup; 2],
-    // reactions
-    angles: [Option<f64>; 8],
-    gone: Vec<Gone>,
-    known: Vec<u64>,
-    last: Option<f64>,
 }
 
 const SLOT: u64 = 256; // one draw's numbers (16 floats, at the spacing the GPU asks for)
 const MOST_OVER: usize = 6000; // vertices over the picture
 
 pub fn trails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make(Some(gpu), to, opts)
+}
+pub fn trails_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts))
+}
+
+fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let view: &'static View = if opts.get("view").is_some_and(|v| v == "sweep") { &SWEEP } else { &TRAILS };
     let tint = match opts.get("tint").map(String::as_str) {
         Some(t @ ("fire" | "natural" | "cool" | "green")) => t,
@@ -336,13 +356,35 @@ pub fn trails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     }
     let far: Vec<(f64, f64)> = (0..=96).filter_map(|i| place.project(&lens, R_IN * 1.01, 0.03 + i as f64 / 96.0 * (PI - 0.06))).map(|p| (p.0, p.1)).collect();
 
-    // ---- the GPU's side ----
+    let draws = match gpu {
+        Some(gpu) => Draws::Gpu(Box::new(gpu_side(gpu, to, w, h, &lens, &orbits, &stars, &dark))),
+        None => Draws::Cpu(Box::new(cpu::Pictures::new(to, w, h, orbits, &stars, &dark))),
+    };
+    Box::new(Trails {
+        view,
+        ring_col: mixc(heat(0.95), [1.0, 1.0, 1.0], 0.3),
+        glow: opts.get("glow").is_none_or(|g| g != "0"),
+        lens,
+        place,
+        dpr: to.dpr,
+        far,
+        draws,
+        angles: [None; 8],
+        gone: Vec::new(),
+        known: Vec::new(),
+        last: None,
+    })
+}
+
+/// The graphics card's buffers, pictures and pipelines for the trails
+#[allow(clippy::too_many_arguments)]
+fn gpu_side(gpu: &Gpu, to: Target, w: f64, h: f64, lens: &Lens, orbits: &[[f32; 13]], stars: &[[f32; 6]], dark: &[[f32; 2]]) -> GpuTrails {
     let device = gpu.device;
     let module = shader(gpu, "black hole trails", &[include_str!("../common.wgsl"), include_str!("trails.wgsl")]);
     let buffer = |label, bytes: &[u8], usage| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytes, usage });
-    let orbit_buf = buffer("orbits", bytemuck::cast_slice(&orbits), wgpu::BufferUsages::VERTEX);
-    let star_buf = buffer("stars", bytemuck::cast_slice(&stars), wgpu::BufferUsages::VERTEX);
-    let dark_buf = buffer("the dark", bytemuck::cast_slice(&dark), wgpu::BufferUsages::VERTEX);
+    let orbit_buf = buffer("orbits", bytemuck::cast_slice(orbits), wgpu::BufferUsages::VERTEX);
+    let star_buf = buffer("stars", bytemuck::cast_slice(stars), wgpu::BufferUsages::VERTEX);
+    let dark_buf = buffer("the dark", bytemuck::cast_slice(dark), wgpu::BufferUsages::VERTEX);
     let over_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("reactions"), size: (MOST_OVER * size_of::<OverVertex>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let numbers = device.create_buffer(&wgpu::BufferDescriptor { label: Some("numbers"), size: SLOT * 8, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let lens_tex = device.create_texture_with_data(
@@ -460,17 +502,10 @@ pub fn trails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let copy_pipe = pipeline(Pipe { label: "to the screen", layout: &with_pic, vs: "vs_full", fs: "fs_copy", buffers: &[], topology: tris, format: to.format, blend: None, samples: 1 });
     let over_pipe = pipeline(Pipe { label: "reactions", layout: &only_scene, vs: "vs_over", fs: "fs_over", buffers: &over_layout, topology: tris, format: to.format, blend: over, samples: 1 });
 
-    Box::new(Trails {
-        view,
-        ring_col: mixc(heat(0.95), [1.0, 1.0, 1.0], 0.3),
-        glow: opts.get("glow").is_none_or(|g| g != "0"),
+    GpuTrails {
         orbits: orbits.len() as u32,
         stars: stars.len() as u32,
         dark: dark.len() as u32,
-        lens,
-        place,
-        dpr: to.dpr,
-        far,
         numbers,
         scene_bind,
         orbit_buf,
@@ -489,11 +524,7 @@ pub fn trails(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
         glows,
         pic_bind,
         glow_binds,
-        angles: [None; 8],
-        gone: Vec::new(),
-        known: Vec::new(),
-        last: None,
-    })
+    }
 }
 
 /// A trail or clump drawn over the picture
@@ -579,6 +610,16 @@ impl Trails {
 
 impl Painter for Trails {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Trails {
+    /// This frame's reactions, then the picture (on the card or the CPU), then the hover test
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
         let dt = self.last.map_or(0.0, |l| (now - l).clamp(0.0, 0.2));
         self.last = Some(now);
@@ -623,10 +664,29 @@ impl Painter for Trails {
             extras.push(Extra { r: g.r, head: g.a, len: 1.4, colour: g.colour, a: (0.8 + 0.2 * (t * 2.2 + g.i as f64).sin()) * fade, w: 2.2, clump: true });
         }
         let over = self.over(&extras, ring_col, ring_a);
-        gpu.queue.write_buffer(&self.over_buf, 0, bytemuck::cast_slice(&over));
+        let pl = &self.place;
+        match (&mut self.draws, out) {
+            (Draws::Gpu(g), Out::Gpu(gpu, target)) => g.draw(gpu, target, pl, t, gain, self.glow, self.dpr, &over),
+            (Draws::Cpu(c), Out::Cpu(frame)) => c.draw(frame, &self.lens, pl, t, gain, self.glow, &over),
+            _ => {}
+        }
+
+        // the waiting app whose clump the cursor is on (within 18 px)
+        let (x, y) = look.cursor?;
+        apps.waiting
+            .iter()
+            .find(|w| self.angles.get(w.i).copied().flatten().and_then(|a| pl.project(&self.lens, Self::lantern_r(w.i), a)).is_some_and(|p| (x as f64 - p.0).hypot(y as f64 - p.1) < 18.0))
+            .map(|w| w.source.clone())
+    }
+}
+
+impl GpuTrails {
+    /// The frame's passes on the graphics card (glow, picture, to the screen, reactions over it)
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&self, gpu: &Gpu, target: &wgpu::TextureView, pl: &Place, t: f64, gain: f64, glow: bool, dpr: f32, over: &[OverVertex]) {
+        gpu.queue.write_buffer(&self.over_buf, 0, bytemuck::cast_slice(over));
 
         // ---- the numbers of each draw, one slot each ----
-        let pl = &self.place;
         let head = [[pl.w, pl.h, pl.cx, pl.cy].map(|v| v as f32), [pl.se, pl.ce, pl.roll_c, pl.roll_s].map(|v| v as f32)];
         let run = |gain: f64, pass: f32| [pl.scale as f32, t as f32, gain as f32, pass];
         // slots: glow behind, glow in front, blur across, blur down, behind, in front + glow, to the screen
@@ -637,7 +697,7 @@ impl Painter for Trails {
             [head[0], head[1], [0.0; 4], [0.0, 1.0, 0.0, 1.0]],
             [head[0], head[1], run(gain, 0.0), [0.0, 0.0, 0.0, 1.0]],
             [head[0], head[1], run(gain, 1.0), [0.0, 0.0, GLOW, 1.0]],
-            [head[0], head[1], [0.0; 4], [0.0, 0.0, 1.0, self.dpr]],
+            [head[0], head[1], [0.0; 4], [0.0, 0.0, 1.0, dpr]],
         ];
         let mut block = vec![0f32; (SLOT as usize / 4) * slots.len()];
         for (k, s) in slots.iter().enumerate() {
@@ -665,7 +725,7 @@ impl Painter for Trails {
             pass.set_vertex_buffer(0, self.orbit_buf.slice(..));
             pass.draw(0..SEGS * 2, 0..self.orbits);
         };
-        if self.glow {
+        if glow {
             // the glow's source, a quarter the size, then blurred both ways
             {
                 let mut pass = begin(&mut encoder, &self.glows[0], None);
@@ -694,7 +754,7 @@ impl Painter for Trails {
                 pass.draw(0..self.dark, 0..1);
             }
             streaks(&mut pass, 1, 5);
-            if self.glow {
+            if glow {
                 pass.set_pipeline(&self.add_pipe);
                 pass.set_bind_group(1, &self.glow_binds[0], &[]);
                 pass.draw(0..3, 0..1);
@@ -714,12 +774,5 @@ impl Painter for Trails {
             }
         }
         gpu.queue.submit([encoder.finish()]);
-
-        // the waiting app whose clump the cursor is on (within 18 px)
-        let (x, y) = look.cursor?;
-        apps.waiting
-            .iter()
-            .find(|w| self.angles.get(w.i).copied().flatten().and_then(|a| pl.project(&self.lens, Self::lantern_r(w.i), a)).is_some_and(|p| (x as f64 - p.0).hypot(y as f64 - p.1) < 18.0))
-            .map(|w| w.source.clone())
     }
 }

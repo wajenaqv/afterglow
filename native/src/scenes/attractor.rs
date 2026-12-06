@@ -10,10 +10,13 @@
 //! with a bright bead on it: rest the cursor on the bead to mark it seen. A
 //! flash lights every fold.
 
-use super::points::{FIRST, Ink, Points};
+use super::points::{Block, FIRST, Ink, LANES, Points};
 use super::techy;
-use super::{Look, Opts, Painter, Target};
+use super::{Device, Look, Opts, Out, Painter, Target};
+use crate::cpu::Frame;
+use crate::cpu::fast::{cos, sin};
 use crate::gpu::Gpu;
+use crate::noise::hash3;
 
 const POINTS: u32 = 900_000;
 const VEIL: f32 = 0.23;
@@ -39,6 +42,12 @@ fn c(r: u8, g: u8, b: u8) -> [f32; 3] {
 }
 
 pub fn attractor(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    make(Some(gpu), to, opts)
+}
+pub fn attractor_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    Some(make(None, to, opts))
+}
+fn make(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     // palettes.js ATTRACTOR: the two hues it runs between
     let (a, b) = match opts.get("tint").map(String::as_str) {
         Some("cool") => (c(60, 130, 255), c(95, 240, 225)),
@@ -55,7 +64,7 @@ pub fn attractor(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
         Some("c") => Ink { w: 0.125, k: 1.4, e: 0.8, g: 1.25, speck: 0.07, white: 0.75 },
         _ => Ink { w: 0.125, k: 0.0, e: 0.6, g: 1.2, speck: 0.07, white: 0.75 },
     };
-    let points = Points::new(gpu, to, "attractor", false, include_str!("attractor.wgsl"), ink, 40);
+    let points = Points::new(gpu, to, "attractor", false, include_str!("attractor.wgsl"), vertex, ink, 40);
     Box::new(Attractor { points, a, b, gone: Vec::new(), known: Vec::new() })
 }
 
@@ -102,8 +111,18 @@ impl Shape {
 
 impl Painter for Attractor {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Gpu(gpu, target), look)
+    }
+    fn paint_cpu(&mut self, frame: &mut Frame, look: &Look) -> Option<String> {
+        self.frame(&mut Out::Cpu(frame), look)
+    }
+}
+
+impl Attractor {
+    /// Work out a frame and draw it wherever it goes
+    fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now, apps) = (look.t, look.now, look.apps);
-        let d = self.points.layers.dims;
+        let d = self.points.dims;
         let shape = Shape::at(t, (d.w / d.h) as f64);
         let (_, ch) = self.points.cell();
         // a seen app's thread slides off as it fades
@@ -153,7 +172,69 @@ impl Painter for Attractor {
             let s = now - g.t0;
             message(g.i, s, ((s / 0.5).min(1.0) * (-(s / 2.0).powf(1.5)).exp()) as f32, g.colour);
         }
-        self.points.draw(gpu, target, t as f32, &draws);
+        self.points.draw(out, t as f32, &draws);
         techy::over(look.cursor, d.h, &apps.waiting, |w| shape.bead(w.i), 0.06).map(|w| w.source.clone())
+    }
+}
+
+/// Points (attractor.wgsl `vs_point`, the same maths in Rust for the CPU): a
+/// thread's point goes from its place on a short line through the map a few
+/// times; a veil's starts at its own fixed random spot and goes through it
+/// some twenty times, coloured by its last step. Eight points side by side.
+fn vertex(first: u32, x: &[[f32; 4]], out: &mut Block) {
+    let m = x[1];
+    let gain = x[2][3];
+    let thread = x[7];
+    // the map, sine and cosine done the fast way (cpu::fast) so the loops below run eight points at once
+    let amap = |px: f32, py: f32| (sin(m[0] * py) + m[2] * cos(m[0] * px), sin(m[1] * px) + m[3] * cos(m[1] * py));
+    let (mut px, mut py) = ([0f32; LANES], [0f32; LANES]);
+    let id = |l: usize| first as i32 + l as i32;
+    if thread[3] > 0.5 {
+        for l in 0..LANES {
+            let along = (id(l) as f32 + 0.5) / thread[3] - 0.5;
+            (px[l], py[l]) = (x[6][0] + x[6][2] * along, x[6][1] + x[6][3] * along);
+        }
+        for _ in 0..(x[8][0] + 0.5) as i32 {
+            for l in 0..LANES {
+                (px[l], py[l]) = amap(px[l], py[l]);
+            }
+        }
+        out.r = [thread[0] * gain; LANES];
+        out.g = [thread[1] * gain; LANES];
+        out.b = [thread[2] * gain; LANES];
+    } else {
+        // each point's start, and how many steps it takes (15 to 22)
+        let mut steps = [0f32; LANES];
+        for l in 0..LANES {
+            (px[l], py[l]) = (hash3(id(l), 1, 0) * 2.0 - 1.0, hash3(id(l), 2, 0) * 2.0 - 1.0);
+            steps[l] = (15 + id(l) % 8) as f32;
+        }
+        // all of them step 22 times; a point that is done keeps where it was
+        // (and where it was the step before: `wx`, `wy`). The keeping is a blend
+        // by 1 or 0 rather than an `if`, which keeps the loop running eight
+        // points at once (with an `if` it ran half as fast).
+        let (mut wx, mut wy) = (px, py);
+        for k in 0..22 {
+            for l in 0..LANES {
+                let (nx, ny) = amap(px[l], py[l]);
+                let go = if (k as f32) < steps[l] { 1.0 } else { 0.0 };
+                wx[l] += go * (px[l] - wx[l]);
+                wy[l] += go * (py[l] - wy[l]);
+                px[l] += go * (nx - px[l]);
+                py[l] += go * (ny - py[l]);
+            }
+        }
+        let (a, b) = (x[4], x[5]);
+        for l in 0..LANES {
+            let h = 0.5 + 0.5 * sin(1.1 * (px[l] - wx[l]) + 0.7 * (py[l] - wy[l]) + 0.03 * x[2][2]);
+            out.r[l] = (a[0] + (b[0] - a[0]) * h) * gain;
+            out.g[l] = (a[1] + (b[1] - a[1]) * h) * gain;
+            out.b[l] = (a[2] + (b[2] - a[2]) * h) * gain;
+        }
+    }
+    let (rot, at) = (x[2], x[3]);
+    for l in 0..LANES {
+        out.x[l] = at[0] + (px[l] * rot[0] - py[l] * rot[1]) * at[2];
+        out.y[l] = at[1] + (px[l] * rot[1] + py[l] * rot[0]) * at[3];
     }
 }

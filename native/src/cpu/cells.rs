@@ -46,10 +46,11 @@ impl Crt {
 }
 
 impl Cells {
-    /// `glyphs`: how many slots the atlas has; `soft`: blur glyphs up and down too
-    pub fn new(atlas: &AtlasPixels, glyphs: usize, d: &Dims, crt: bool, soft: bool) -> Cells {
+    /// `glyphs`: how many slots the atlas has; `direct`: a direct scene's glyphs
+    /// (softened sideways), else a lit scene's; `soft`: blur glyphs up and down too
+    pub fn new(atlas: &AtlasPixels, glyphs: usize, d: &Dims, crt: bool, direct: bool, soft: bool) -> Cells {
         let (w, h) = ((d.cw * d.dpr).round().max(1.0) as usize, (d.ch * d.dpr).round().max(1.0) as usize);
-        let masks = CellMasks::new(atlas, glyphs, w, h, *INK, soft);
+        let masks = CellMasks::new(atlas, glyphs, w, h, *INK, direct, soft);
         let crt = crt.then(|| Crt { dpr: d.dpr, mid: (0.5 * d.w, 0.5 * d.h), scale: (std::f32::consts::FRAC_1_SQRT_2 * d.w, std::f32::consts::FRAC_1_SQRT_2 * d.h) });
         Cells { masks, cols: d.cols as usize, rows: d.rows as usize, crt }
     }
