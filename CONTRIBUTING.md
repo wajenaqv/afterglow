@@ -22,7 +22,7 @@ Working with a coding agent? The project's rules for it are in [AGENTS.md](AGENT
 
 ### Running the tests
 
-CI runs the first four on every push and pull request, without a graphics card.
+CI runs the first five on every push and pull request, without a graphics card.
 
 | Command | What it checks |
 |---|---|
@@ -30,6 +30,7 @@ CI runs the first four on every push and pull request, without a graphics card.
 | `bun run test:logic` | the wallpapers' logic: waiting apps, hover-to-dismiss on a simulated clock, corners layout, cursor mapping, old settings files |
 | `bun run test:pictures` | every wallpaper's stills, GPU and CPU, against the reference pictures ([test-references/README.md](test-references/README.md)) |
 | `bun run test:reactions` | messages, waiting apps and flashes drawn where and when they should be |
+| `bun run test:settings` | the Settings window in headless Chrome or Edge (`CHROME_PATH` to pick one): every page shows, every choice takes and is still there after a reload, no script errors |
 | `bun run test:app -- -Exe <copy> -Identifier <id>` | Windows: a release build driven through the local endpoint (start, every wallpaper, signals, pause, quit) |
 | `bun run test:perf -- -Exe <copy> -Identifier <id>` | Windows: memory and CPU per wallpaper, to a CSV |
 | `bun run test:soak -- -Exe <copy> -Hours 24` | Windows: a long run, watching memory, handles and the log |

@@ -1,0 +1,137 @@
+// Settings smoke test: opens the Settings window's page in a headless
+// Chrome or Edge, against the browser stand-in (no app needed), and fails if
+//   - any page throws a script error or logs one,
+//   - a page doesn't show when its link is followed,
+//   - a choice (a `.seg` button, a checkbox) doesn't take when clicked,
+//   - a choice isn't still there after reloading (it was saved and loaded).
+// Run: bun run test:settings. The browser: CHROME_PATH, else Chrome or Edge
+// where they're usually installed.
+
+import { existsSync } from "node:fs";
+import { createServer } from "vite";
+import puppeteer from "puppeteer-core";
+
+const PAGES = ["wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general", "welcome"];
+
+function findBrowser() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ];
+  const found = candidates.find((p) => p && existsSync(p));
+  if (!found) throw new Error("no Chrome or Edge found: set CHROME_PATH");
+  return found;
+}
+
+/** Disabled, or under something switched off (pointer-events: none) */
+const locked = (x) => x.disabled || getComputedStyle(x).pointerEvents === "none";
+
+const failures = [];
+const fail = (what) => {
+  failures.push(what);
+  console.log(`  FAIL ${what}`);
+};
+
+// only the Settings page itself (docs/ideas holds mocks with their own imports)
+const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "error", optimizeDeps: { entries: ["index.html"] } });
+await server.listen();
+const url = server.resolvedUrls.local[0];
+const browser = await puppeteer.launch({ executablePath: findBrowser(), headless: true, args: ["--no-first-run", "--mute-audio"] });
+
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1100, height: 800 });
+  let errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    // a failed load is reported below with its address
+    if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(m.text());
+  });
+  page.on("response", (r) => {
+    // the browser asks for a tab icon by itself; the app never does
+    if (r.status() >= 400 && !r.url().endsWith("/favicon.ico")) errors.push(`${r.status()} for ${r.url().replace(url, "/")}`);
+  });
+  const takeErrors = (where) => {
+    for (const e of errors) fail(`${where}: script error: ${e}`);
+    errors = [];
+  };
+  const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+
+  // a fresh stand-in each run
+  await page.goto(url, { waitUntil: "load" });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "load" });
+  await settle(800);
+  takeErrors("start");
+
+  for (const name of PAGES) {
+    console.log(`page ${name}`);
+    await page.evaluate((n) => (location.hash = n), name);
+    await settle();
+    const shown = await page.evaluate((n) => {
+      const s = document.querySelector(`#page-${n}`);
+      return !!s && !s.hidden && s.getClientRects().length > 0;
+    }, name);
+    if (!shown) fail(`${name}: the page didn't show`);
+    takeErrors(name);
+    if (name === "welcome") continue; // its buttons move between steps
+    // edge's choices wait until it's on
+    if (name === "edge" && (await page.$eval("#edge-act", (x) => x.getAttribute("aria-checked"))) !== "true") {
+      await page.click("#edge-act");
+      await settle(200);
+    }
+
+    // every choice on the page: click each option, it must show as picked
+    const segs = await page.$$(`#page-${name} .seg`);
+    for (const [i, seg] of segs.entries()) {
+      if (!(await seg.isVisible())) continue;
+      const buttons = await seg.$$("button[aria-pressed]");
+      for (const b of buttons) {
+        if (!(await b.isVisible()) || (await b.evaluate(locked))) continue;
+        const label = (await b.evaluate((x) => x.textContent.trim())) || "?";
+        await b.click();
+        // some ask the app and show what it says, a moment later
+        const pressed = await b.waitForSelector("xpath/self::*[@aria-pressed='true']", { timeout: 1000 }).then(() => "true", () => "false");
+        if (pressed !== "true") fail(`${name}: choice ${i + 1} "${label}" didn't take when clicked`);
+      }
+    }
+    const boxes = await page.$$(`#page-${name} input[type=checkbox]`);
+    for (const box of boxes) {
+      if (!(await box.isVisible()) || (await box.evaluate(locked))) continue;
+      const before = await box.evaluate((x) => x.checked);
+      await box.click();
+      await settle(150);
+      if ((await box.evaluate((x) => x.checked)) === before) fail(`${name}: a checkbox (${await box.evaluate((x) => x.id || x.name || x.closest("label")?.textContent.trim().slice(0, 40))}) didn't change when clicked`);
+    }
+    takeErrors(`${name} (clicking)`);
+  }
+
+  // what was picked must come back after a reload (saved, then loaded)
+  console.log("reload");
+  await page.evaluate(() => (location.hash = "general"));
+  await settle();
+  const pick = await page.$("#syswall button[data-v=black]");
+  if (pick) await pick.click();
+  await settle(300);
+  await page.reload({ waitUntil: "load" });
+  await settle(800);
+  takeErrors("reload");
+  const kept = await page.evaluate(() => document.querySelector("#syswall button[data-v=black]")?.getAttribute("aria-pressed"));
+  if (kept !== "true") fail(`general: the system wallpaper choice wasn't there after a reload`);
+} finally {
+  await browser.close();
+  await server.close();
+}
+
+if (failures.length) {
+  console.log(`\n${failures.length} problem(s) in Settings`);
+  process.exit(1);
+}
+console.log("\nSettings: every page shows, every choice takes, no script errors");

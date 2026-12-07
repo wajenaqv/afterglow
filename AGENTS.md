@@ -33,6 +33,7 @@ Run what your change touches ([the full list](CONTRIBUTING.md#running-the-tests)
 - `cargo test --manifest-path src-tauri/Cargo.toml --lib`
 - `bun run test:logic`
 - `bun run test:pictures` and `bun run test:reactions` for anything that draws
+- `bun run test:settings` for anything in the Settings window (`index.html`, `src/`)
 
 CI runs these on every push without a graphics card (Windows' software adapter and the CPU renderer). Say what you could not check (a real cursor behind the icons, a Mac, a second monitor) instead of claiming it.
 

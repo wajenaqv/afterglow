@@ -263,8 +263,11 @@ function standIn(cmd, a) {
     case "clear_activity":
       return null;
     case "autostart_state":
+      return !!s.autostart;
     case "set_autostart":
-      return false;
+      s.autostart = a.on;
+      save();
+      return a.on;
     default:
       throw new Error("open Settings from the AfterGlow tray for this");
   }
