@@ -185,6 +185,9 @@ pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::Path
             let saved = serde_json::json!({
                 "kind": kind,
                 "position": dw.GetPosition().map(|p| p.0).unwrap_or(DWPOS_FILL.0),
+                // the one for all monitors, which Explorer paints from while
+                // monitors come and go (waking from sleep)
+                "all": desktop_picture().filter(|p| !is_ours(p, dir)),
                 "monitors": current.iter().filter(|(_, p)| !is_ours(p, dir)).map(|(id, p)| serde_json::json!({ "id": id, "path": p })).collect::<Vec<_>>(),
             });
             if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&backup, saved.to_string())) {
@@ -193,6 +196,12 @@ pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::Path
             }
         }
         let _ = dw.SetPosition(DWPOS_FILL);
+        // the picture for all monitors first (the biggest screen's), then
+        // each monitor's own: otherwise Explorer still has the user's picture
+        // to paint while monitors come and go
+        if let Some(all) = pictures.iter().max_by_key(|p| p.0 as u64 * p.1 as u64) {
+            let _ = dw.SetWallpaper(PCWSTR::null(), PCWSTR(wide(&all.2.to_string_lossy()).as_ptr()));
+        }
         for (id, r) in &monitors {
             let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
             let picture = &pictures.iter().find(|p| p.0 == w && p.1 == h).unwrap_or(&pictures[0]).2;
@@ -241,6 +250,8 @@ fn put_back(saved: &serde_json::Value) -> bool {
             }
         } else {
             let attached: Vec<String> = wallpaper_monitors(&dw).into_iter().map(|m| m.0).collect();
+            let all = saved["all"].as_str().map(str::to_string).unwrap_or(first);
+            let _ = dw.SetWallpaper(PCWSTR::null(), PCWSTR(wide(&all).as_ptr()));
             for (id, path) in paths.iter().filter(|p| attached.contains(&p.0)) {
                 let _ = dw.SetWallpaper(PCWSTR(wide(id).as_ptr()), PCWSTR(wide(path).as_ptr()));
             }
@@ -248,6 +259,14 @@ fn put_back(saved: &serde_json::Value) -> bool {
     }
     crate::alog!("afterglow: system wallpaper: yours put back");
     true
+}
+
+/// The desktop picture for all monitors, as Settings last set it
+fn desktop_picture() -> Option<String> {
+    let mut path = [0u16; 260];
+    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.ok()?;
+    let n = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    Some(String::from_utf16_lossy(&path[..n]))
 }
 
 /// Re-applies the current desktop wallpaper so Explorer repaints it.
