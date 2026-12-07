@@ -213,10 +213,23 @@ unsafe fn make_window(rect: Rect) -> Result<(Window, Window), String> {
             return Err("an edge window has no view".into());
         }
         let _: () = msg_send![&*view, setWantsLayer: true];
-        let layer: *mut AnyObject = msg_send![&*view, layer];
-        let Some(layer) = Retained::retain(layer) else {
+        let backing: *mut AnyObject = msg_send![&*view, layer];
+        if backing.is_null() {
             return Err("an edge window has no layer".into());
+        }
+        // A layer of our own inside the view's, as wgpu does for the walls:
+        // AppKit redraws the view's own layer when the window comes on screen
+        // (the view draws nothing), which wiped a picture put there; on the
+        // owner's Mac the edge light never showed.
+        let layer: *mut AnyObject = msg_send![class!(CALayer), layer];
+        let Some(layer) = Retained::retain(layer) else {
+            return Err("an edge window's layer couldn't be made".into());
         };
+        let bounds: CGRect = msg_send![&*view, bounds];
+        let _: () = msg_send![&*layer, setFrame: bounds];
+        // kCALayerWidthSizable | kCALayerHeightSizable
+        let _: () = msg_send![&*layer, setAutoresizingMask: 18u32];
+        let _: () = msg_send![&*backing, addSublayer: &*layer];
         // the picture is in real pixels
         let _: () = msg_send![&*layer, setContentsScale: s];
         Ok((Window(window), Window(layer)))
