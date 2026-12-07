@@ -55,7 +55,9 @@ windows = { version = "0.61", features = [
   "Foundation_Collections",
   "Media",
   "Media_Control",
+  "Storage",
   "Storage_Streams",
+  "System_UserProfile",
   "UI_Notifications",
   "UI_Notifications_Management",
 ] }

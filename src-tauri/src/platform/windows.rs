@@ -159,12 +159,17 @@ fn is_ours(path: &str, dir: &std::path::Path) -> bool {
 }
 
 /// Back up the user's own wallpaper (when it shows) and give each monitor
-/// the picture made for its size (or the first).
+/// the picture made for its size (or the first); the lock screen gets the
+/// biggest.
 pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::PathBuf)]) {
-    use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DWPOS_FILL};
-    if pictures.is_empty() {
-        return;
+    if let Some(biggest) = pictures.iter().max_by_key(|p| p.0 as u64 * p.1 as u64) {
+        set_desktop_pictures(dir, pictures);
+        set_lock_screen(dir, &biggest.2);
     }
+}
+
+fn set_desktop_pictures(dir: &std::path::Path, pictures: &[(u32, u32, std::path::PathBuf)]) {
+    use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DWPOS_FILL};
     let Some(dw) = desktop_wallpaper() else { return };
     let monitors = wallpaper_monitors(&dw);
     if monitors.is_empty() {
@@ -217,6 +222,9 @@ pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::Path
 /// (otherwise the last AfterGlow frame stays on the desktop after quitting).
 pub fn restore_desktop() {
     let dir = DESKTOP_DIR.lock().unwrap().clone();
+    if let Some(d) = &dir {
+        restore_lock_screen(d);
+    }
     let backup = dir.as_ref().map(|d| d.join("desktop-backup.json"));
     let saved = backup.as_ref().and_then(|b| std::fs::read_to_string(b).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     match saved {
@@ -259,6 +267,90 @@ fn put_back(saved: &serde_json::Value) -> bool {
     }
     crate::alog!("afterglow: system wallpaper: yours put back");
     true
+}
+
+// ---- the lock screen ----
+// Windows keeps the lock screen's picture apart from the desktop's
+// (Settings → Personalization → Lock screen). WinRT's LockScreen sets it,
+// unpackaged apps included, and says which file it was set from, so the
+// user's own can go back on quit. Windows spotlight and a lock screen
+// slideshow are left alone: they couldn't be put back.
+
+/// Said once a run, not on every wallpaper switch
+static LOCK_LEFT_ALONE: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+fn set_lock_screen(dir: &std::path::Path, picture: &std::path::Path) {
+    let backup = dir.join("lockscreen-backup.txt");
+    if !backup.exists() {
+        let spotlight = user_dword(w!(r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"), w!("RotatingLockScreenEnabled")) == Some(1);
+        let slideshow = user_dword(w!(r"Software\Microsoft\Windows\CurrentVersion\Lock Screen"), w!("SlideshowEnabled")) == Some(1);
+        let current = lock_screen_file();
+        if spotlight || slideshow || current.is_none() {
+            if !std::mem::replace(&mut *LOCK_LEFT_ALONE.lock().unwrap(), true) {
+                crate::alog!("afterglow: system wallpaper: the lock screen is Windows spotlight, a slideshow or not a picture; left alone");
+            }
+            return;
+        }
+        let current = current.unwrap_or_default();
+        // ours already (left by a crash whose backup went missing): nothing
+        // of the user's to keep
+        if !is_ours(&current, dir) {
+            if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&backup, &current)) {
+                crate::alog!("afterglow: system wallpaper: could not back up the lock screen ({e}); left alone");
+                return;
+            }
+        }
+    }
+    if let Err(e) = set_lock_file(&picture.to_string_lossy()) {
+        crate::alog!("afterglow: system wallpaper: Windows refused the lock screen picture ({e})");
+    }
+}
+
+/// On quit: the user's lock screen picture back
+fn restore_lock_screen(dir: &std::path::Path) {
+    let backup = dir.join("lockscreen-backup.txt");
+    let Ok(path) = std::fs::read_to_string(&backup) else { return };
+    match set_lock_file(path.trim()) {
+        Ok(()) => crate::alog!("afterglow: system wallpaper: your lock screen put back"),
+        // the picture itself is gone: nothing to put back
+        Err(e) if !std::path::Path::new(path.trim()).exists() => crate::alog!("afterglow: system wallpaper: your lock screen picture no longer exists ({e})"),
+        Err(e) => {
+            crate::alog!("afterglow: system wallpaper: could not put your lock screen back ({e}); trying again at the next quit");
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(backup);
+}
+
+/// The file the lock screen picture was set from (None for spotlight or
+/// Windows' own default, which aren't files we could set again)
+fn lock_screen_file() -> Option<String> {
+    use windows::Foundation::Uri;
+    use windows::System::UserProfile::LockScreen;
+    let uri = LockScreen::OriginalImageFile().ok()?;
+    if uri.SchemeName().ok()?.to_string() != "file" {
+        return None;
+    }
+    // file:///C:/Users/... -> C:\Users\...
+    let raw = uri.AbsoluteUri().ok()?.to_string();
+    let rest = raw.strip_prefix("file:///")?;
+    let path = Uri::UnescapeComponent(&windows::core::HSTRING::from(rest)).ok()?.to_string().replace('/', "\\");
+    std::path::Path::new(&path).exists().then_some(path)
+}
+
+fn set_lock_file(path: &str) -> windows::core::Result<()> {
+    use windows::Storage::StorageFile;
+    use windows::System::UserProfile::LockScreen;
+    let file = StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(path))?.get()?;
+    LockScreen::SetImageFileAsync(&file)?.get()
+}
+
+/// A number from the user's registry
+fn user_dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut value: u32 = 0;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some(&mut value as *mut u32 as *mut c_void), Some(&mut size)).is_ok().then_some(value) }
 }
 
 /// The desktop picture for all monitors, as Settings last set it

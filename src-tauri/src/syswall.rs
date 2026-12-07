@@ -9,7 +9,8 @@
 // "black" the lock screen was black). Windows shows it for a moment whenever
 // the walls are closed (asleep under a fullscreen app, starting): a still of
 // the same wallpaper reads as a pause, not as another picture. The Windows
-// lock screen has its own picture and is never touched.
+// lock screen has its own picture: platform::set_desktop sets it too (and
+// leaves Windows spotlight or a slideshow alone).
 //
 // The platform code backs up the user's own wallpaper first and puts it back
 // on quit (platform::set_desktop / restore_desktop); the pictures live in the
