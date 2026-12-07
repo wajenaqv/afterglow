@@ -231,7 +231,13 @@ pub async fn card_still(id: String, query: String, w: u32, h: u32, dpr: f32, at:
     if let Some(why) = crate::nativewall::why_not(&id, &query) {
         return Err(why);
     }
-    let png = tauri::async_runtime::spawn_blocking(move || imp::still(&id, &query, w.clamp(1, 4096), h.clamp(1, 4096), dpr, at)).await.map_err(|e| e.to_string())??;
+    let started = std::time::Instant::now();
+    let name = id.clone();
+    let png = tauri::async_runtime::spawn_blocking(move || imp::still(&id, &query, w.clamp(1, 4096), h.clamp(1, 4096), dpr, at)).await.map_err(|e| e.to_string())?;
+    let png = png.inspect_err(|e| crate::alog!("afterglow: preview: no still of {name} ({e})"))?;
+    if started.elapsed().as_secs() >= 5 {
+        crate::alog!("afterglow: preview: {name} took {:.1} s", started.elapsed().as_secs_f32());
+    }
     Ok(Response::new(png))
 }
 

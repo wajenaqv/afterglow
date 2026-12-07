@@ -12,6 +12,7 @@
 
 const DB = "afterglow-stills", STORE = "stills";
 const W = 960, H = 540; // the card previews' page size (style.css .preview)
+const WAIT = 20000; // the longest a still may take before the next card's turn
 
 let db = null;
 function open() {
@@ -70,7 +71,9 @@ export function startStills({ render, visible }) {
     const kept = await get(card.id);
     if (kept?.key === key && kept.blob) return show(card, key, kept.blob);
     try {
-      const { blob } = await render(card.id, card.options(), { w: W, h: H, at: 40 });
+      // one that never answers mustn't hold up every card after it (seen on a Mac)
+      const late = new Promise((_, no) => setTimeout(() => no(new Error(`no answer in ${WAIT / 1000} s`)), WAIT));
+      const { blob } = await Promise.race([render(card.id, card.options(), { w: W, h: H, at: 40 }), late]);
       put(card.id, { key, blob });
       if (`${__BUILD_ID__}|${card.stillKey}` === key) show(card, key, blob); // not changed meanwhile
     } catch (e) {
