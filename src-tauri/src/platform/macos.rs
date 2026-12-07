@@ -323,22 +323,31 @@ fn displays() -> Vec<CGRect> {
 /// points)? Full width, down to the bottom edge, and starting at the top or
 /// just under it: on a MacBook with a notch, fullscreen apps start below the
 /// notch (y = 38 pt) and macOS leaves that strip see-through, so a plain
-/// "window == display" test never matched there. (A zoomed window with the
-/// Dock hidden matches too; it hides the desktop anyway.)
-fn fullscreen_frame(w: &CGRect, d: &CGRect) -> bool {
-    const TOP_STRIP: f64 = 50.0; // the tallest menu bar / notch inset, points
+/// "window == display" test never matched there. `notch` is the display's
+/// notch strip (NSScreen.safeAreaInsets.top, 0 without one): only there may
+/// the window start lower. Elsewhere a window starting under the menu bar is
+/// a zoomed one (Option + green button, with the Dock hidden), not a
+/// fullscreen app: counting it hid the edge light exactly when windows
+/// cover the desktop. (On a notched display a zoomed window starts at the
+/// notch too and still counts; it hides the desktop anyway.)
+fn fullscreen_frame(w: &CGRect, d: &CGRect, notch: f64) -> bool {
     let top = w.origin.y - d.origin.y;
     (w.origin.x - d.origin.x).abs() < 1.0
         && (w.size.width - d.size.width).abs() < 1.0
         && ((w.origin.y + w.size.height) - (d.origin.y + d.size.height)).abs() < 1.0
-        && top > -1.0
-        && top <= TOP_STRIP
+        && (top.abs() < 1.0 || (notch > 0.0 && top > -1.0 && top <= notch + 1.0))
+}
+
+/// The notch strip of the display at `d` (0 without one)
+fn notch_of(d: &CGRect, screens: &[(CGRect, CGRect, f64)]) -> f64 {
+    screens.iter().find(|(f, _, _)| (f.origin.x - d.origin.x).abs() < 1.0 && (f.origin.y - d.origin.y).abs() < 1.0).map_or(0.0, |s| s.2)
 }
 
 /// A fullscreen app or game on any display
 pub fn fullscreen_app_in_front() -> bool {
     let shown = displays();
-    app_window_frames().iter().any(|w| shown.iter().any(|d| fullscreen_frame(w, d)))
+    let screens = visible_frames();
+    app_window_frames().iter().any(|w| shown.iter().any(|d| fullscreen_frame(w, d, notch_of(d, &screens))))
 }
 
 /// Per display (physical px and scale, as Tauri reports them): is a
@@ -346,10 +355,10 @@ pub fn fullscreen_app_in_front() -> bool {
 /// ones included, and would show through the strip beside the notch, so the
 /// host hides it there (set_visible).
 pub fn fullscreen_on(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
-    fullscreen_on_by(screens, &app_window_frames())
+    fullscreen_on_by(screens, &app_window_frames(), &visible_frames())
 }
 
-fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect]) -> Vec<bool> {
+fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect], frames: &[(CGRect, CGRect, f64)]) -> Vec<bool> {
     screens
         .iter()
         .map(|&(x, y, w, h, scale)| {
@@ -358,7 +367,8 @@ fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect]) -
                 origin: CGPoint { x: x as f64 / s, y: y as f64 / s },
                 size: CGSize { width: w as f64 / s, height: h as f64 / s },
             };
-            windows.iter().any(|w| fullscreen_frame(w, &d))
+            let notch = notch_of(&d, frames);
+            windows.iter().any(|w| fullscreen_frame(w, &d, notch))
         })
         .collect()
 }
@@ -428,6 +438,17 @@ unsafe impl objc2::Encode for CGPoint {
 unsafe impl objc2::Encode for CGSize {
     const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
 }
+/// NSScreen.safeAreaInsets
+#[repr(C)]
+struct NSEdgeInsets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+}
+unsafe impl objc2::Encode for NSEdgeInsets {
+    const ENCODING: objc2::Encoding = objc2::Encoding::Struct("NSEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
+}
 unsafe impl objc2::Encode for CGRect {
     const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
 }
@@ -438,14 +459,15 @@ unsafe extern "C" {
     fn pthread_main_np() -> i32;
 }
 
-/// (frame, visible frame) of every display, in CoreGraphics points (top-left
-/// origin, y down; AppKit's are bottom-left, y up, so they're flipped here)
-fn visible_frames() -> Vec<(CGRect, CGRect)> {
+/// (frame, visible frame, notch strip) of every display, in CoreGraphics
+/// points (top-left origin, y down; AppKit's are bottom-left, y up, so
+/// they're flipped here). The notch strip is safeAreaInsets.top, 0 without one.
+fn visible_frames() -> Vec<(CGRect, CGRect, f64)> {
     extern "C" fn work(out: *mut c_void) {
-        let out = unsafe { &mut *(out as *mut Vec<(CGRect, CGRect)>) };
+        let out = unsafe { &mut *(out as *mut Vec<(CGRect, CGRect, f64)>) };
         *out = visible_frames_here();
     }
-    let mut out: Vec<(CGRect, CGRect)> = Vec::new();
+    let mut out: Vec<(CGRect, CGRect, f64)> = Vec::new();
     unsafe {
         // as in running_apps: no main queue to hop to in a test
         if cfg!(test) || pthread_main_np() != 0 {
@@ -457,7 +479,7 @@ fn visible_frames() -> Vec<(CGRect, CGRect)> {
 }
 
 /// visible_frames' body; main thread only
-fn visible_frames_here() -> Vec<(CGRect, CGRect)> {
+fn visible_frames_here() -> Vec<(CGRect, CGRect, f64)> {
     use objc2::class;
     let mut out = Vec::new();
     unsafe {
@@ -475,6 +497,14 @@ fn visible_frames_here() -> Vec<(CGRect, CGRect)> {
             let screen: &AnyObject = &*screen;
             let frame: CGRect = msg_send![screen, frame];
             let visible: CGRect = msg_send![screen, visibleFrame];
+            // macOS 12 and later
+            let has: bool = msg_send![screen, respondsToSelector: objc2::sel!(safeAreaInsets)];
+            let notch = if has {
+                let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
+                insets.top
+            } else {
+                0.0
+            };
             if i == 0 {
                 primary_h = frame.size.height;
             }
@@ -482,7 +512,7 @@ fn visible_frames_here() -> Vec<(CGRect, CGRect)> {
                 origin: CGPoint { x: r.origin.x, y: primary_h - (r.origin.y + r.size.height) },
                 size: r.size,
             };
-            out.push((flip(frame), flip(visible)));
+            out.push((flip(frame), flip(visible), notch));
         }
     }
     out
@@ -497,7 +527,8 @@ fn visible_frames_here() -> Vec<(CGRect, CGRect)> {
 /// on a MacBook is ~6% of the height, so measured over the whole display a
 /// zoomed window never reached 95%.
 pub fn covered(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
-    covered_by(screens, &app_window_frames(), &visible_frames())
+    let frames: Vec<(CGRect, CGRect)> = visible_frames().into_iter().map(|(f, v, _)| (f, v)).collect();
+    covered_by(screens, &app_window_frames(), &frames)
 }
 
 fn covered_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect], visible: &[(CGRect, CGRect)]) -> Vec<bool> {
@@ -723,16 +754,28 @@ mod tests {
     // An external display to the left, 1x, at a negative origin
     const LEFT: (i32, i32, u32, u32, f64) = (-2560, 0, 2560, 1440, 1.0);
 
+    /// What NSScreen says about BUILT_IN and LEFT
+    fn frames() -> Vec<(CGRect, CGRect, f64)> {
+        vec![(rect(0.0, 0.0, 1920.0, 1243.0), rect(0.0, 38.0, 1920.0, 1205.0), 38.0), (rect(-2560.0, 0.0, 2560.0, 1440.0), rect(-2560.0, 25.0, 2560.0, 1415.0), 0.0)]
+    }
+
     #[test]
     fn fullscreen_under_the_notch() {
         let app = rect(0.0, 38.0, 1920.0, 1205.0); // as measured on a real one
-        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app]), vec![true, false]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app], &frames()), vec![true, false]);
     }
 
     #[test]
     fn fullscreen_without_a_notch() {
         let app = rect(-2560.0, 0.0, 2560.0, 1440.0);
-        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app]), vec![false, true]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app], &frames()), vec![false, true]);
+    }
+
+    #[test]
+    fn a_zoomed_window_without_a_notch_is_not_fullscreen() {
+        // Option + green button with the Dock hidden: under the 25 pt menu bar, down to the bottom
+        let zoomed = rect(-2560.0, 25.0, 2560.0, 1415.0);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[zoomed], &frames()), vec![false, false]);
     }
 
     #[test]
@@ -740,7 +783,7 @@ mod tests {
         let half = rect(0.0, 38.0, 960.0, 1205.0); // tiled left half
         let above_dock = rect(0.0, 38.0, 1920.0, 1100.0); // zoomed, Dock showing
         let small = rect(200.0, 200.0, 800.0, 600.0);
-        assert_eq!(fullscreen_on_by(&[BUILT_IN], &[half, above_dock, small]), vec![false]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN], &[half, above_dock, small], &frames()), vec![false]);
     }
 
     #[test]
@@ -770,8 +813,8 @@ mod tests {
         println!("accessibility_trusted: {}", accessibility_trusted(false));
         // visible_frames() would wait for the main thread, which cargo test
         // doesn't run a loop on; read directly (fine for a one-off check)
-        for (f, v) in visible_frames_here() {
-            println!("display {:?} visible {:?}", (f.origin.x, f.origin.y, f.size.width, f.size.height), (v.origin.x, v.origin.y, v.size.width, v.size.height));
+        for (f, v, notch) in visible_frames_here() {
+            println!("display {:?} visible {:?} notch {notch}", (f.origin.x, f.origin.y, f.size.width, f.size.height), (v.origin.x, v.origin.y, v.size.width, v.size.height));
         }
     }
 }
