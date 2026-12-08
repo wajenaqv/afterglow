@@ -130,7 +130,12 @@ export function startAwake({ invoke, inApp }) {
       let state = "off";
       if (s.error) [title, sub, state] = ["Couldn't keep it awake", s.error, "warn"];
       else if (s.battery) [title, sub, state] = ["Not keeping it awake", `on battery or saving power (${s.reason})`, "warn"];
-      else if (s.held) [title, sub, state] = [`Staying awake: ${s.reason}`, `for ${span(s.minutes)}${s.left != null ? `, ${span(s.left)} left` : ""}`, "on"];
+      else if (s.held) {
+        // how long it lasts first, then how long so far ("for 0 min" read as a duration)
+        const since = s.minutes > 0 ? `on for ${span(s.minutes)}` : "just turned on";
+        const lasts = s.left != null ? `${span(s.left)} left · ` : s.choice === "on" ? "until you turn it off · " : "";
+        [title, sub, state] = [`Staying awake: ${s.reason}`, lasts + since, "on"];
+      }
       if ($("#awake-title").textContent !== title) $("#awake-title").textContent = title;
       if ($("#awake-sub").textContent !== sub) $("#awake-sub").textContent = sub;
       $("#awake-status").dataset.state = state;
