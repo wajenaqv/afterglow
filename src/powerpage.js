@@ -43,7 +43,7 @@ export function startPower({ invoke, inApp }) {
     const n = state.screens.length;
     setText($("#power-title"), state.paused ? "Paused by you" : running === n ? (n > 1 ? `Running on all ${n} monitors` : "Running") : running ? `Running on ${running} of ${n} monitors` : "Paused");
     $("#power-status").dataset.state = running ? "on" : "off";
-    setText($("#pause-now"), state.paused ? "resume" : "pause");
+    setText($("#pause-now"), state.paused ? "click to resume" : "click to pause");
     const cpu = $("#power-cpu");
     cpu.hidden = state.cpu == null;
     if (state.cpu != null) setText(cpu, `using ${state.cpu < 0.1 ? "under 0.1" : state.cpu.toFixed(1)}% of this computer's CPU, this window included`);

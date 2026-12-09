@@ -2110,17 +2110,20 @@ button.small {
 }
 /* a box with a switch is one big control: it lights up under the cursor
    like a checkbox line, and a click anywhere flips it (main.js) */
-.status-line:has(.sl-switch) {
+.status-line:has(.sl-switch),
+.status-line:has(.sl-main) {
   cursor: pointer;
   transition:
     background 0.15s,
     border-color 0.15s;
 }
-.status-line:has(.sl-switch):hover {
+.status-line:has(.sl-switch):hover,
+.status-line:has(.sl-main):hover {
   background: var(--ctl-faint);
   border-color: var(--fg);
 }
-.status-line:has(.sl-switch):hover .sl-switch {
+.status-line:has(.sl-switch):hover .sl-switch,
+.status-line:has(.sl-main):hover .sl-main {
   color: var(--bright);
 }
 .status-line:has(.sl-switch[aria-checked="true"]):hover .sl-switch {

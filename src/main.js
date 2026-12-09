@@ -277,12 +277,13 @@ function standIn(cmd, a) {
 // theme's mark colours (themes.css) ----
 $("#mark").innerHTML = markSvg;
 
-// ---- status lines with an on/off switch: the whole box flips it, like a
-// checkbox line (corners, apps, edge, jobs). The keyboard uses the switch
+// ---- status lines with an on/off switch or one main action (.sl-main:
+// performance's pause): the whole box flips or runs it, like a checkbox
+// line (corners, apps, edge, jobs, performance). The keyboard uses the switch
 // itself; other buttons or links in the box keep their own click. ----
 document.addEventListener("click", (e) => {
   const line = e.target.closest(".status-line");
-  const sw = line?.querySelector(".sl-switch");
+  const sw = line?.querySelector(".sl-switch, .sl-main");
   if (!sw || e.target.closest("button, a, input, select")) return;
   sw.click();
 });
