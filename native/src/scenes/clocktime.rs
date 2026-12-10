@@ -42,6 +42,14 @@ pub fn reference_moment() -> (Moment, f64) {
     (Moment { year: 2026, month: 12, day: 5, weekday: 6, hour: 10, minute: 8, second: 0, ms: 0 }, ms)
 }
 
+/// How far the local clock is ahead of UTC, minutes (the frozen clock's in tests)
+pub fn utc_offset_minutes() -> f64 {
+    let now = Moment::now();
+    // what the local clock shows, as if it were UTC, tells how far it is from UTC
+    let shown = days_from_civil(now.year as i64, now.month as i64, now.day as i64) as f64 * 86400.0 + (now.hour * 3600 + now.minute * 60 + now.second) as f64;
+    ((shown - epoch_ms() / 1000.0) / 900.0).round() * 15.0 // zones are whole quarters of an hour
+}
+
 /// Milliseconds since 1970 (the frozen ones in tests)
 pub fn epoch_ms() -> f64 {
     frozen().map_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0), |f| f.1)

@@ -150,6 +150,13 @@ export const DETAILS = {
     flash: "The whole planet brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  worldmap: {
+    about: "The world at night, drawn from NASA's pictures of the Earth's lights: every lit place a character, the big cities points of white. The lights follow each place's own evening, coming on as its night falls and thinning to specks by day, or they can all stay on. A wide screen shows the whole world; a tall one, the part of it round your time zone.",
+    message: "The app's colour spreads out from a big city through the lights round it, then goes out light by light.",
+    waiting: "Each app lights a whole country in its colour, drawn in rings (which country says nothing about where anyone is). Rest your cursor on it for a moment to mark it seen.",
+    flash: "Every light brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   ink: {
     about: "Colour folded into itself like ink poured into water, or a nebula: a slow plume with bright threads where the folds tighten, among faint stars. It drifts too slowly to see moving, only to notice it has changed. A star inside lights the ink round it; a faint veil hangs far behind.",
     message: "A drop of the app's colour blooms in the folds, then fades.",
@@ -323,6 +330,17 @@ export const WALLPAPERS = [
       { key: "look", label: "light", choices: [["", "rim"], ["lantern", "lantern"], ["crescent", "crescent"]] },
       { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "worldmap",
+    name: "world map",
+    about: "The world's lights at night, as seen from space.",
+    tag: "sky",
+    options: [
+      { key: "lights", label: "lights", choices: [["", "follow the time of day"], ["always", "always on"]] },
+      { key: "tint", label: "palette", choices: [["", "AfterGlow green"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["pink", "purple pink"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },

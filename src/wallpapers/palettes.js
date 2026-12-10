@@ -131,6 +131,18 @@ export const PLANET = {
   green: { a: [0.92, 1.0, 0.96], b: [0.2, 1.0, 0.6] },
 };
 
+// World map: the faint light of thinly lit land (dim), the light of dense
+// regions (land) and the white of city centres (city). grey and pink fade
+// down the map instead, from the north (top) to the south (bottom).
+// green is the default and the brand's own: --dim, --fg and a near-white
+export const WORLDMAP = {
+  green: { dim: [0.3, 0.56, 0.43], land: [0.2, 1.0, 0.6], city: [0.92, 1.0, 0.96] },
+  cool: { dim: [0.14, 0.14, 0.7], land: [0.25, 0.85, 1.0], city: [0.92, 1.0, 1.0] },
+  warm: { dim: [0.55, 0.3, 0.08], land: [1.0, 0.8, 0.4], city: [1.0, 0.98, 0.9] },
+  grey: { top: [0.9, 0.94, 1.0], bottom: [0.62, 0.68, 0.8], city: [1.0, 1.0, 1.0] },
+  pink: { top: [1.0, 0.5, 0.72], bottom: [0.5, 0.36, 1.0], city: [1.0, 0.9, 0.82] },
+};
+
 // Ink: the plume (violet body, magenta, teal, gold where the folds turn), the
 // light inside it (core) and the far veil behind. bluegold and red are its own
 export const INK = {
