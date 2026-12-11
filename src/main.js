@@ -194,9 +194,17 @@ function standIn(cmd, a) {
     case "set_jobs":
       s.jobs = a.jobs;
       return save();
-    case "set_deskpet":
-      s.deskpet = a.deskpet;
-      return save();
+    case "set_deskpet": {
+      // deskpet.rs keep_clear, in short: never a corner that holds something else
+      const m = layoutOf(s);
+      const free = (c) => !m[c];
+      const across = a.deskpet.corner.endsWith("-right") ? a.deskpet.corner.replace("-right", "-left") : a.deskpet.corner.replace("-left", "-right");
+      const corner = [a.deskpet.corner, across, "bottom-right", "bottom-left", "top-right", "top-left"].find(free);
+      if (a.deskpet.on && !corner) throw "every corner holds something: free one in Settings → corners";
+      s.deskpet = a.deskpet.on ? { ...a.deskpet, corner } : a.deskpet;
+      save();
+      return s.deskpet;
+    }
     case "try_job":
     case "forget_job":
       return null;
@@ -231,6 +239,11 @@ function standIn(cmd, a) {
         else s.clock.corner = other;
       }
       s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing")) };
+      // DeskPet makes room (deskpet.rs keep_clear): a free corner, or off when there is none
+      if (s.deskpet?.on && layoutOf(s)[s.deskpet.corner]) {
+        const free = ["bottom-right", "bottom-left", "top-right", "top-left"].find((c) => !layoutOf(s)[c]);
+        s.deskpet = free ? { ...s.deskpet, corner: free } : { ...s.deskpet, on: false };
+      }
       save();
       return layoutOf(s);
     }
@@ -843,7 +856,7 @@ async function load() {
   edgePage.show(saved.edge);
   playingPage.show(saved.now_playing);
   cornersPage.show(saved);
-  jobsPage.show(saved.jobs, saved.deskpet);
+  jobsPage.show(saved.jobs, saved.deskpet, Object.keys(layoutOf(saved)).filter((c) => layoutOf(saved)[c]));
   showPausing(saved);
   $("#autostart").checked = await invoke("autostart_state");
   if (first) {

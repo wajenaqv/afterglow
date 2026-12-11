@@ -387,12 +387,15 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
         let mut m = layout(&s);
         place(&mut m, &corner, &thing);
         apply(&mut s, &m);
+        // DeskPet makes room for whatever was put in its corner
+        crate::deskpet::keep_clear(&mut s);
         (s.clone(), layout(&s))
     };
     settings::save(&app, &snapshot);
     host::emit_to_walls(&app, "clock", snapshot.clock.clone());
     host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
     host::emit_to_walls(&app, "hover", snapshot.hover.clone());
+    crate::deskpet::emit(&app);
     crate::nowplaying::nudge(&app);
     crate::calendar::nudge(&app);
     crate::alog!("afterglow: corners: {m:?}");

@@ -123,6 +123,13 @@ states; the job endpoint already carries them.
 - One corner, user's choice; bottom corner by default, clear of the
   taskbar like the existing corner marks. Per-monitor choice in v1 or
   later: **open**.
+- Never shares a corner: where the clock, the now-playing card or a hover
+  corner already is, the pet sits in a free corner instead, and with none
+  free it stays off. Settings greys those corners out.
+- A finished job is cheered for a few seconds and a failed one droops for
+  a few, then that pet leaves; the job still counts as waiting until seen.
+- On a paused monitor (behind windows, or paused by you) the pet holds its
+  pose: it is drawn again only when a job changes.
 - Alive but calm: occasional idle animation, reacts to cursor resting
   nearby, respects quiet mode by actually going quiet. The "no flash
   bang" rule applies double. Animation budget matters for battery.

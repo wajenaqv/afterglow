@@ -233,6 +233,7 @@ fn tidy(mut s: Settings) -> Settings {
     s.jobs = s.jobs.tidy();
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
     s.deskpet = s.deskpet.clone().tidy();
+    crate::deskpet::keep_clear(&mut s);
     if !is_known(&s.wallpaper) {
         s.wallpaper = Settings::default().wallpaper;
     }

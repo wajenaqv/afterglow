@@ -131,6 +131,12 @@ fn flag_of(v: &Value, key: &str, into: &mut bool) {
         *into = b;
     }
 }
+/// Did the app's state change in anything but DeskPet's jobs? (their
+/// seconds differ at every look, and only the pet shows them)
+fn changed_but_jobs(old: Option<&Value>, new: &Value) -> bool {
+    let (Some(old), Some(new)) = (old.and_then(Value::as_object), new.as_object()) else { return true };
+    old.len() != new.len() || new.iter().any(|(key, v)| key != "jobs" && old.get(key) != Some(v))
+}
 
 /// Settings → clock (extras.rs Clock)
 pub struct ClockCfg {
@@ -403,7 +409,12 @@ impl Overlay {
                     if let Some(sp) = self.spots.get_mut(i) {
                         sp.corner.answered(n, &value, i, &self.shared, now);
                     }
-                    self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
+                    // DeskPet asks every second: the marks are made again only when
+                    // something they show changed, or a paused monitor would be
+                    // drawn again each time
+                    if changed_but_jobs(self.state.as_ref(), &value) {
+                        self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
+                    }
                     self.state = Some(value);
                 }
                 Answer::Said(i, n, said) => {
@@ -460,7 +471,7 @@ impl Overlay {
                 corners::Wants::Act(n, action) => Ask::Act(i, n, action),
             });
         }
-        changed |= sp.pet.frame(&mut tools, s, view, state, now, colours);
+        changed |= sp.pet.frame(&mut tools, s, view, state, paused, now, colours);
         let card = sp.card.frame(&mut tools, s, &self.music, view, cursor, now, dt);
         changed |= card.changed;
         if card.toggle {
@@ -543,5 +554,47 @@ impl Overlay {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
         }
         self.quads.draw_cpu(out, &items);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_jobs_changing_is_no_change_for_the_marks() {
+        let a = json!({ "quiet": false, "waiting": 2, "jobs": [{ "name": "build", "state": "running", "secs": 4 }] });
+        let later = json!({ "quiet": false, "waiting": 2, "jobs": [{ "name": "build", "state": "running", "secs": 5 }] });
+        let quiet = json!({ "quiet": true, "waiting": 2, "jobs": [] });
+        assert!(!changed_but_jobs(Some(&a), &later));
+        assert!(changed_but_jobs(Some(&a), &quiet));
+        // the first answer, and one with a key more, count as changed
+        assert!(changed_but_jobs(None, &a));
+        assert!(changed_but_jobs(Some(&a), &json!({ "quiet": false, "waiting": 2, "jobs": [], "paused": true })));
+    }
+
+    /// DeskPet types and blinks, but not on a paused monitor (behind
+    /// windows, or paused by you): that one is drawn again only when a job
+    /// changes
+    #[test]
+    fn a_paused_monitor_is_not_drawn_again_for_the_pets_blinking() {
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), Box::new(|a| Ok(a.to_string())), Box::new(|| {}));
+        o.event("deskpet", &json!({ "on": true, "pet": "cat", "corner": "bottom-right" }), 0.0);
+        let jobs = |state: &str| json!({ "waiting": 0, "quiet": false, "jobs": [{ "name": "build", "state": state, "secs": 3, "ran": 0 }] });
+        o.set_state(jobs("running"));
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let draws = |o: &mut Overlay, from: f64, paused: bool| (1..=20).filter(|k| o.frame(None, 0, view, None, false, paused, from + *k as f64 * 0.1)).count();
+        assert!(o.frame(None, 0, view, None, false, false, 10.0), "no pet drawn");
+        // running: it types, a new frame every 0.38 s
+        assert!(draws(&mut o, 10.0, false) >= 4, "the pet doesn't move");
+        // paused: the pose holds for as long as nothing changes
+        assert_eq!(draws(&mut o, 12.0, true), 0, "a paused monitor was drawn again");
+        // a job that needs you still shows, once
+        o.set_state(jobs("needs"));
+        assert!(o.frame(None, 0, view, None, false, true, 14.1), "the change didn't show");
+        assert_eq!(draws(&mut o, 14.1, true), 0);
+        // and it moves again when the monitor shows
+        assert!(draws(&mut o, 16.1, false) >= 2);
     }
 }

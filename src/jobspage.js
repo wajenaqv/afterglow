@@ -4,6 +4,7 @@
 
 import { esc } from "./appspage.js";
 import { attempt } from "./powerpage.js";
+import { layoutOf } from "./cornerspage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const DEFAULTS = { on: false, awake: true, after: 30 };
@@ -44,6 +45,8 @@ export function startJobs({ invoke, inApp }) {
   const helper = /Mac/.test(navigator.userAgent) ? HELPERS.sh : HELPERS.powershell;
   let cfg = { ...DEFAULTS };
   let pet = { ...PET_DEFAULTS };
+  // the corners that hold the clock, the card or a hover corner: the pet never shares one (deskpet.rs keep_clear)
+  let taken = [];
   let claude = "off";
   let changedAt = -Infinity;
   let drawn = "";
@@ -54,6 +57,7 @@ export function startJobs({ invoke, inApp }) {
   function paint() {
     $("#pet-on").checked = pet.on;
     $("#pet-species").value = pet.pet;
+    for (const o of $("#pet-corner").options) o.disabled = taken.includes(o.value) && o.value !== pet.corner;
     $("#pet-corner").value = pet.corner;
     $("#jobs-awake").checked = cfg.awake;
     $("#jobs-after").value = String(cfg.after);
@@ -95,7 +99,10 @@ export function startJobs({ invoke, inApp }) {
     const before = pet;
     pet = { ...pet, ...next };
     paint();
-    attempt(invoke("set_deskpet", { deskpet: pet }), () => ((pet = before), paint()), note);
+    // what comes back is what was saved: a pet switched on in a taken corner sits in a free one
+    attempt(invoke("set_deskpet", { deskpet: pet }), () => ((pet = before), paint()), note).then((saved) => {
+      if (saved) ((pet = { ...PET_DEFAULTS, ...saved }), paint());
+    });
   }
   $("#pet-on").addEventListener("change", (e) => changePet({ on: e.target.checked }));
   $("#pet-species").addEventListener("change", (e) => changePet({ pet: e.target.value }));
@@ -135,14 +142,26 @@ export function startJobs({ invoke, inApp }) {
       if (inApp) note.textContent = String(e);
     }
   }
+  // the corners page may have moved things (and the pet with them) since this page was last open
+  async function readCorners() {
+    if (page.hidden || performance.now() - changedAt < 1000) return;
+    try {
+      const s = await invoke("get_settings");
+      taken = Object.keys(layoutOf(s)).filter((c) => layoutOf(s)[c]);
+      pet = { ...PET_DEFAULTS, ...(s.deskpet ?? {}) };
+      paint();
+    } catch {}
+  }
   setInterval(refresh, 2000);
   document.addEventListener("page-shown", refresh);
+  document.addEventListener("page-shown", readCorners);
 
   return {
-    show(saved, savedPet) {
+    show(saved, savedPet, takenCorners = []) {
       if (performance.now() - changedAt < 1000) return;
       cfg = { ...DEFAULTS, ...(saved ?? {}) };
       pet = { ...PET_DEFAULTS, ...(savedPet ?? {}) };
+      taken = takenCorners;
       paint();
       refresh();
     },

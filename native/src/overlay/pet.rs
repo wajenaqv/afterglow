@@ -27,8 +27,10 @@ const EDGE_BOTTOM: f32 = 72.0; // clear of a taskbar
 const CAP: usize = 4;
 /// A finished job that ran at least this long earns a dance, not just a cheer
 const DANCE_AFTER: u64 = 120;
-/// How long a finish is celebrated before the pet settles
+/// How long a finish is celebrated before its pet leaves
 const CHEER: u64 = 6;
+/// How long a failure droops before its pet leaves
+const DROOP: u64 = 8;
 
 const AMBER: Rgb = [255.0, 180.0, 50.0];
 const GREEN: Rgb = [51.0, 255.0, 153.0];
@@ -87,6 +89,17 @@ impl Job {
             _ => Mood::Working,
         }
     }
+    /// Has a pet in the party? Work in flight and a job asking for you
+    /// always; a finished or failed one only for a few seconds, then its pet
+    /// leaves (the app keeps such a job for hours, until its light is seen:
+    /// the pet would cheer all that time). It still counts as waiting.
+    fn on_show(&self) -> bool {
+        match self.state.as_str() {
+            "done" => self.secs < CHEER,
+            "failed" => self.secs < DROOP,
+            _ => true,
+        }
+    }
 }
 
 /// The species, in guest order. The chosen pet leads; guests follow this
@@ -106,7 +119,7 @@ fn party_order(main: &str) -> Vec<&'static str> {
 fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
     match (species, mood) {
         ("duck", Mood::Idle) => &["   __    \n<(o )___ \n ( ._>  /\n  `----' ", "   __    \n<(- )___ \n ( ._>  /\n  `----' "],
-        ("duck", Mood::Working) => &["   __        \n<(o )___     \n ( ._>  /[__]\n  `----'     ", "   __         \n<(o )___      \n ( ._>  / [__]\n  `----'      "],
+        ("duck", Mood::Working) => &["   __         \n<(o )___      \n ( ._>  /[__] \n  `----'      ","   __         \n<(o )___      \n ( ._>  / [__]\n  `----'      "],
         ("duck", Mood::Needs) => &["   __  ? \n<(O )___ \n ( ._>  /\n  `----' ", "   __   ?\n<(O )___ \n ( ._>  /\n  `----' "],
         ("duck", Mood::Done) => &[" \\  __  /  \n  <(o )___ \n   ( ._>  /\n    `----' ", "  \\ __ /   \n  <(^ )___ \n   ( ._>  /\n    `----' "],
         ("duck", Mood::Dance) => &[
@@ -199,6 +212,8 @@ pub struct Pet {
     at: (f32, f32),
     /// what the picture was made for: redrawn only when this changes
     made: String,
+    /// the animation's own time: it stands still while the monitor is paused
+    clock: f64,
 }
 
 impl Pet {
@@ -207,15 +222,21 @@ impl Pet {
     }
 
     /// Move along. `state` is the app's hover state (jobs, waiting, quiet).
-    /// True when the picture changed.
-    pub fn frame(&mut self, t: &mut Tools, s: &Shared, view: View, state: Option<&Value>, now: f64, wall: [Rgb; 2]) -> bool {
+    /// True when the picture changed. On a paused monitor (behind windows,
+    /// or paused by you) the pet holds its pose, so the monitor is drawn
+    /// again only when a job changes, not for every blink.
+    pub fn frame(&mut self, t: &mut Tools, s: &Shared, view: View, state: Option<&Value>, paused: bool, now: f64, wall: [Rgb; 2]) -> bool {
         let cfg: &PetCfg = &s.pet;
         if !cfg.on {
             let had = self.pic.take().is_some();
             self.made.clear();
             return had;
         }
+        if !paused {
+            self.clock = now;
+        }
         let (jobs, waiting, quiet) = read_state(state);
+        let jobs: Vec<Job> = jobs.into_iter().filter(Job::on_show).collect();
         // the party: one pet per job, the main pet alone when there are none
         let order = party_order(&cfg.pet);
         let shown = jobs.len().clamp(1, CAP);
@@ -233,7 +254,7 @@ impl Pet {
         }
         let say = bubble(&jobs, waiting, quiet);
         // each pet steps through its frames at its own tempo
-        let steps: Vec<usize> = party.iter().map(|(_, m)| (now / m.tempo()) as usize).collect();
+        let steps: Vec<usize> = party.iter().map(|(_, m)| (self.clock / m.tempo()) as usize).collect();
         let key = format!("{}|{}|{}|{:?}|{:?}|{}|{}", cfg.pet, cfg.corner, say, party, steps, extra, view.d);
         if key == self.made && self.pic.is_some() {
             return false;
@@ -315,12 +336,17 @@ mod tests {
     fn every_frame_is_pure_ascii_in_a_fixed_grid() {
         for species in SPECIES {
             for mood in [Mood::Idle, Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep] {
-                for frame in frames(species, mood) {
+                let sheet = frames(species, mood);
+                for frame in sheet {
                     assert!(frame.is_ascii(), "{species} {mood:?} has non-ASCII: {frame:?}");
                     let widths: Vec<usize> = frame.lines().map(|l| l.len()).collect();
                     assert_eq!(widths.len(), 4, "{species} {mood:?} is not 4 rows");
                     assert!(widths.iter().all(|w| *w == widths[0]), "{species} {mood:?} rows differ: {widths:?}");
                 }
+                // and one width for every frame of a mood: in a right-hand
+                // corner a wider frame would push the pet sideways as it moves
+                let wide: Vec<usize> = sheet.iter().map(|f| f.lines().next().map_or(0, |l| l.len())).collect();
+                assert!(wide.iter().all(|w| *w == wide[0]), "{species} {mood:?} frames differ in width: {wide:?}");
             }
         }
     }
@@ -351,5 +377,18 @@ mod tests {
         // the dance is rationed: it settles after the cheer window
         assert_eq!(job("build", "done", CHEER, 300).mood(), Mood::Done);
         assert_eq!(job("build", "needs", 99, 0).mood(), Mood::Needs);
+    }
+
+    #[test]
+    fn a_finished_or_failed_job_leaves_after_a_few_seconds() {
+        // the app keeps a finished job until its light is seen, for hours
+        assert!(job("deploy", "done", CHEER - 1, 300).on_show());
+        assert!(!job("deploy", "done", CHEER, 300).on_show());
+        assert!(!job("deploy", "done", 7200, 300).on_show());
+        assert!(job("lint", "failed", DROOP - 1, 60).on_show());
+        assert!(!job("lint", "failed", DROOP, 60).on_show());
+        // work in flight and a job asking for you stay, however long
+        assert!(job("build", "running", 7200, 0).on_show());
+        assert!(job("tests", "needs", 7200, 0).on_show());
     }
 }
