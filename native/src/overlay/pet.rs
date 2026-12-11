@@ -142,7 +142,7 @@ fn party_order(main: &str) -> Vec<&'static str> {
 }
 
 /// Frame sheets: a few lines of pure ASCII per frame, every line the same
-/// width. Adding a species is one more arm here.
+/// width, and one height per species. Adding a species is one more arm here.
 fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
     match (species, mood) {
         ("duck", Mood::Idle) => &["   __    \n<(o )___ \n ( ._>  /\n  `----' ", "   __    \n<(- )___ \n ( ._>  /\n  `----' "],
@@ -181,15 +181,40 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
         ],
         ("robot", Mood::Failed) => &["  [x_x]  \n  /|_|\\  \n   | |   \n  _| |_  ", "  [x_x]  \n  \\|_|/  \n   | |   \n  _| |_  "],
         ("robot", Mood::Sleep) => &["  [-_-] z \n  /|_|\\ z \n   | |    \n  _| |_   ", "  [-_-]  z\n  /|_|\\   \n   | |    \n  _| |_   "],
-        // aftey, a glowing orb: it floats (the row under it is empty) with a halo of specks that
-        // breathes, its middle says how things are, and it comes down to the ground to sleep or fail
-        ("aftey", Mood::Idle) => &[" . .-. . \n: ( o ) :\n ' `-' ' \n         ", "   .-.   \n. ( o ) .\n   `-'   \n         "],
-        ("aftey", Mood::Working) => &["   .-.   \n. ( - ) .\n   `-'   \n         ", "   .-.   \n. ( \\ ) .\n   `-'   \n         ", "   .-.   \n. ( | ) .\n   `-'   \n         ", "   .-.   \n. ( / ) .\n   `-'   \n         "],
-        ("aftey", Mood::Needs) => &["   .-. ? \n: ( ! ) :\n   `-'   \n         ", "   .-.  ?\n. ( ! ) .\n   `-'   \n         "],
-        ("aftey", Mood::Done) => &[" \\ .-. / \n- ( ^ ) -\n / `-' \\ \n         ", "   .-.   \n: ( ^ ) :\n   `-'   \n         "],
-        ("aftey", Mood::Dance) => &[" *  .-.    \n \\ ( ^ ) / \n    `-'    \n           ", "         * \n    .-.    \n / ( ^ ) \\ \n    `-'    ", "    .-.  * \n / ( ^ ) \\ \n    `-'    \n           ", " *         \n    .-.    \n \\ ( ^ ) / \n    `-'    "],
-        ("aftey", Mood::Failed) => &["         \n   .-.   \n  ( x )  \n   `-'   "],
-        ("aftey", Mood::Sleep) => &["       z \n   .-. z \n  ( - )  \n   `-'   ", "        z\n   .-.   \n  ( - )  \n   `-'   "],
+        // aftey, a glowing orb, six rows tall where the others are four: its light breathes between
+        // the specks inside it and the halo round it, its middle says how things are (a spinner while
+        // working), it floats (the row under it is empty) and comes down to the ground to sleep or fail
+        ("aftey", Mood::Idle) => &[
+            "     .---.     \n   .' .:. `.   \n . | :(o): | . \n   `. ':' .'   \n     `---'     \n               ",
+            " .   .---.   . \n   .'     `.   \n : |  (o)  | : \n   `.     .'   \n '   `---'   ' \n               ",
+        ],
+        ("aftey", Mood::Working) => &[
+            "     .---.     \n   .'  .  `.   \n . |  (-)  | . \n   `.  '  .'   \n     `---'     \n               ",
+            "     .---.     \n   .'  .  `.   \n . |  (\\)  | . \n   `.  '  .'   \n     `---'     \n               ",
+            "     .---.     \n   .'  .  `.   \n . |  (|)  | . \n   `.  '  .'   \n     `---'     \n               ",
+            "     .---.     \n   .'  .  `.   \n . |  (/)  | . \n   `.  '  .'   \n     `---'     \n               ",
+        ],
+        ("aftey", Mood::Needs) => &[
+            " .   .---.   ? \n   .' .:. `.   \n : | :(!): | : \n   `. ':' .'   \n '   `---'   ' \n               ",
+            "     .---.    ?\n   .'     `.   \n . |  (!)  | . \n   `.     .'   \n     `---'     \n               ",
+        ],
+        ("aftey", Mood::Done) => &[
+            "  \\  .---.  /  \n   .'     `.   \n - |  (^)  | - \n   `.     .'   \n  /  `---'  \\  \n               ",
+            " .   .---.   . \n   .' .:. `.   \n : | :(^): | : \n   `. ':' .'   \n '   `---'   ' \n               ",
+        ],
+        ("aftey", Mood::Dance) => &[
+            " *   .---.     \n   .'     `.   \n \\ |  (^)  | / \n   `.     .'   \n     `---'     \n               ",
+            "             * \n     .---.     \n   .'     `.   \n / |  (^)  | \\ \n   `.     .'   \n     `---'     ",
+            "     .---.   * \n   .'     `.   \n / |  (^)  | \\ \n   `.     .'   \n     `---'     \n               ",
+            " *             \n     .---.     \n   .'     `.   \n \\ |  (^)  | / \n   `.     .'   \n     `---'     ",
+        ],
+        ("aftey", Mood::Failed) => &[
+            "               \n     .---.     \n   .'     `.   \n   |  (x)  |   \n   `.     .'   \n     `---'     ",
+        ],
+        ("aftey", Mood::Sleep) => &[
+            "             z \n     .---.   z \n   .'     `.   \n   |  (-)  |   \n   `.     .'   \n     `---'     ",
+            "              z\n     .---.     \n   .'     `.   \n   |  (-)  |   \n   `.     .'   \n     `---'     ",
+        ],
         // the cat (and anything unknown): blush cheeks, > w <, ( u u ) paws
         (_, Mood::Working) => &["  /\\_/\\     \n (=o.o=)~   \n  > w <     \n ( u u )[__]", "  /\\_/\\     \n (=o.o=)~   \n  > w <     \n (uu  )[__] "],
         (_, Mood::Needs) => &["  /\\_/\\  ? \n (=O.O=)~  \n  > w <    \n ( u u )   ", "  /\\_/\\   ?\n (=O.O=)~  \n  > w <    \n ( u u )   "],
@@ -391,7 +416,9 @@ impl Pet {
                 sheet[step % sheet.len()].lines().collect()
             })
             .collect();
-        for r in 0..4 {
+        // they stand on the same ground: a shorter pet has empty rows above it
+        let tall = rows.iter().map(Vec::len).max().unwrap_or(0);
+        for r in 0..tall {
             let mut runs = Vec::new();
             for (i, pet_rows) in rows.iter().enumerate() {
                 if i > 0 {
@@ -400,7 +427,9 @@ impl Pet {
                 let (species, mood, _, drains) = party[i];
                 // under a resting cursor a finished pet's colour drains into the wallpaper's
                 let colour = if drains { mix(mood.colour(wall[0]), wall[0], drained as f32 / 4.0) } else { mood.colour(wall[0]) };
-                runs.push(Run::new(pet_rows.get(r).copied().unwrap_or("").to_string(), colour, 0.95).glow(colour, glow_of(species)));
+                let above = tall - pet_rows.len();
+                let text = if r >= above { pet_rows[r - above].to_string() } else { " ".repeat(pet_rows.first().map_or(0, |row| row.len())) };
+                runs.push(Run::new(text, colour, 0.95).glow(colour, glow_of(species)));
             }
             lines.push(Line { px, h: line_h, gap: 0.0, bold: false, runs });
         }
@@ -459,7 +488,8 @@ mod tests {
                 for frame in sheet {
                     assert!(frame.is_ascii(), "{species} {mood:?} has non-ASCII: {frame:?}");
                     let widths: Vec<usize> = frame.lines().map(|l| l.len()).collect();
-                    assert_eq!(widths.len(), 4, "{species} {mood:?} is not 4 rows");
+                    let tall = if species == "aftey" { 6 } else { 4 };
+                    assert_eq!(widths.len(), tall, "{species} {mood:?} is not {tall} rows");
                     assert!(widths.iter().all(|w| *w == widths[0]), "{species} {mood:?} rows differ: {widths:?}");
                 }
                 // and one width for every frame of a mood: in a right-hand

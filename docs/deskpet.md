@@ -133,7 +133,8 @@ states; the job endpoint already carries them.
 - Show: always, or only while the cursor is in the pet's corner (it comes
   after half a second and goes a second after the cursor leaves, like the
   corner clock).
-- Aftey: a fifth pet, a glowing orb. It floats with a halo of specks that
+- Aftey: a fifth pet, a glowing orb, six rows tall where the others are
+  four (the others stand beside it on the same ground). It floats with a halo of specks that
   breathes, its middle says how things are (a spinner while working, !
   when a job needs you, ^ done, x failed), and it comes down to the
   ground to sleep or fail.
