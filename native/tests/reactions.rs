@@ -10,7 +10,7 @@
 //!   count     30 waiting: the jellies' wallpapers show more jellies
 //!
 //! Needs a graphics adapter (AFTERGLOW_GPU=software for the software one);
-//! without one it says so and passes. AFTERGLOW_SCENE=name tests one wallpaper.
+//! without one it says so and passes. AFTERGLOW_SCENE=name tests one wallpaper (or several: name,name).
 //! Run: cargo test --profile pictures --test reactions -- --nocapture
 
 mod common;

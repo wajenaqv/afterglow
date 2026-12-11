@@ -23,10 +23,18 @@ pub fn device() -> Option<Headless> {
     }
 }
 
-/// The wallpapers to test: all, or AFTERGLOW_SCENE=name
+/// The wallpapers to test: all of them, or the ones AFTERGLOW_SCENE names
+/// (one name, or several with commas between them: CI names a short list)
 pub fn scenes_to_test() -> Vec<&'static scenes::Scene> {
-    let only = std::env::var("AFTERGLOW_SCENE").ok();
-    scenes::ALL.iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)).collect()
+    let Ok(only) = std::env::var("AFTERGLOW_SCENE") else {
+        return scenes::ALL.iter().collect();
+    };
+    let names: Vec<&str> = only.split(',').map(str::trim).collect();
+    for name in &names {
+        // a misspelt name would quietly test less
+        assert!(scenes::ALL.iter().any(|s| s.name == *name), "AFTERGLOW_SCENE names no wallpaper: {name}");
+    }
+    scenes::ALL.iter().filter(|s| names.contains(&s.name)).collect()
 }
 
 /// Options that keep a run repeatable: the big jelly's hue is random otherwise,

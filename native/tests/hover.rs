@@ -115,10 +115,17 @@ fn resting_on_a_waiting_app_marks_it_seen_on_the_cpu_renderer() {
 
 /// Every wallpaper on one path (the graphics card `h`, or the CPU's when None)
 fn check(h: Option<&Headless>, path: &str) {
+    // AFTERGLOW_SCENE: one wallpaper, or several with commas between them
+    // (CI names a short list); without it, every wallpaper
     let only = std::env::var("AFTERGLOW_SCENE").ok();
+    let names: Option<Vec<&str>> = only.as_deref().map(|o| o.split(',').map(str::trim).collect());
+    for name in names.iter().flatten() {
+        // a misspelt name would quietly test less
+        assert!(scenes::ALL.iter().any(|s| s.name == *name), "AFTERGLOW_SCENE names no wallpaper: {name}");
+    }
     let mut problems = Vec::new();
     let mut tried = Vec::new();
-    for scene in scenes::ALL.iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)) {
+    for scene in scenes::ALL.iter().filter(|s| names.as_ref().is_none_or(|n| n.contains(&s.name))) {
         if h.is_none() && scene.make_cpu(Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }, &Opts::new()).is_none() {
             continue; // no CPU version (with its default options) yet
         }

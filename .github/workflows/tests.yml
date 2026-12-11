@@ -5,6 +5,16 @@ name: tests
 # the Mac runs the unit tests and the hover test (which skips itself when the
 # runner has no Metal device). The app's own unit tests run in build.yml.
 # CONTRIBUTING.md ("Running the tests") lists every test command.
+#
+# The hover and reaction tests take a short list of wallpapers here, one for
+# each kind of renderer (drawing every wallpaper on the software adapter took
+# close to an hour). Every wallpaper is tested by running them on your own
+# computer: bun run test:logic and bun run test:reactions. The picture tests
+# still cover every wallpaper: they are quick.
+
+env:
+  # jellies, sheen, glow, night scene, CPU-laid cells, real lines, the clock
+  AFTERGLOW_SCENE: jellyfish,satin,shimmer,radar,worldmap,blackhole,clock
 
 on:
   push:
@@ -17,9 +27,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
+  # The Windows tests run side by side, a runner each, so the whole run takes
+  # as long as the slowest of them.
+
+  # the unit tests and layer 4: every wallpaper's stills against the references
+  pictures:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       # the software adapter: the runner has no graphics card
       AFTERGLOW_GPU: software
@@ -41,10 +55,6 @@ jobs:
       - name: unit tests (native)
         run: cargo test --manifest-path native/Cargo.toml --lib --locked
 
-      # layer 2: every wallpaper's hover test on a simulated clock
-      - name: hover tests
-        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test hover -- --nocapture
-
       # layer 4 on the CPU renderer, each still also drawn on the software
       # adapter and compared with it; known failures listed in the file
       - name: picture tests (CPU)
@@ -53,10 +63,6 @@ jobs:
       # layer 4 on the GPU renderer (the software adapter)
       - name: picture tests (GPU, software adapter)
         run: cargo run --manifest-path native/Cargo.toml --profile pictures --locked --bin pictures -- --renderer gpu --known test-references/known-gpu-software.txt --lenient --out native/target/pictures-gpu
-
-      # layer 5
-      - name: reaction tests
-        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test reactions -- --test-threads 1 --nocapture
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always()
@@ -67,6 +73,56 @@ jobs:
             native/target/pictures-gpu/
           if-no-files-found: ignore
           retention-days: 14
+
+  # layer 2: the hover test on a simulated clock (the short list)
+  hover:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # the software adapter: the runner has no graphics card
+      AFTERGLOW_GPU: software
+      # the hover and reaction tests look for the cursor spot every 16 px, not 6-8 (WARP is slow)
+      AFTERGLOW_PROBE_STEP: "16"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          shared-key: tests-windows-hover
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: hover tests
+        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test hover -- --nocapture
+
+  # layer 5: messages, waiting apps, flashes and echo (the short list)
+  reactions:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # the software adapter: the runner has no graphics card
+      AFTERGLOW_GPU: software
+      # the hover and reaction tests look for the cursor spot every 16 px, not 6-8 (WARP is slow)
+      AFTERGLOW_PROBE_STEP: "16"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          shared-key: tests-windows-reactions
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: reaction tests
+        run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test reactions -- --test-threads 1 --nocapture
 
   # the Settings window in headless Chrome against its browser stand-in:
   # every page shows, every choice takes, no script errors

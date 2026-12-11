@@ -66,14 +66,15 @@ jobs:
         working-directory: native
         run: cargo test --lib --locked
       # The app tests on macOS (WS10-7), as far as a runner with no screen goes:
-      # native's integration tests (hover, reactions: they skip themselves
-      # without a graphics device) and its programs (the test program, the
-      # picture runner) built and tested too, and the Mac test kit parses.
-      # The rest runs on a Mac: scripts/macos/native-check.sh
-      - name: test (native, every target, macOS)
+      # native's integration tests (hover, reactions) and its programs (the
+      # test program, the picture runner) are built here, so they keep
+      # compiling on a Mac, but not run: tests.yml runs the hover test on a
+      # Mac, and running them all here took 50 minutes. The Mac test kit
+      # parses. The rest runs on a Mac: scripts/macos/native-check.sh
+      - name: build the tests (native, every target, macOS)
         if: runner.os == 'macOS'
         working-directory: native
-        run: cargo test --locked --all-targets -- --test-threads 1
+        run: cargo test --locked --all-targets --no-run
       - name: check the Mac test kit
         if: runner.os == 'macOS'
         run: bash -n scripts/macos/native-check.sh
