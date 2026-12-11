@@ -9,6 +9,7 @@
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
 //   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude;
+//                 agents.rs connect_agent; petpop.rs try_petpop
 //   deskpet.rs    set_deskpet (petpage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
@@ -202,12 +203,16 @@ function standIn(cmd, a) {
       return s.deskpet;
     case "try_job":
     case "forget_job":
+    case "try_petpop":
       return null;
+    case "connect_agent":
+      s.agents = { ...s.agents, [a.agent]: a.on };
+      return save();
     case "connect_claude":
       s.claude = a.on;
       return save();
     case "jobs_state":
-      return { claude: s.claude ? "on" : "off", jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
+      return { claude: s.claude ? "on" : "off", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
     case "set_edge":
       s.edge = a.edge;
       return save();

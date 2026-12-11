@@ -287,6 +287,11 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
         signals::dismiss_lantern(app, format!("{}{id}", crate::jobs::PREFIX));
         return Ok(String::new());
     }
+    // DeskPet: the pet was clicked, so its job's window comes forward
+    if let Some(id) = action.strip_prefix("job-open:") {
+        crate::jobs::open(&app, id);
+        return Ok(String::new());
+    }
     crate::alog!("afterglow: hover corner: {action}");
     match action.as_str() {
         "quiet" => {

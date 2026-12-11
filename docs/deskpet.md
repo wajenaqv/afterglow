@@ -142,6 +142,26 @@ states; the job endpoint already carries them.
   ground to sleep or fail.
 - On a paused monitor (behind windows, or paused by you) the pet holds its
   pose: it is drawn again only when a job changes.
+- **A question nobody answers** (an idea from Dot Buddy): when a job has
+  needed you for 45 seconds, the pet steps out of the wallpaper and shows
+  above your windows for 10 seconds, in its own corner of the monitor the
+  cursor is on, in a dark box so it reads over anything. Again 90 seconds
+  later, three times at most for one question, then it gives up. Not
+  while that job's own window is in front (you're looking at it), over a
+  fullscreen app, while AfterGlow is paused by hand or quiet, in Do Not
+  Disturb (with its switch on), while OLED care rests the screen, or
+  while nobody is at the computer; a question that came due meanwhile
+  steps out when you're back. It goes back in as soon as the question is
+  answered. An option of the pet (Settings → corners → desk pet), on by
+  default, with a "try it". Windows only for now.
+- **Click a pet** (on the desktop, or when it has stepped out) and its
+  job's window comes forward, un-minimised; a question or a finished job
+  then counts as seen. AfterGlow learns the window from the job's first
+  reports: which process sent them, then up through its parents to the
+  terminal or editor (a shell inside Windows Terminal is found through
+  the terminal window that holds it). The window comes forward, not the
+  tab inside it. If Windows keeps a window back, its taskbar button
+  flashes instead. Windows only for now.
 - Alive but calm: occasional idle animation, reacts to cursor resting
   nearby, respects quiet mode by actually going quiet. The "no flash
   bang" rule applies double. Animation budget matters for battery.

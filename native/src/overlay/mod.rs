@@ -4,7 +4,8 @@
 //! made on the CPU (`draw`) and laid over the frame (`quads`).
 //!
 //! The app sends what the web page hears as events (`event`: "clock", "hover",
-//! "nowplaying", "nowplaying-prefs", "oled", each with the same JSON), and is
+//! "nowplaying", "nowplaying-prefs", "oled", each with the same JSON; and
+//! "click", a click on the bare desktop, which the walls can't hear), and is
 //! asked things through `Calls`. Asking happens on a helper thread, so the
 //! drawing thread never waits for the app.
 //!
@@ -16,7 +17,7 @@ pub mod quads;
 
 mod card;
 mod cornerclock;
-mod pet;
+pub(crate) mod pet;
 pub mod layout;
 mod corners;
 
@@ -339,6 +340,16 @@ impl Overlay {
                 self.spots.iter_mut().for_each(|sp| sp.pet.repaint());
                 self.look_at = now;
             }
+            // a click on the bare desktop (the walls take no mouse events: the app's
+            // cursor loop saw it). On a pet: the app brings its job's terminal forward.
+            "click" => {
+                let spot = v["monitor"].as_u64().and_then(|i| self.spots.get(i as usize)).filter(|_| !self.show_all);
+                if let (Some(sp), Some(x), Some(y)) = (spot, v["x"].as_f64(), v["y"].as_f64()) {
+                    if let Some(id) = sp.pet.clicked((x as f32, y as f32)) {
+                        let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("job-open:{id}")));
+                    }
+                }
+            }
             "oled" => {
                 flag_of(v, "on", &mut s.oled);
                 flag_of(v, "rest", &mut s.rest);
@@ -650,6 +661,26 @@ mod tests {
         run(15.2, 2.0, Some(on));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(heard.lock().unwrap().len(), 2);
+    }
+
+    /// A click on a pet asks the app to open that pet's job; a click
+    /// anywhere else, or on a pet with no job, asks nothing
+    #[test]
+    fn a_click_on_a_pet_opens_its_job() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut o = pet_overlay("always", heard.clone());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        for k in 1..=10 {
+            o.frame(None, 0, view, None, false, false, 10.0 + k as f64 * 0.1);
+        }
+        let click = |o: &mut Overlay, x: f32, y: f32| o.event("click", &json!({ "monitor": 0, "x": x, "y": y }), 11.0);
+        click(&mut o, 100.0, 100.0);
+        // three pets end 36 px in from the right: the last is the running build
+        click(&mut o, 560.0, 250.0);
+        click(&mut o, 1.0e6, 250.0);
+        o.event("click", &json!({ "monitor": 7, "x": 560.0, "y": 250.0 }), 11.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(*heard.lock().unwrap(), vec!["job-open:c3"]);
     }
 
     /// Show on hover: nothing until the cursor has been in the pet's corner

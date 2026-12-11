@@ -26,7 +26,14 @@ pub mod logfile;
 mod apps;
 mod awake;
 mod calendar;
+mod agents;
+mod aider;
 mod claude;
+mod codex;
+mod cursor;
+mod gemini;
+mod opencode;
+mod petpop;
 mod commands;
 mod deskpet;
 mod connectors;
@@ -70,6 +77,7 @@ pub fn run() {
         .manage(hover::Quiet::default())
         .manage(calendar::Calendar::default())
         .manage(jobs::Jobs::default())
+        .manage(petpop::Pops::default())
         .manage(nowplaying::NowPlaying::default())
         .manage(connectors::Connectors::default())
         // what the Settings window and the wallpapers call
@@ -92,6 +100,8 @@ pub fn run() {
             jobs::forget_job,
             jobs::try_job,
             claude::connect_claude,
+            agents::connect_agent,
+            petpop::try_petpop,
             edge::set_edge,
             edge::try_edge,
             hover::hover_state,

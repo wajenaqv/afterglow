@@ -1,5 +1,6 @@
-// Settings → jobs (jobs.rs, claude.rs): what's running, what connects to it
-// (Claude Code, a terminal helper, any script) and what it does.
+// Settings → jobs (jobs.rs, claude.rs, agents.rs): what's running, what
+// connects to it (Claude Code and five other coding agents, a terminal
+// helper, any script) and what it does.
 // Refreshed every 2 s while the page is open.
 
 import { esc } from "./appspage.js";
@@ -14,6 +15,8 @@ const CLAUDE = {
   missing: "Claude Code isn't on this computer",
   unreadable: "its settings file can't be read, so AfterGlow leaves it alone",
 };
+// the other agents' rows (agents.rs rows)
+const AGENT = { ...CLAUDE, missing: "not on this computer" };
 const span = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
 
 // aglow <command>: run it, and say how it ended. Only the program's name is
@@ -45,7 +48,9 @@ export function startJobs({ invoke, inApp }) {
   let claude = "off";
   let changedAt = -Infinity;
   let drawn = "";
+  let drawnAgents = "";
   let jobs = [];
+  let agents = [];
   $("#jobs-helper").textContent = helper;
   $("#jobs-where").textContent = /Mac/.test(navigator.userAgent) ? "to ~/.zshrc" : "to your PowerShell profile (notepad $PROFILE)";
 
@@ -90,6 +95,25 @@ export function startJobs({ invoke, inApp }) {
   $("#jobs-after").addEventListener("change", (e) => change({ after: Number(e.target.value) }));
   for (const b of page.querySelectorAll("[data-try]")) b.addEventListener("click", () => attempt(invoke("try_job", { state: b.dataset.try }), () => {}, note).then(refresh));
   $("#jobs-claude").addEventListener("click", () => attempt(invoke("connect_claude", { on: claude !== "on" }), () => {}, note).then(refresh));
+  $("#jobs-agents").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-agent]");
+    const row = b && agents.find((a) => a.id === b.dataset.agent);
+    if (row) attempt(invoke("connect_agent", { agent: row.id, on: row.status !== "on" }), () => {}, note).then(refresh);
+  });
+  // one row per agent; under a connected one, what's left to do in the agent itself
+  function paintAgents() {
+    const rows = agents.map((a) => {
+      const word = a.status === "on" ? "disconnect" : "connect";
+      const button = a.status === "on" || a.status === "off" ? `<button type="button" data-agent="${esc(a.id)}" aria-label="${word} ${esc(a.name)}">${word}</button>` : "";
+      const then = a.status === "on" && a.then ? `<p class="dim hint conn-then">${esc(a.then)}</p>` : "";
+      return `<div class="conn-row"><b>${esc(a.name)}</b> <span class="dim" role="status">${AGENT[a.status] ?? ""}</span> ${button}</div>${then}`;
+    });
+    const html = rows.join("");
+    // (only when it changed, so a button doesn't vanish under the cursor)
+    if (html === drawnAgents) return;
+    $("#jobs-agents").innerHTML = drawnAgents = html;
+    $("#jobs-agents-about").innerHTML = agents.map((a) => `<p class="dim hint"><b>${esc(a.name)}</b>: ${esc(a.about)}</p>`).join("");
+  }
   $("#jobs-copy").addEventListener("click", async (e) => {
     await navigator.clipboard.writeText(helper);
     e.target.textContent = "copied";
@@ -113,6 +137,8 @@ export function startJobs({ invoke, inApp }) {
       const html = s.jobs.map((j) => `<div class="awake-row"><span>${esc(j.name)}</span><span class="dim">${WORDS[j.state]}, ${span(j.secs)}</span><button type="button" data-job="${esc(j.id)}" aria-label="forget ${esc(j.name)}">forget</button></div>`).join("");
       // (only when it changed, so a button doesn't vanish under the cursor)
       if (html !== drawn) $("#jobs-list").innerHTML = drawn = html;
+      agents = s.agents ?? [];
+      paintAgents();
       $("#jobs-none").hidden = s.jobs.length > 0;
       jobs = s.jobs;
       paintStatus();

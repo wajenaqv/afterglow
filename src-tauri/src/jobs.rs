@@ -5,6 +5,7 @@
 //   POST /job  {"id":"build-1","name":"cargo","state":"start"}
 //   states: start, needs (waiting for you), done, failed, end (forget it)
 //   POST /hook/claude   Claude Code's own hook events (claude.rs)
+//   POST /hook/<agent>  the other coding agents' (agents.rs)
 //
 // A running job shows nothing on the wallpaper (edge has a dim drifting
 // light) and can keep the computer awake. One that's done, failed or needs
@@ -13,7 +14,14 @@
 // quietly: you were there. Being asked something only lights after GRACE, for
 // the same reason.
 //
-// Kept in memory only: an id, a name (a program or folder), a state.
+// A question nobody answers: after ASK_AFTER the pet steps out above the
+// windows for a moment (petpop.rs), at most ASK_TIMES per question.
+//
+// A job's window: the first reports of a job say which window they came
+// from (platform::window_of_peer), so a click on its pet can bring that
+// window forward (`open`).
+//
+// Kept in memory only: an id, a name (a program or folder), a state, a window.
 
 use std::sync::Mutex;
 use std::thread;
@@ -23,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::host::Host;
+use crate::platform::{self, Home};
 use crate::signals::{self, Lantern};
 use crate::settings;
 
@@ -35,6 +44,13 @@ const AGENT_SILENT: Duration = Duration::from_secs(45 * 60);
 /// A job that never reported its end
 const FORGET: Duration = Duration::from_secs(12 * 3600);
 const MAX: usize = 30;
+/// A question waits this long before the pet steps out for it, this long
+/// between two times, and it steps out this often for one question
+const ASK_AFTER: Duration = Duration::from_secs(45);
+const ASK_AGAIN: Duration = Duration::from_secs(90);
+const ASK_TIMES: u8 = 3;
+/// How many of a job's reports are asked where they came from
+const LOOKS: u8 = 3;
 
 const DONE: [u8; 3] = [0x33, 0xff, 0x99];
 const FAILED: [u8; 3] = [0xff, 0x46, 0x3c];
@@ -121,6 +137,12 @@ struct Job {
     /// Needs you, and its lantern was seen: stays dark
     seen: bool,
     agent: bool,
+    /// The window it reports from, and how often that was looked for
+    home: Option<Home>,
+    looked: u8,
+    /// How often the pet stepped out for this question, and when last
+    asked: u8,
+    asked_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -146,7 +168,7 @@ fn apply(list: &mut Vec<Job>, id: &str, name: &str, agent: bool, report: Report,
             if list.len() >= MAX {
                 list.remove(0);
             }
-            list.push(Job { id: id.into(), name: name.into(), state: State::Running, started: now, heard: now, since: now, lit: false, seen: false, agent });
+            list.push(Job { id: id.into(), name: name.into(), state: State::Running, started: now, heard: now, since: now, lit: false, seen: false, agent, home: None, looked: 0, asked: 0, asked_at: None });
             list.len() - 1
         }
     };
@@ -166,6 +188,7 @@ fn apply(list: &mut Vec<Job>, id: &str, name: &str, agent: bool, report: Report,
         Report::Needs if matches!(j.state, State::Running) => {
             // lights after GRACE (due)
             (j.state, j.since, j.seen) = (State::Needs, now, false);
+            (j.asked, j.asked_at) = (0, None);
         }
         Report::Done | Report::Failed if matches!(j.state, State::Running | State::Needs) => {
             // (a job first heard of at its end is meant to be shown)
@@ -200,17 +223,103 @@ fn due(list: &mut Vec<Job>, now: Instant) -> (Vec<String>, bool) {
     (lit, list.len() != before)
 }
 
+/// The questions nobody answered, when one has waited long enough for the
+/// pet to step out (again): every job that still asks (id, name), each
+/// counted as asked. None while nothing is due. A question whose own window
+/// is in front (`front`) isn't due: you're looking at it.
+fn ask_again(list: &mut [Job], now: Instant, front: isize) -> Vec<(String, String)> {
+    let asks = |j: &Job| j.state == State::Needs && !j.seen && j.lit;
+    let due = |j: &Job| {
+        let waited = match j.asked_at {
+            None => now.duration_since(j.since) >= ASK_AFTER,
+            Some(at) => now.duration_since(at) >= ASK_AGAIN,
+        };
+        asks(j) && j.asked < ASK_TIMES && waited && !j.home.is_some_and(|h| h.0 == front)
+    };
+    if !list.iter().any(due) {
+        return Vec::new();
+    }
+    let mut asking = Vec::new();
+    for j in list.iter_mut().filter(|j| asks(j)) {
+        // one stepping-out speaks for all of them
+        (j.asked, j.asked_at) = (j.asked.saturating_add(1), Some(now));
+        asking.push((j.id.clone(), j.name.clone()));
+    }
+    asking
+}
+
+/// For petpop.rs: see `ask_again`
+pub fn unanswered(app: &AppHandle) -> Vec<(String, String)> {
+    if !prefs(app).on {
+        return Vec::new();
+    }
+    ask_again(&mut app.state::<Jobs>().list.lock().unwrap(), Instant::now(), platform::front_window())
+}
+
+/// Does any of these still ask for you?
+pub fn still_asking(app: &AppHandle, ids: &[String]) -> bool {
+    app.state::<Jobs>().list.lock().unwrap().iter().any(|j| j.state == State::Needs && !j.seen && ids.contains(&j.id))
+}
+
+/// A word the job's window title may have: an agent is named "Claude
+/// <folder>", and editors put the folder in their title
+fn hint(name: &str, agent: bool) -> &str {
+    if agent { name.split_once(' ').map_or("", |(_, folder)| folder) } else { name }
+}
+
+/// Note the window a report came from (`port`: the other end of its
+/// connection to the endpoint, still open), unless the job has one
+fn find_home(app: &AppHandle, id: &str, port: u16) {
+    let jobs = app.state::<Jobs>();
+    let hint = {
+        let mut list = jobs.list.lock().unwrap();
+        let Some(j) = list.iter_mut().find(|j| j.id == id) else { return };
+        if j.home.is_some() || j.looked >= LOOKS {
+            return;
+        }
+        j.looked += 1;
+        hint(&j.name, j.agent).to_string()
+    };
+    // (not while holding the list: this asks Windows about every process and window)
+    if let Some(home) = platform::window_of_peer(port, &hint) {
+        if let Some(j) = jobs.list.lock().unwrap().iter_mut().find(|j| j.id == id) {
+            j.home = Some(home);
+        }
+    }
+}
+
+/// Its pet was clicked: bring the job's window forward. A question, or a
+/// finished job, is seen with that. False when the window isn't known, has
+/// gone, or Windows kept it back (its taskbar button flashes then).
+pub fn open(app: &AppHandle, id: &str) -> bool {
+    let home = app.state::<Jobs>().list.lock().unwrap().iter().find(|j| j.id == id).and_then(|j| j.home);
+    signals::dismiss_lantern(app.clone(), format!("{PREFIX}{id}"));
+    let came = home.is_some_and(platform::bring_forward);
+    let how = match (home, came) {
+        (None, _) => "its window isn't known",
+        (Some(_), true) => "its window came forward",
+        (Some(_), false) => "its window couldn't come forward",
+    };
+    crate::alog!("afterglow: job opened: {how}");
+    came
+}
+
 fn prefs(app: &AppHandle) -> Prefs {
     app.state::<Host>().settings.lock().unwrap().jobs.clone()
 }
 
-pub fn report(app: &AppHandle, id: &str, name: &str, agent: bool, report: Report) {
+/// `from`: the port at the other end of the connection the report came over
+/// (endpoint.rs), to find the job's window by
+pub fn report(app: &AppHandle, id: &str, name: &str, agent: bool, report: Report, from: Option<u16>) {
     let p = prefs(app);
     if !p.on {
         return;
     }
     let after = Duration::from_secs(p.after as u64);
     let lit = apply(&mut app.state::<Jobs>().list.lock().unwrap(), id, name, agent, report, after, Instant::now());
+    if let Some(port) = from {
+        find_home(app, id, port);
+    }
     if lit {
         announce(app, id);
     } else if report != Report::Going {
@@ -249,6 +358,7 @@ pub fn start(app: &AppHandle) {
                 signals::emit_lanterns(&app);
                 crate::awake::nudge(&app);
             }
+            crate::petpop::tick(&app);
         }
     });
 }
@@ -355,7 +465,7 @@ pub fn valid_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
-pub fn handle(app: &AppHandle, post: JobPost) -> Result<(), String> {
+pub fn handle(app: &AppHandle, post: JobPost, from: Option<u16>) -> Result<(), String> {
     if !valid_id(&post.id) {
         return Err("id: 1-64 letters, digits, - _ .".into());
     }
@@ -374,7 +484,7 @@ pub fn handle(app: &AppHandle, post: JobPost) -> Result<(), String> {
     if name.is_empty() {
         name = post.id.clone();
     }
-    report(app, &post.id, &name, false, what);
+    report(app, &post.id, &name, false, what, from);
     Ok(())
 }
 
@@ -393,6 +503,8 @@ pub struct JobRow {
 pub struct JobsState {
     jobs: Vec<JobRow>,
     claude: crate::claude::Status,
+    /// The other coding agents (agents.rs)
+    agents: Vec<crate::agents::Row>,
 }
 
 #[tauri::command]
@@ -407,7 +519,7 @@ pub fn jobs_state(app: AppHandle) -> JobsState {
             JobRow { id: j.id.clone(), name: j.name.clone(), state: j.state, secs: now.duration_since(from).as_secs() }
         })
         .collect();
-    JobsState { jobs, claude: crate::claude::status() }
+    JobsState { jobs, claude: crate::claude::status(), agents: crate::agents::rows() }
 }
 
 #[tauri::command]
@@ -429,15 +541,15 @@ pub fn set_jobs(app: AppHandle, jobs: Prefs) {
 
 #[tauri::command]
 pub fn forget_job(app: AppHandle, id: String) {
-    report(&app, &id, "", false, Report::End);
+    report(&app, &id, "", false, Report::End, None);
 }
 
 /// "try it": a sample that's over at once
 #[tauri::command]
 pub fn try_job(app: AppHandle, state: String) -> Result<(), String> {
     let post = |state: &str| JobPost { id: "try-it".into(), name: Some("try it".into()), state: state.into() };
-    handle(&app, post("end"))?;
-    handle(&app, post(&state))
+    handle(&app, post("end"), None)?;
+    handle(&app, post(&state), None)
 }
 
 #[cfg(test)]
@@ -493,6 +605,60 @@ mod tests {
         // the next prompt does
         send(&mut l, true, Report::Start, t + s(90));
         assert_eq!((l[0].state, l[0].lit), (State::Running, false));
+    }
+
+    #[test]
+    fn an_unanswered_question_is_asked_again_three_times() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        send(&mut l, true, Report::Start, t);
+        send(&mut l, true, Report::Needs, t + s(10));
+        due(&mut l, t + s(15));
+        // 45 s after it was asked, then every 90 s, three times in all
+        assert!(ask_again(&mut l, t + s(54), 0).is_empty());
+        assert_eq!(ask_again(&mut l, t + s(55), 0), vec![("a".to_string(), "a".to_string())]);
+        assert!(ask_again(&mut l, t + s(144), 0).is_empty());
+        assert_eq!(ask_again(&mut l, t + s(145), 0).len(), 1);
+        assert_eq!(ask_again(&mut l, t + s(235), 0).len(), 1);
+        assert!(ask_again(&mut l, t + s(2000), 0).is_empty());
+        // answered and asked anew: it starts over
+        send(&mut l, true, Report::Going, t + s(2001));
+        send(&mut l, true, Report::Needs, t + s(2002));
+        due(&mut l, t + s(2010));
+        assert_eq!(ask_again(&mut l, t + s(2050), 0).len(), 1);
+    }
+
+    #[test]
+    fn a_question_you_know_of_is_not_asked_again() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        send(&mut l, true, Report::Start, t);
+        send(&mut l, true, Report::Needs, t);
+        due(&mut l, t + s(5));
+        // its own window is in front: you're looking at it
+        l[0].home = Some((77, 1));
+        assert!(ask_again(&mut l, t + s(60), 77).is_empty());
+        // you switched away: now it's due, and nothing was used up meanwhile
+        assert_eq!(ask_again(&mut l, t + s(61), 12).len(), 1);
+        assert_eq!(l[0].asked, 1);
+        // its lantern was seen
+        see(&mut l, "a");
+        assert!(ask_again(&mut l, t + s(600), 0).is_empty());
+        // one that held the pet back from the start: a job that waited while
+        // nothing was due is shown along, and counted
+        apply(&mut l, "b", "b", true, Report::Start, AFTER30, t + s(700));
+        apply(&mut l, "c", "c", true, Report::Start, AFTER30, t + s(700));
+        apply(&mut l, "b", "b", true, Report::Needs, AFTER30, t + s(700));
+        apply(&mut l, "c", "c", true, Report::Needs, AFTER30, t + s(730));
+        due(&mut l, t + s(740));
+        assert_eq!(ask_again(&mut l, t + s(745), 0).len(), 2);
+        assert!(ask_again(&mut l, t + s(776), 0).is_empty());
+    }
+
+    #[test]
+    fn the_folder_is_the_hint_for_an_agents_window() {
+        assert_eq!(hint("Claude afterglow", true), "afterglow");
+        assert_eq!(hint("Codex my site", true), "my site");
+        assert_eq!(hint("Claude", true), "");
+        assert_eq!(hint("cargo build", false), "cargo build");
     }
 
     #[test]

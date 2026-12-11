@@ -26,11 +26,14 @@ pub struct Prefs {
     pub corner: String,
     /// always there, or hover: only while the cursor is in its corner (one of SHOWS)
     pub show: String,
+    /// A question nobody answers: the pet steps out above the windows for a
+    /// moment (petpop.rs)
+    pub step_out: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() }
+        Prefs { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into(), step_out: true }
     }
 }
 
@@ -115,15 +118,15 @@ mod tests {
         let s: settings::Settings = serde_json::from_str("{}").unwrap();
         assert!(!s.deskpet.on && s.deskpet.pet == "cat");
         assert_eq!(s.deskpet.show, "always");
-        let p = Prefs { on: true, pet: "dragon".into(), corner: "middle".into(), show: "sometimes".into() }.tidy();
+        let p = Prefs { on: true, pet: "dragon".into(), corner: "middle".into(), show: "sometimes".into(), step_out: true }.tidy();
         assert_eq!((p.pet.as_str(), p.corner.as_str(), p.show.as_str()), ("cat", "bottom-right", "always"));
-        let p = Prefs { on: true, pet: "aftey".into(), corner: "top-left".into(), show: "hover".into() }.tidy();
+        let p = Prefs { on: true, pet: "aftey".into(), corner: "top-left".into(), show: "hover".into(), step_out: true }.tidy();
         assert_eq!((p.pet.as_str(), p.corner.as_str(), p.show.as_str()), ("aftey", "top-left", "hover"));
     }
 
     fn with_pet(corner: &str) -> settings::Settings {
         let mut s = settings::Settings::default();
-        s.deskpet = Prefs { on: true, pet: "cat".into(), corner: corner.into(), show: "always".into() };
+        s.deskpet = Prefs { on: true, pet: "cat".into(), corner: corner.into(), show: "always".into(), step_out: true };
         s.clock.on = false;
         s.now_playing.on = false;
         s.hover.corners.clear();

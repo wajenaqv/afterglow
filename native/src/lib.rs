@@ -20,6 +20,8 @@ pub mod edge;
 pub mod report;
 #[cfg(windows)]
 pub mod strips;
+#[cfg(windows)]
+pub mod petpop;
 #[cfg(target_os = "macos")]
 #[path = "strips_macos.rs"]
 pub mod strips;

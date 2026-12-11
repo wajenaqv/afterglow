@@ -8,6 +8,11 @@
 //! then the app is told the job is seen. The pet is always there, or (show
 //! on hover) only while the cursor is in its corner.
 //!
+//! A click on a pet brings its job's terminal forward (the app does that:
+//! `clicked` only says which job). The party's picture is made by `Party`,
+//! which petpop.rs uses too, for the pet that comes above the windows when a
+//! question goes unanswered.
+//!
 //! Multiple jobs: the party grows. The chosen pet is always there and takes
 //! the first job; each extra job brings a guest pet, capped, with a `+N`
 //! badge beyond the cap. The bubble follows priority (needs-you, then
@@ -20,7 +25,7 @@
 //! over the frame like the clock and the card — so the GPU and CPU renderers
 //! show the same pet.
 
-use super::draw::{Line, Rgb, Run, WHITE, mix};
+use super::draw::{Line, Rgb, Run, Type, WHITE, Written, mix};
 use super::quads::Item;
 use super::{PetCfg, Placed, Shared, Tools, View, ease, layout};
 use serde_json::Value;
@@ -84,19 +89,24 @@ impl Mood {
 
 /// One job as the app reports it (hover.rs HoverState `jobs`)
 #[derive(Clone, PartialEq, Debug)]
-struct Job {
+pub(crate) struct Job {
     /// the app's id for it (jobs.rs), to say which job was seen
-    id: String,
-    name: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
     /// running, needs, done or failed
-    state: String,
+    pub(crate) state: String,
     /// seconds in this state
-    secs: u64,
+    pub(crate) secs: u64,
     /// seconds it ran before finishing (done/failed), 0 while running
-    ran: u64,
+    pub(crate) ran: u64,
 }
 
 impl Job {
+    /// A job that asks for you
+    pub(crate) fn asking(id: &str, name: &str) -> Job {
+        Job { id: id.into(), name: name.into(), state: "needs".into(), secs: 0, ran: 0 }
+    }
+
     fn mood(&self) -> Mood {
         match self.state.as_str() {
             "needs" => Mood::Needs,
@@ -265,6 +275,106 @@ fn bubble(jobs: &[Job], waiting: usize, quiet: bool) -> String {
     "all quiet".into()
 }
 
+/// A party as it is drawn: who is in it, what each is doing, and what the
+/// bubble says
+pub(crate) struct Party {
+    say: String,
+    /// (species, mood, moving, draining, its job's id: none for a pet with no job)
+    pets: Vec<(&'static str, Mood, bool, bool, String)>,
+    /// which frame each pet is on
+    steps: Vec<usize>,
+    /// jobs beyond the cap: the `+N` badge
+    extra: usize,
+}
+
+impl Party {
+    /// One pet per job, the main pet alone when there are none, `clock`
+    /// seconds into their moves
+    pub(crate) fn of(main: &str, jobs: &[Job], waiting: usize, quiet: bool, clock: f64) -> Party {
+        let order = party_order(main);
+        let shown = jobs.len().clamp(1, CAP);
+        let mut pets = Vec::new();
+        for i in 0..shown {
+            let (mood, moves, drains) = if quiet {
+                (Mood::Sleep, true, false)
+            } else if jobs.is_empty() {
+                (Mood::Idle, true, false)
+            } else {
+                (jobs[i].mood(), jobs[i].moves(), jobs[i].finished())
+            };
+            pets.push((order[i % order.len()], mood, moves, drains, jobs.get(i).map(|j| j.id.clone()).unwrap_or_default()));
+        }
+        // each pet steps through its frames at its own tempo; one that has settled holds its first
+        let steps = pets.iter().map(|(_, m, moves, ..)| if *moves { (clock / m.tempo()) as usize } else { 0 }).collect();
+        Party { say: bubble(jobs, waiting, quiet), pets, steps, extra: jobs.len().saturating_sub(CAP) }
+    }
+
+    /// What tells one drawing of it from the next
+    pub(crate) fn key(&self) -> String {
+        format!("{}|{:?}|{:?}|{}", self.say, self.pets, self.steps, self.extra)
+    }
+
+    /// Its picture at scale `d`: the bubble, the pets side by side, the
+    /// ground they stand on. `drained` (0..4): how far a finished pet's
+    /// colour has gone under a resting cursor. Also where each pet stands:
+    /// from, to (px from the picture's left) and its job.
+    pub(crate) fn write(&self, ty: &mut Type, d: f32, wall: [Rgb; 2], drained: u8, right: bool) -> (Written, Vec<(f32, f32, String)>) {
+        let px = 15.0 * d;
+        let line_h = 18.0 * d;
+        let mut lines: Vec<Line> = Vec::new();
+        let badge = if self.extra > 0 { format!("  +{}", self.extra) } else { String::new() };
+        lines.push(Line { px: 13.0 * d, h: line_h, gap: 2.0 * d, bold: false, runs: vec![Run::new(format!("({}){badge}", self.say), WHITE, 0.92)] });
+        let rows: Vec<Vec<&str>> = self
+            .pets
+            .iter()
+            .zip(&self.steps)
+            .map(|((species, mood, ..), step)| {
+                let sheet = frames(species, *mood);
+                sheet[step % sheet.len()].lines().collect()
+            })
+            .collect();
+        // they stand on the same ground: a shorter pet has empty rows above it
+        let tall = rows.iter().map(Vec::len).max().unwrap_or(0);
+        for r in 0..tall {
+            let mut runs = Vec::new();
+            for (i, pet_rows) in rows.iter().enumerate() {
+                if i > 0 {
+                    runs.push(Run::new("  ", wall[0], 1.0));
+                }
+                let (species, mood, _, drains, _) = &self.pets[i];
+                // under a resting cursor a finished pet's colour drains into the wallpaper's
+                let colour = if *drains { mix(mood.colour(wall[0]), wall[0], drained as f32 / 4.0) } else { mood.colour(wall[0]) };
+                let above = tall - pet_rows.len();
+                let text = if r >= above { pet_rows[r - above].to_string() } else { " ".repeat(pet_rows.first().map_or(0, |row| row.len())) };
+                runs.push(Run::new(text, colour, 0.95).glow(colour, glow_of(species)));
+            }
+            lines.push(Line { px, h: line_h, gap: 0.0, bold: false, runs });
+        }
+        let ground: String = std::iter::repeat(". ").take(24).collect();
+        lines.push(Line { px: 11.0 * d, h: 13.0 * d, gap: 0.0, bold: false, runs: vec![Run::new(ground, wall[1], 0.5)] });
+        let written = ty.write(&lines, 6.0 * d, right);
+
+        // every character is as wide: a pet's place follows from its columns
+        let cell = ty.cell(px, false);
+        let widths: Vec<f32> = rows.iter().map(|r| r.first().map_or(0, |row| row.len()) as f32 * cell).collect();
+        let line: f32 = widths.iter().sum::<f32>() + 2.0 * cell * widths.len().saturating_sub(1) as f32;
+        let mut x = if right { written.w - line } else { 0.0 };
+        let mut spans = Vec::new();
+        for (w, pet) in widths.iter().zip(&self.pets) {
+            spans.push((x, x + w, pet.4.clone()));
+            x += w + 2.0 * cell;
+        }
+        (written, spans)
+    }
+}
+
+/// Which job a click at `x` (px from the picture's left) means: the pet it
+/// is on, else the nearest pet that has a job
+pub(crate) fn job_at(spans: &[(f32, f32, String)], x: f32) -> Option<String> {
+    let gap = |s: &(f32, f32, String)| if x < s.0 { s.0 - x } else if x > s.1 { x - s.1 } else { 0.0 };
+    spans.iter().filter(|s| !s.2.is_empty()).min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|s| s.2.clone())
+}
+
 /// What a frame did
 #[derive(Default)]
 pub struct Step {
@@ -295,6 +405,9 @@ pub struct Pet {
     rest_since: Option<f64>,
     /// jobs seen here, until the app's own list has dropped them
     gone: Vec<String>,
+    /// where each pet stands in the picture (px from its left) and its job, and the scale it was made at
+    spans: Vec<(f32, f32, String)>,
+    d: f32,
 }
 
 impl Pet {
@@ -311,6 +424,15 @@ impl Pet {
     fn under(&self, view: View, (x, y): (f32, f32)) -> bool {
         let (x, y, pad) = (x * view.d, y * view.d, 8.0 * view.d);
         self.pic.is_some() && x >= self.at.0 - pad && x < self.at.0 + self.size.0 + pad && y >= self.at.1 - pad && y < self.at.1 + self.size.1 + pad
+    }
+
+    /// A click at `at` (CSS px) on a party that shows: the job of the pet it
+    /// landed on (None: not on the party, or no pet there has a job)
+    pub fn clicked(&self, at: (f32, f32)) -> Option<String> {
+        if self.a < 0.5 || self.d <= 0.0 || !self.under(View { w: 0.0, h: 0.0, d: self.d }, at) {
+            return None;
+        }
+        job_at(&self.spans, at.0 * self.d - self.at.0)
     }
 
     /// Move along. `state` is the app's hover state (jobs, waiting, quiet).
@@ -375,69 +497,18 @@ impl Pet {
             self.rest_since = None;
         }
 
-        // the party: one pet per job, the main pet alone when there are none
-        let order = party_order(&cfg.pet);
-        let shown = jobs.len().clamp(1, CAP);
-        let extra = jobs.len().saturating_sub(CAP);
-        // (species, mood, moving, draining)
-        let mut party: Vec<(&str, Mood, bool, bool)> = Vec::new();
-        for i in 0..shown {
-            let (mood, moves, drains) = if quiet {
-                (Mood::Sleep, true, false)
-            } else if jobs.is_empty() {
-                (Mood::Idle, true, false)
-            } else {
-                (jobs[i].mood(), jobs[i].moves(), jobs[i].finished())
-            };
-            party.push((order[i % order.len()], mood, moves, drains));
-        }
-        let say = bubble(&jobs, waiting, quiet);
-        // each pet steps through its frames at its own tempo; one that has settled holds its first
-        let steps: Vec<usize> = party.iter().map(|(_, m, moves, _)| if *moves { (self.clock / m.tempo()) as usize } else { 0 }).collect();
+        let party = Party::of(&cfg.pet, &jobs, waiting, quiet, self.clock);
         let drained = (drain * 4.0) as u8;
-        let key = format!("{}|{}|{}|{:?}|{:?}|{}|{}|{}", cfg.pet, cfg.corner, say, party, steps, extra, view.d, drained);
+        let key = format!("{}|{}|{}|{}|{}", cfg.pet, cfg.corner, party.key(), view.d, drained);
         if key == self.made && self.pic.is_some() {
             return step;
         }
         self.made = key;
         step.changed = true;
 
-        let px = 15.0 * view.d;
-        let line_h = 18.0 * view.d;
-        let mut lines: Vec<Line> = Vec::new();
-        // the bubble, then the pets side by side, then the ground they sit on
-        let badge = if extra > 0 { format!("  +{extra}") } else { String::new() };
-        lines.push(Line { px: 13.0 * view.d, h: line_h, gap: 2.0 * view.d, bold: false, runs: vec![Run::new(format!("({say}){badge}"), WHITE, 0.92)] });
-        let rows: Vec<Vec<&str>> = party
-            .iter()
-            .zip(&steps)
-            .map(|((species, mood, ..), step)| {
-                let sheet = frames(species, *mood);
-                sheet[step % sheet.len()].lines().collect()
-            })
-            .collect();
-        // they stand on the same ground: a shorter pet has empty rows above it
-        let tall = rows.iter().map(Vec::len).max().unwrap_or(0);
-        for r in 0..tall {
-            let mut runs = Vec::new();
-            for (i, pet_rows) in rows.iter().enumerate() {
-                if i > 0 {
-                    runs.push(Run::new("  ", wall[0], 1.0));
-                }
-                let (species, mood, _, drains) = party[i];
-                // under a resting cursor a finished pet's colour drains into the wallpaper's
-                let colour = if drains { mix(mood.colour(wall[0]), wall[0], drained as f32 / 4.0) } else { mood.colour(wall[0]) };
-                let above = tall - pet_rows.len();
-                let text = if r >= above { pet_rows[r - above].to_string() } else { " ".repeat(pet_rows.first().map_or(0, |row| row.len())) };
-                runs.push(Run::new(text, colour, 0.95).glow(colour, glow_of(species)));
-            }
-            lines.push(Line { px, h: line_h, gap: 0.0, bold: false, runs });
-        }
-        let ground: String = std::iter::repeat(". ").take(24).collect();
-        lines.push(Line { px: 11.0 * view.d, h: 13.0 * view.d, gap: 0.0, bold: false, runs: vec![Run::new(ground, wall[1], 0.5)] });
-
-        let written = t.ty.write(&lines, 6.0 * view.d, layout::sides(&cfg.corner).0);
+        let (written, spans) = party.write(t.ty, view.d, wall, drained, layout::sides(&cfg.corner).0);
         self.size = (written.w, written.h);
+        (self.spans, self.d) = (spans, view.d);
         self.pic = Some(Placed::new(t, written));
         self.at = layout::place(view, &cfg.corner, self.size.0, self.size.1, (EDGE_X, EDGE_TOP, EDGE_BOTTOM));
         step
@@ -518,6 +589,26 @@ mod tests {
         assert_eq!(bubble(&jobs, 0, false), "a + b needs you");
         assert_eq!(bubble(&[], 3, false), "3 waiting");
         assert_eq!(bubble(&jobs, 0, true), "quiet");
+    }
+
+    #[test]
+    fn a_click_means_the_pet_it_lands_on() {
+        let jobs = [job("build", "running", 9, 0), job("tests", "needs", 3, 0)];
+        let party = Party::of("cat", &jobs, 0, false, 0.0);
+        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false);
+        assert_eq!(spans.len(), 2);
+        assert!(spans[0].0 == 0.0 && spans[0].1 < spans[1].0 && spans[1].1 <= written.w + 0.5, "{spans:?} in {}", written.w);
+        let mid = |i: usize| (spans[i].0 + spans[i].1) / 2.0;
+        assert_eq!(job_at(&spans, mid(0)).as_deref(), Some("build"));
+        assert_eq!(job_at(&spans, mid(1)).as_deref(), Some("tests"));
+        // between them or past the end: the nearest
+        assert_eq!(job_at(&spans, spans[1].1 + 40.0).as_deref(), Some("tests"));
+        // in a right-hand corner the pets end at the picture's right edge
+        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, true);
+        assert!((spans[1].1 - written.w).abs() < 0.5, "{spans:?} in {}", written.w);
+        // a pet with no job has nothing to open
+        let (_, idle) = Party::of("cat", &[], 0, false, 0.0).write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false);
+        assert_eq!(job_at(&idle, 10.0), None);
     }
 
     #[test]

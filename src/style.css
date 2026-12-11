@@ -2035,6 +2035,11 @@ button.small {
 .conn-row .dim {
   flex: 1;
 }
+/* what's left to do in a connected agent, under its row */
+.conn-then {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
 .jobs-rows {
   max-width: 560px;
   grid-template-columns: 120px minmax(0, 1fr);

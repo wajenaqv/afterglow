@@ -170,12 +170,17 @@
               <!-- the waiting list -->
               <div class="cn-panel" data-for="pet" hidden>
                 <h4>desk pet</h4>
-                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner.</p>
+                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner. Click a pet to bring its job's window forward.</p>
                 <div class="cn-rows">
                   <span>pet</span>
                   <div class="seg" role="group" aria-label="which pet"><button type="button" data-pet="pet" data-v="cat">cat</button><button type="button" data-pet="pet" data-v="duck">duck</button><button type="button" data-pet="pet" data-v="blob">blob</button><button type="button" data-pet="pet" data-v="robot">robot</button><button type="button" data-pet="pet" data-v="aftey">aftey, a glowing orb</button></div>
                   <span>shows</span>
                   <div class="seg" role="group" aria-label="when it shows"><button type="button" data-pet="show" data-v="always">always</button><button type="button" data-pet="show" data-v="hover">on hover</button></div>
+                  <span data-pet-windows>a question waits</span>
+                  <div data-pet-windows>
+                    <div class="seg" role="group" aria-label="when a question waits unanswered"><button type="button" data-pet="step_out" data-v="true">steps out above your windows</button><button type="button" data-pet="step_out" data-v="false">stays on the wallpaper</button></div>
+                    <p class="dim hint">After 45 seconds without an answer the pet comes up over your windows for a moment, at most three times for one question. Click it to go to that session's window. <button type="button" class="small" id="pet-try">try it</button></p>
+                  </div>
                 </div>
                 <p class="hint" id="pet-note" role="status"></p>
               </div>
@@ -390,10 +395,17 @@
             <h3 class="sub">connect your tools</h3>
             <div class="app-list">
               <div class="conn-row"><b>Claude Code</b> <span class="dim" id="jobs-claude-state" role="status"></span> <button type="button" id="jobs-claude">connect</button></div>
+              <!-- Codex, Gemini, Cursor, opencode, Aider (agents.rs): filled by jobspage.js -->
+              <div id="jobs-agents"></div>
             </div>
             <details class="advanced">
               <summary>what connecting Claude Code does</summary>
               <p class="dim hint">It adds hooks to ~/.claude/settings.json, beside any you have, and keeps a copy of the file. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
+            </details>
+            <details class="advanced">
+              <summary>what connecting the other agents does</summary>
+              <div id="jobs-agents-about"></div>
+              <p class="dim hint">Each change sits beside your own settings, with a copy of the file as it was kept next to it (.before-afterglow), and disconnect takes out exactly what was added. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
             </details>
             <details class="advanced">
               <summary>terminal: light up any command (aglow)</summary>
