@@ -1,21 +1,17 @@
 ### What's new
 
-AfterGlow draws its wallpapers itself now. Until 0.1.25 each wallpaper was a web page running in a hidden browser (WebView2 on Windows); in 0.2.0 the same wallpapers are drawn by AfterGlow's own code, straight on the graphics card. They look the same as before: every wallpaper was compared picture by picture against the web versions.
+- **New wallpaper, world map:** the world's lights at night, as seen from space. It is the real picture, NASA's night-lights map, drawn in fine glowing characters on a black sea, with the centres of the big cities white-hot. The lights follow each place's own evening: they come on as night falls there and thin out to specks by day (or keep them all on, if you prefer). A wide screen shows the whole world as a rounded map; a tall one shows the part of the world round your time zone. Palettes: AfterGlow green, cool, warm, grey and purple pink.
+- **How it reacts:** a message spreads out from a big city through the lights round it, then goes out again; every waiting app lights up one country in its colour. Rest your cursor on that country for a moment to mark it seen.
+- **Settings → performance:** the status box is one control now. Click anywhere on it to pause or resume.
 
-- **Lighter on your PC:** against 0.1.24, on average AfterGlow now takes a third of the RAM it did (152 MB against 456 MB), about 40% less memory in all (212 MB against 359 MB) and less than half the CPU (5% of one core against 13%). It's one process instead of seven. Every wallpaper uses less memory; silk, drape and marble use under 1% of the CPU. Currents is the one that costs a little more (21% against 15%). On a Mac it's about half as heavy too: 6-10% of one core and about 190 MB, against 10-14% and about 350 MB.
-- **PCs without a usable graphics card:** if there's no graphics card AfterGlow can use, or it stops working (a driver update, a crash), AfterGlow draws on the CPU instead of leaving the desktop black. You can also choose it in Settings → performance → Rendering, which now shows what is drawing each monitor. On the CPU it needs only about 67 MB, but more CPU (about a third of one core on average with two monitors), and a few wallpapers move at a lower frame rate there: attractor, silk, drape, satin, marble, ink, shimmer, pond and cloud sea at 6 frames a second, planet and the black hole's trails and sweep at 10. It's meant for PCs whose graphics card is the problem, not for slow PCs.
-- **Settings previews:** the wallpaper cards and the first-run step show a still of each wallpaper, and the one under your cursor moves. The big picture on a wallpaper's own page is drawn the same way, and you can still hover it and try a message, a waiting app or a flash on it. AfterGlow draws them all itself, so Settings no longer loads every wallpaper to show them.
-- **Edge light:** drawn by AfterGlow too, without a browser window per monitor.
-- **Your lock screen matches your wallpaper:** while AfterGlow runs, your computer's own wallpaper and lock screen are a still of the AfterGlow wallpaper you're showing. On a Mac the lock screen and Mission Control show it instead of black; on Windows the lock screen shows it, and so does the moment before the wallpaper wakes up, instead of your old picture showing through. Quit puts your own wallpaper and lock screen back. (A Windows spotlight or slideshow lock screen is left as it is.) Prefer black, or your own picture? Settings → general → system wallpaper.
-
-### If 0.2.0 doesn't suit your PC
+### If 0.2 doesn't suit your PC
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. Quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.0. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.1. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.1.25 will offer 0.2.0 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.1.25 will offer 0.2.1 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 
@@ -29,7 +25,7 @@ Easiest: paste this into PowerShell. It downloads the installer below, installs 
 irm https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.ps1 | iex
 ```
 
-Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. 0.2.0 is a new installer, so Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask.
+Or download `AfterGlow_*_x64-setup.exe` below and run it. It isn't code-signed, so Windows shows "Windows protected your PC": click **More info**, then **Run anyway**. Windows may show this again even if you've let AfterGlow through before. Updating from inside AfterGlow doesn't ask.
 
 ### macOS (Apple Silicon and Intel)
 
