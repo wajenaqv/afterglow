@@ -8,7 +8,7 @@ import { layoutOf } from "./cornerspage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const DEFAULTS = { on: false, awake: true, after: 30 };
-const PET_DEFAULTS = { on: false, pet: "cat", corner: "bottom-right" };
+const PET_DEFAULTS = { on: false, pet: "cat", corner: "bottom-right", show: "always" };
 const WORDS = { running: "● running", needs: "◆ needs you", done: "✓ done", failed: "× failed" };
 const CLAUDE = {
   on: "connected",
@@ -57,6 +57,7 @@ export function startJobs({ invoke, inApp }) {
   function paint() {
     $("#pet-on").checked = pet.on;
     $("#pet-species").value = pet.pet;
+    $("#pet-show").value = pet.show;
     for (const o of $("#pet-corner").options) o.disabled = taken.includes(o.value) && o.value !== pet.corner;
     $("#pet-corner").value = pet.corner;
     $("#jobs-awake").checked = cfg.awake;
@@ -106,6 +107,7 @@ export function startJobs({ invoke, inApp }) {
   }
   $("#pet-on").addEventListener("change", (e) => changePet({ on: e.target.checked }));
   $("#pet-species").addEventListener("change", (e) => changePet({ pet: e.target.value }));
+  $("#pet-show").addEventListener("change", (e) => changePet({ show: e.target.value }));
   $("#pet-corner").addEventListener("change", (e) => changePet({ corner: e.target.value }));
   $("#jobs-act").addEventListener("click", () => change({ on: !cfg.on }));
   $("#jobs-awake").addEventListener("change", (e) => change({ awake: e.target.checked }));

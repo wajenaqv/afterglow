@@ -126,8 +126,17 @@ states; the job endpoint already carries them.
 - Never shares a corner: where the clock, the now-playing card or a hover
   corner already is, the pet sits in a free corner instead, and with none
   free it stays off. Settings greys those corners out.
-- A finished job is cheered for a few seconds and a failed one droops for
-  a few, then that pet leaves; the job still counts as waiting until seen.
+- A finished or failed job keeps its pet for 15 minutes, or until the
+  cursor rests on the pet for 0.8 s (the job is then seen, as on its
+  light). It moves for the first few seconds, then holds its pose. After
+  the 15 minutes the pet leaves and the job still counts as waiting.
+- Show: always, or only while the cursor is in the pet's corner (it comes
+  after half a second and goes a second after the cursor leaves, like the
+  corner clock).
+- Aftey: a fifth pet, a glowing orb. It floats with a halo of specks that
+  breathes, its middle says how things are (a spinner while working, !
+  when a job needs you, ^ done, x failed), and it comes down to the
+  ground to sleep or fail.
 - On a paused monitor (behind windows, or paused by you) the pet holds its
   pose: it is drawn again only when a job changes.
 - Alive but calm: occasional idle animation, reacts to cursor resting

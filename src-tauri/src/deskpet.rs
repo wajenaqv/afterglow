@@ -11,7 +11,8 @@ use tauri::{AppHandle, Manager};
 use crate::host::Host;
 use crate::settings;
 
-pub const PETS: &[&str] = &["cat", "duck", "blob", "robot"];
+pub const PETS: &[&str] = &["cat", "duck", "blob", "robot", "aftey"];
+pub const SHOWS: &[&str] = &["always", "hover"];
 pub const CORNERS: &[&str] = &["bottom-right", "bottom-left", "top-right", "top-left"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -22,11 +23,13 @@ pub struct Prefs {
     pub pet: String,
     /// Which corner the party sits in: one of CORNERS
     pub corner: String,
+    /// always there, or hover: only while the cursor is in its corner (one of SHOWS)
+    pub show: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { on: false, pet: "cat".into(), corner: "bottom-right".into() }
+        Prefs { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() }
     }
 }
 
@@ -37,6 +40,9 @@ impl Prefs {
         }
         if !CORNERS.contains(&self.corner.as_str()) {
             self.corner = "bottom-right".into();
+        }
+        if !SHOWS.contains(&self.show.as_str()) {
+            self.show = "always".into();
         }
         self
     }
@@ -107,13 +113,16 @@ mod tests {
     fn off_in_older_settings_and_tidied() {
         let s: settings::Settings = serde_json::from_str("{}").unwrap();
         assert!(!s.deskpet.on && s.deskpet.pet == "cat");
-        let p = Prefs { on: true, pet: "dragon".into(), corner: "middle".into() }.tidy();
-        assert_eq!((p.pet.as_str(), p.corner.as_str()), ("cat", "bottom-right"));
+        assert_eq!(s.deskpet.show, "always");
+        let p = Prefs { on: true, pet: "dragon".into(), corner: "middle".into(), show: "sometimes".into() }.tidy();
+        assert_eq!((p.pet.as_str(), p.corner.as_str(), p.show.as_str()), ("cat", "bottom-right", "always"));
+        let p = Prefs { on: true, pet: "aftey".into(), corner: "top-left".into(), show: "hover".into() }.tidy();
+        assert_eq!((p.pet.as_str(), p.corner.as_str(), p.show.as_str()), ("aftey", "top-left", "hover"));
     }
 
     fn with_pet(corner: &str) -> settings::Settings {
         let mut s = settings::Settings::default();
-        s.deskpet = Prefs { on: true, pet: "cat".into(), corner: corner.into() };
+        s.deskpet = Prefs { on: true, pet: "cat".into(), corner: corner.into(), show: "always".into() };
         s.clock.on = false;
         s.now_playing.on = false;
         s.hover.corners.clear();

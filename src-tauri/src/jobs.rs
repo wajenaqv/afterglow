@@ -263,6 +263,8 @@ pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
 /// seconds in this state, and seconds it ran before finishing
 #[derive(Serialize)]
 pub struct PetJob {
+    /// which job, so the pet can say it was seen
+    pub id: String,
     pub name: String,
     pub state: State,
     pub secs: u64,
@@ -280,6 +282,7 @@ pub fn snapshot(app: &AppHandle) -> Vec<PetJob> {
         .unwrap()
         .iter()
         .map(|j| PetJob {
+            id: j.id.clone(),
             name: j.name.clone(),
             state: j.state,
             secs: now.duration_since(j.since).as_secs(),
