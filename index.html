@@ -168,6 +168,17 @@
               </div>
 
               <!-- the waiting list -->
+              <div class="cn-panel" data-for="pet" hidden>
+                <h4>desk pet</h4>
+                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner.</p>
+                <div class="cn-rows">
+                  <span>pet</span>
+                  <div class="seg" role="group" aria-label="which pet"><button type="button" data-pet="pet" data-v="cat">cat</button><button type="button" data-pet="pet" data-v="duck">duck</button><button type="button" data-pet="pet" data-v="blob">blob</button><button type="button" data-pet="pet" data-v="robot">robot</button><button type="button" data-pet="pet" data-v="aftey">aftey, a glowing orb</button></div>
+                  <span>shows</span>
+                  <div class="seg" role="group" aria-label="when it shows"><button type="button" data-pet="show" data-v="always">always</button><button type="button" data-pet="show" data-v="hover">on hover</button></div>
+                </div>
+                <p class="hint" id="pet-note" role="status"></p>
+              </div>
               <div class="cn-panel" data-for="list" hidden>
                 <h4>waiting list</h4>
                 <p class="cn-about">Everything still lit, in each app's colour, while you rest there.</p>
@@ -372,13 +383,7 @@
               <span>while running</span><label><input type="checkbox" id="jobs-awake" /> keep the computer awake</label>
             </div>
             <h3 class="sub">deskpet</h3>
-            <p class="dim hint">A small ASCII pet in a corner that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner.</p>
-            <div class="clock-rows jobs-rows">
-              <span>pet</span><label><input type="checkbox" id="pet-on" /> show the pet</label>
-              <span>species</span><div><select id="pet-species"><option value="cat">cat</option><option value="duck">duck</option><option value="blob">blob</option><option value="robot">robot</option><option value="aftey">aftey (a glowing orb)</option></select></div>
-              <span>show</span><div><select id="pet-show"><option value="always">always</option><option value="hover">when the cursor is in its corner</option></select></div>
-              <span>corner</span><div><select id="pet-corner"><option value="bottom-right">bottom right</option><option value="bottom-left">bottom left</option><option value="top-right">top right</option><option value="top-left">top left</option></select></div>
-            </div>
+            <p class="dim hint">A small ASCII pet in a corner of the desktop that mirrors your jobs: typing while they run, looking up when one needs you. It is one of the things a corner can hold: <a href="#corners">put it in a corner</a>.</p>
             </div>
             <div class="col">
 

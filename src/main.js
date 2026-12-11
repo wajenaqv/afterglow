@@ -9,7 +9,7 @@
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
 //   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude;
-//   deskpet.rs    set_deskpet (jobspage.js)
+//   deskpet.rs    set_deskpet (petpage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
 //   host.rs       power_state, set_paused (powerpage.js)
@@ -32,6 +32,7 @@ import { startJobs } from "./jobspage.js";
 import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
+import { startPet } from "./petpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
@@ -194,17 +195,11 @@ function standIn(cmd, a) {
     case "set_jobs":
       s.jobs = a.jobs;
       return save();
-    case "set_deskpet": {
-      // deskpet.rs keep_clear, in short: never a corner that holds something else
-      const m = layoutOf(s);
-      const free = (c) => !m[c];
-      const across = a.deskpet.corner.endsWith("-right") ? a.deskpet.corner.replace("-right", "-left") : a.deskpet.corner.replace("-left", "-right");
-      const corner = [a.deskpet.corner, across, "bottom-right", "bottom-left", "top-right", "top-left"].find(free);
-      if (a.deskpet.on && !corner) throw "every corner holds something: free one in Settings → corners";
-      s.deskpet = a.deskpet.on ? { ...a.deskpet, corner } : a.deskpet;
+    case "set_deskpet":
+      // deskpet.rs: on and corner are the corners page's
+      s.deskpet = { ...a.deskpet, on: !!s.deskpet?.on, corner: s.deskpet?.corner ?? "bottom-right" };
       save();
       return s.deskpet;
-    }
     case "try_job":
     case "forget_job":
       return null;
@@ -238,12 +233,8 @@ function standIn(cmd, a) {
         if (s.clock.on) s.now_playing.corner = other;
         else s.clock.corner = other;
       }
-      s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing")) };
-      // DeskPet makes room (deskpet.rs keep_clear): a free corner, or off when there is none
-      if (s.deskpet?.on && layoutOf(s)[s.deskpet.corner]) {
-        const free = ["bottom-right", "bottom-left", "top-right", "top-left"].find((c) => !layoutOf(s)[c]);
-        s.deskpet = free ? { ...s.deskpet, corner: free } : { ...s.deskpet, on: false };
-      }
+      s.deskpet = { ...(s.deskpet ?? {}), on: !!at("pet"), corner: at("pet") ?? s.deskpet?.corner ?? "bottom-right" };
+      s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing" && t !== "pet")) };
       save();
       return layoutOf(s);
     }
@@ -655,7 +646,8 @@ const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
-cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage }); // cornerspage.js
+const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
+cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,
   pics,
@@ -856,7 +848,8 @@ async function load() {
   edgePage.show(saved.edge);
   playingPage.show(saved.now_playing);
   cornersPage.show(saved);
-  jobsPage.show(saved.jobs, saved.deskpet, Object.keys(layoutOf(saved)).filter((c) => layoutOf(saved)[c]));
+  jobsPage.show(saved.jobs);
+  petPage.show(saved.deskpet);
   showPausing(saved);
   $("#autostart").checked = await invoke("autostart_state");
   if (first) {

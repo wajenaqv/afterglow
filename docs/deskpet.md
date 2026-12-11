@@ -123,9 +123,11 @@ states; the job endpoint already carries them.
 - One corner, user's choice; bottom corner by default, clear of the
   taskbar like the existing corner marks. Per-monitor choice in v1 or
   later: **open**.
-- Never shares a corner: where the clock, the now-playing card or a hover
-  corner already is, the pet sits in a free corner instead, and with none
-  free it stays off. Settings greys those corners out.
+- The pet is one of the things a corner holds (Settings → corners, with
+  the clock, now playing, the waiting list and the actions): put it in a
+  corner and it's on, take it out and it's off, and putting it where
+  something else is swaps the two. Its options (which pet, always or on
+  hover) are listed there.
 - A finished or failed job keeps its pet for 15 minutes, or until the
   cursor rests on the pet for 0.8 s (the job is then seen, as on its
   light). It moves for the first few seconds, then holds its pose. After

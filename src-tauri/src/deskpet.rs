@@ -1,7 +1,8 @@
 // DeskPet: a small ASCII pet in a corner of the desktop that mirrors job
-// state (docs/deskpet.md; drawn by native/src/overlay/pet.rs). Off until
-// switched on (Settings → jobs). The pet only ever sees job names, states
-// and counts, never content.
+// state (docs/deskpet.md; drawn by native/src/overlay/pet.rs). It is one of
+// the things a corner holds (Settings → corners, hover.rs set_corner): off
+// until it's put in one. The pet only ever sees job names, states and
+// counts, never content.
 
 use std::collections::BTreeMap;
 
@@ -58,15 +59,19 @@ pub fn free_corner(taken: &BTreeMap<String, String>, wanted: &str) -> Option<Str
 }
 
 /// The pet never shares a corner with the clock, the now-playing card or a
-/// hover corner (it would be drawn on top of them): when something else
-/// holds its corner the pet moves to a free one, and with none free it is
-/// switched off. Called after anything that changes what the corners hold.
-/// True when the pet changed.
+/// hover corner (it would be drawn on top of them). The corners page keeps
+/// them apart by itself (hover.rs set_corner swaps); this is for the other
+/// ways in (a settings file edited by hand, set_clock, set_now_playing):
+/// when something else holds its corner the pet moves to a free one, and
+/// with none free it is switched off. True when the pet changed.
 pub fn keep_clear(s: &mut settings::Settings) -> bool {
     if !s.deskpet.on {
         return false;
     }
-    match free_corner(&crate::hover::layout(s), &s.deskpet.corner) {
+    // what the corners hold besides the pet itself
+    let mut taken = crate::hover::layout(s);
+    taken.retain(|_, thing| thing != "pet");
+    match free_corner(&taken, &s.deskpet.corner) {
         Some(corner) if corner == s.deskpet.corner => false,
         Some(corner) => {
             s.deskpet.corner = corner;
@@ -85,24 +90,20 @@ pub fn emit(app: &AppHandle) {
     crate::nativewall::event("deskpet", serde_json::to_value(prefs).unwrap_or_default());
 }
 
-/// Save Settings → jobs → DeskPet. Returns what was saved: a pet asked into
-/// a corner that holds something else sits in a free one instead.
+/// Save DeskPet's options (Settings → corners: which pet, when it shows).
+/// Whether it's on and where it sits are the corners' (hover.rs
+/// set_corner), so those two are kept as saved. Returns what was saved.
 #[tauri::command]
-pub fn set_deskpet(app: AppHandle, deskpet: Prefs) -> Result<Prefs, String> {
+pub fn set_deskpet(app: AppHandle, deskpet: Prefs) -> Prefs {
     let snapshot = {
         let host = app.state::<Host>();
         let mut s = host.settings.lock().unwrap();
-        let wanted = deskpet.tidy();
-        if wanted.on && free_corner(&crate::hover::layout(&s), &wanted.corner).is_none() {
-            return Err("every corner holds something: free one in Settings → corners".into());
-        }
-        s.deskpet = wanted;
-        keep_clear(&mut s);
+        s.deskpet = Prefs { on: s.deskpet.on, corner: s.deskpet.corner.clone(), ..deskpet }.tidy();
         s.clone()
     };
     settings::save(&app, &snapshot);
     emit(&app);
-    Ok(snapshot.deskpet)
+    snapshot.deskpet
 }
 
 #[cfg(test)]
