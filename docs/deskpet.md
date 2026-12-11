@@ -1,0 +1,148 @@
+# DeskPet — design
+
+Status: designed and prototyped in chat (Duck, Cat, Blob, Robot; job
+states; dance; multiple concurrent jobs), then built as an overlay
+feature. Items marked **open** still need a call.
+
+## The idea
+
+A small ASCII pet living in a corner of the desktop, as an AfterGlow
+overlay feature — not a wallpaper scene. It is a living readout of agent
+job state: the same states jobs already report. Signals and glows
+are elegant but abstract; a pet gives them a face. "Your agent needs you"
+is a notification; your cat looking up from its nap is a relationship.
+
+Because it lives in the overlay layer (hover corners, corner clock,
+cards), it works over every wallpaper and does not add to the
+dual GPU/CPU renderer cost per scene. The state machine already exists:
+jobs give working / needs-you / done / failed, signals give waiting
+counts, quiet hours and battery state are already tracked. DeskPet is a
+new renderer for state AfterGlow already has.
+
+## Pets
+
+- V1 species from the prototype: **Duck, Cat, Blob, Robot**. User picks
+  one main pet (and, later, a name). Default species: **open**
+  (Cat is the current default: it was the one asked to be made cuter,
+  which suggests Cat is what people will choose).
+- **Pure ASCII only.** The first cute-cat pass used fancy Unicode
+  (blush, omega mouth, hearts) and characters rendered at different
+  widths, so the grid wobbled. Every frame is plain ASCII, each line
+  padded to the same length before drawing. Same reason AfterGlow turns
+  ligatures off on character grids.
+- Cuteness the ASCII way, e.g. the cat:
+
+  ```
+   /\_/\
+  (=o.o=)
+   > w <
+  ( u u )
+  ```
+
+  Blush cheeks `(=o.o=)`, `> w <` mouth, `( u u )` paws, tail curl.
+  Possible further cuteness (**open**): whiskers, a bow, a tiny fang.
+
+- Frame sheets: a few lines of text per frame — blink / breathe /
+  typing cycles per state. Adding a species should be an afternoon,
+  not a project.
+
+## Behaviour: pets are linked to jobs
+
+Jobs are the pet's heartbeat, using the states jobs report:
+
+- **Job starts** -> pet wakes up and starts typing
+- **Job needs you** -> pet looks up, `?` appears, bubble names the job
+- **Job done** -> brief celebration, then back to idle
+- **Job failed** -> droops for a few seconds
+- **No jobs** -> idle, blinking, occasionally grooming / looking around
+- **Quiet hours** -> pet sleeps, no matter what
+
+Jobs are not the only input: waiting messages and calendar can nudge
+the pet (ears perk, bubble shows "3 waiting"), under a strict priority
+so it never looks confused:
+
+**needs-you > failed > done > working > waiting > idle**, with sleep
+winning only during quiet hours. One clear mood at a time.
+
+Speech bubbles only ever show job names, states, and counts — never
+message or prompt content. Same privacy rule as the rest of AfterGlow.
+
+## Dance
+
+A four-frame dance loop at a faster tempo than other states, with
+sparkle notes. Each species dances differently: Blob squash-and-stretch
+bounce, Robot arm wave, Duck flaps, Cat paws up.
+
+Ration it — a pet that dances at everything is Clippy. Earned moments:
+
+- Job done after a long run -> full dance break
+- Milestones: 10th finished job today, inbox zero, first green build
+  after a failure
+- Cursor rests in the pet's corner (existing hover-corner detection)
+- Later: an `afterglow_pet` MCP tool so an agent can trigger a wave or
+  dance when it ships something — rate-limited, or every agent will
+  dance constantly
+
+## Multiple jobs running
+
+Decided after playing the side-by-side prototype: **the party grows** — a guest pet per extra job.
+
+- The main pet is always there and takes the first job.
+- Each extra concurrent job brings a guest pet (2nd job: Duck joins and
+  types; 3rd: Blob). When a job ends, its pet celebrates, waves, leaves.
+  The screen edge becomes a readout of work in flight — count pets from
+  across the room.
+- Each pet mirrors its own job: one typing, one looking up with `?`,
+  one drooping. No single mood represents everything.
+- The bubble follows priority, not recency. Two jobs needing you:
+  "build + tests needs you". One finishes while others run:
+  "build finished. 2 still running."
+- Cap the party at 3–4 pets; beyond that, a `+2` badge on the last pet.
+
+Details to decide in the real version:
+
+- **Guest assignment:** fixed order (Cat -> Duck -> Blob -> Robot), or
+  remembered per agent (Claude always brings the Duck, Cursor the Cat).
+  Preference: per-agent memory — you learn whose pet is whose.
+- **Celebration queue:** simultaneous finishes can all dance, but bubble
+  messages queue briefly instead of overwriting each other.
+- **Needs-you is sticky:** a pet asking for you stays looking up until
+  its job state changes; it is never celebrated over.
+- **Stale jobs:** a job silent without ending -> its pet naps next to
+  its keyboard. A useful signal disguised as cuteness.
+
+Alternative considered: one pet juggling everything (faster typing,
+stacked keyboards, queued bubbles). Calmer, but loses the at-a-glance
+count of concurrent work.
+
+No new plumbing needed either way: AfterGlow jobs already carry IDs and
+states; the job endpoint already carries them.
+
+## Placement and calm rules
+
+- One corner, user's choice; bottom corner by default, clear of the
+  taskbar like the existing corner marks. Per-monitor choice in v1 or
+  later: **open**.
+- Alive but calm: occasional idle animation, reacts to cursor resting
+  nearby, respects quiet mode by actually going quiet. The "no flash
+  bang" rule applies double. Animation budget matters for battery.
+- Clippy syndrome is the main risk: delightful at a glance, invisible
+  the rest of the time. That is the bar for every behaviour above.
+
+## Scope guardrails
+
+- Ship 3–4 pets and a name field. Accessories (species -> colours ->
+  hats -> moods) are a rabbit hole; if they come, earn them with
+  finished jobs — a retention mechanic disguised as a hat.
+- DeskPet is the demo that sells job signals: nobody shares a
+  screenshot of a glow; everybody shares their cat celebrating a
+  finished build.
+
+## Open questions
+
+1. Default species: Duck or Cat?
+2. Cat cuteness: whiskers, bow, tiny fang — how far?
+3. Guest assignment: fixed order or per-agent memory?
+4. Per-monitor corner choice in v1, or single corner first?
+
+Decided: growing party over one pet juggling.
