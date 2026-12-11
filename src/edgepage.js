@@ -19,6 +19,8 @@ export function startEdge({ invoke }) {
   const page = $("#page-edge");
   const note = $("#edge-note");
   let cfg = { ...DEFAULTS };
+  // how jobs tell you (jobs.rs tells): with "pet" they don't light the edge
+  let tell = "edge";
   let changedAt = -Infinity;
   const previews = $$(".edge-look", page).map((b) => ({ look: b.dataset.v, lights: edgeLights($("canvas", b), { scale: 0.6 }) }));
   if (/Mac/.test(navigator.userAgent)) $("#edge-tray-label").textContent = "colour the menu bar icon too";
@@ -31,8 +33,15 @@ export function startEdge({ invoke }) {
     $("#edge-act").setAttribute("aria-checked", String(cfg.on));
     $("#edge-act .sw-word").textContent = cfg.on ? "on" : "off";
     // the line under "shows" says what the picked option does
-    $("#edge-show-hint").textContent =
-      cfg.show === "jobs" ? "Only long work lights the edge: done, failed, needs you or still running. Messages stay on the wallpaper." : "Every app with something waiting, and every job, lights the edge.";
+    const toPet = tell === "pet";
+    $("#edge-show-hint").innerHTML = toPet
+      ? cfg.show === "jobs"
+        ? 'Jobs tell you through the desk pet now (<a href="#jobs">jobs</a>), so with this the edge shows nothing.'
+        : 'Every app with something waiting lights the edge. Jobs tell you through the desk pet (<a href="#jobs">jobs</a>).'
+      : cfg.show === "jobs"
+        ? "Only long work lights the edge: done, failed, needs you or still running. Messages stay on the wallpaper."
+        : "Every app with something waiting, and every job, lights the edge.";
+    $('[data-set="show"][data-v="jobs"]', page).disabled = toPet && cfg.show !== "jobs";
     $("#edge-tray").checked = cfg.tray;
     for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String(cfg[b.dataset.set] === b.dataset.v));
     $("#edge-choices").classList.toggle("off", !cfg.on);
@@ -56,6 +65,16 @@ export function startEdge({ invoke }) {
     change({ [b.dataset.set]: b.dataset.v, ...(b.dataset.set === "look" ? { on: true } : {}) });
   });
   $("#edge-try").addEventListener("click", () => attempt(invoke("try_edge"), () => {}, note));
+  // the jobs page's choice may have changed since this page was last open
+  function tells() {
+    Promise.resolve(invoke("jobs_state"))
+      .then((s) => {
+        tell = s?.tell ?? "edge";
+        paint();
+      })
+      .catch(() => {});
+  }
+  document.addEventListener("page-shown", () => !page.hidden && tells());
   for (const type of ["focus", "blur"]) addEventListener(type, live);
   document.addEventListener("visibilitychange", live);
   document.addEventListener("page-shown", live);
@@ -67,6 +86,7 @@ export function startEdge({ invoke }) {
       cfg = { ...DEFAULTS, ...(saved ?? {}) };
       paint();
       live();
+      tells();
     },
   };
 }

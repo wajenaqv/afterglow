@@ -9,7 +9,7 @@
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
 //   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude;
-//                 agents.rs connect_agent; petpop.rs try_petpop
+//                 set_job_tell; agents.rs connect_agent; petpop.rs try_petpop
 //   deskpet.rs    set_deskpet (petpage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
@@ -194,7 +194,13 @@ function standIn(cmd, a) {
     case "power_state":
       return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24 };
     case "set_jobs":
-      s.jobs = a.jobs;
+      s.jobs = { ...a.jobs, tell: s.jobs?.tell ?? "" };
+      return save();
+    case "set_job_tell":
+      // jobs.rs: the pet into a corner, the edge switched on
+      if (a.tell !== "edge" && !s.deskpet?.on) s.deskpet = { pet: "cat", show: "always", ...(s.deskpet ?? {}), on: true, corner: ["bottom-right", "bottom-left", "top-right", "top-left"].find((c) => !layoutOf(s)[c]) ?? "bottom-right" };
+      if (a.tell !== "pet") s.edge = { ...(s.edge ?? {}), on: true };
+      s.jobs = { ...(s.jobs ?? {}), tell: a.tell };
       return save();
     case "set_deskpet":
       // deskpet.rs: on and corner are the corners page's
@@ -212,7 +218,7 @@ function standIn(cmd, a) {
       s.claude = a.on;
       return save();
     case "jobs_state":
-      return { claude: s.claude ? "on" : "off", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
+      return { claude: s.claude ? "on" : "off", steps_out: !/Mac/.test(navigator.userAgent), tell: !s.deskpet?.on || s.jobs?.tell === "edge" ? "edge" : s.jobs?.tell === "both" ? "both" : "pet", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
     case "set_edge":
       s.edge = a.edge;
       return save();
@@ -239,6 +245,7 @@ function standIn(cmd, a) {
         else s.clock.corner = other;
       }
       s.deskpet = { ...(s.deskpet ?? {}), on: !!at("pet"), corner: at("pet") ?? s.deskpet?.corner ?? "bottom-right" };
+      if (!s.deskpet.on && ["pet", "both"].includes(s.jobs?.tell)) s.jobs.tell = "edge";
       s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing" && t !== "pet")) };
       save();
       return layoutOf(s);

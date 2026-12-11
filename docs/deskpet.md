@@ -142,18 +142,31 @@ states; the job endpoint already carries them.
   ground to sleep or fail.
 - On a paused monitor (behind windows, or paused by you) the pet holds its
   pose: it is drawn again only when a job changes.
-- **A question nobody answers** (an idea from Dot Buddy): when a job has
-  needed you for 45 seconds, the pet steps out of the wallpaper and shows
-  above your windows for 10 seconds, in its own corner of the monitor the
-  cursor is on, in a dark box so it reads over anything. Again 90 seconds
-  later, three times at most for one question, then it gives up. Not
-  while that job's own window is in front (you're looking at it), over a
-  fullscreen app, while AfterGlow is paused by hand or quiet, in Do Not
-  Disturb (with its switch on), while OLED care rests the screen, or
-  while nobody is at the computer; a question that came due meanwhile
-  steps out when you're back. It goes back in as soon as the question is
-  answered. An option of the pet (Settings → corners → desk pet), on by
-  default, with a "try it". Windows only for now.
+- **The pet as a kind of edge** (ideas from Dot Buddy). How a job tells
+  you while windows hide the desktop is one choice, Settings → jobs: the
+  edge glow, the desk pet, or both. With the pet, a job no longer lights
+  the edge; the pet steps out of the wallpaper instead, above your
+  windows, in its own corner of the monitor the cursor is on, in a dark
+  box so it reads over anything:
+  - **needs you:** 45 seconds after the question, for 10 seconds; again
+    every 90 seconds, three times at most for one question, then it gives
+    up. It goes back in as soon as the question is answered.
+  - **failed:** once, and it stays half a minute.
+  - **done:** once, a quick celebration (5 seconds), and it leaves.
+  - **running:** nothing. The pet on the wallpaper types; nothing shows
+    above your windows.
+
+  Not while that job's own window is in front (you're looking at it),
+  over a fullscreen app, while AfterGlow is paused by hand or quiet, in Do
+  Not Disturb (with its switch on), while OLED care rests the screen, or
+  while nobody is at the computer; news from meanwhile steps out when
+  you're back (an end only within a quarter of an hour). Where the
+  desktop shows in its corner the pet is in plain view on the wallpaper,
+  so it stays there; a pet set to show on hover shows itself for the same
+  news, for as long. The choice starts as the pet when it's in a corner,
+  else the edge. Choosing the pet puts it in a free corner; taking it out
+  of its corner hands jobs back to the edge. Windows only for now: on a
+  Mac jobs stay on the edge.
 - **Click a pet** (on the desktop, or when it has stepped out) and its
   job's window comes forward, un-minimised; a question or a finished job
   then counts as seen. AfterGlow learns the window from the job's first

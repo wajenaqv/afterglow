@@ -465,7 +465,9 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       clockPage.set({ on: saved.clock?.on, corner: saved.clock?.corner });
       playingPage.set({ on: saved.now_playing?.on, corner: saved.now_playing?.corner });
       petPage.set({ on: !!saved.deskpet?.on, corner: saved.deskpet?.corner ?? PET_DEFAULTS.corner });
-      note.textContent = "";
+      // the pet left: jobs that told you through it go back to the edge (hover.rs set_corner)
+      const petLeft = Object.values(before).includes("pet") && !saved.deskpet?.on && saved.jobs?.on;
+      note.textContent = petLeft ? "The pet left its corner, so jobs tell you through the edge glow again (jobs)." : "";
     } catch (e) {
       layout = before;
       note.textContent = `not saved: ${e}`;

@@ -37,8 +37,11 @@ const GROW: (f32, f32) = (18.0, 12.0);
 /// Seconds to fade in and out
 const FADE_IN: f32 = 0.25;
 const FADE_OUT: f32 = 0.4;
-/// What a question's pets wear (the pet's own amber)
+/// The line round the box, by what the pet came out for: a question (the
+/// pet's own amber), a failure, a finish
 const AMBER: Rgb = [255.0, 180.0, 50.0];
+const RED: Rgb = [255.0, 70.0, 60.0];
+const GREEN: Rgb = [51.0, 255.0, 153.0];
 
 /// A monitor's work area: physical px on the virtual screen, and its scale
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,8 +61,8 @@ pub struct Show {
     pub corner: String,
     /// cat, duck, blob, robot or aftey
     pub pet: String,
-    /// the jobs that ask for you: (id, name)
-    pub jobs: Vec<(String, String)>,
+    /// the jobs it comes out for: (id, name, "needs" | "failed" | "done")
+    pub jobs: Vec<(String, String, String)>,
     /// the showing wallpaper's two colours (the ground the pets stand on)
     pub colours: [[u8; 3]; 2],
     pub secs: f32,
@@ -144,9 +147,21 @@ struct Picture {
     text: (f32, f32),
 }
 
-/// The pets that ask for you, `clock` seconds into their moves
+/// The line's colour: a question before a failure before a finish
+fn line(show: &Show) -> Rgb {
+    let has = |state: &str| show.jobs.iter().any(|j| j.2 == state);
+    if has("needs") || show.jobs.is_empty() {
+        AMBER
+    } else if has("failed") {
+        RED
+    } else {
+        GREEN
+    }
+}
+
+/// The pets it came out with, `clock` seconds into their moves
 fn party(show: &Show, clock: f64) -> Party {
-    let jobs: Vec<Job> = show.jobs.iter().map(|(id, name)| Job::asking(id, name)).collect();
+    let jobs: Vec<Job> = show.jobs.iter().map(|(id, name, state)| Job::stepping(id, name, state)).collect();
     Party::of(&show.pet, &jobs, 0, false, clock)
 }
 
@@ -163,7 +178,7 @@ fn picture(ty: &mut Type, show: &Show, clock: f64) -> (String, Picture) {
     let mut bitmap = Bitmap::new(w as usize, h as usize);
     let (x0, y0, x1, y1) = (ox - gx, oy - gy, ox + written.w + gx, oy + written.h + gy);
     // a thin amber line round a nearly black box
-    bitmap.round_rect(x0, y0, x1, y1, 10.0 * d, AMBER, 0.4);
+    bitmap.round_rect(x0, y0, x1, y1, 10.0 * d, line(show), 0.4);
     bitmap.round_rect(x0 + d, y0 + d, x1 - d, y1 - d, 9.0 * d, [0.0; 3], 0.9);
     lay(&mut bitmap, &written.bitmap, (ox - written.pad).round() as i32, (oy - written.pad).round() as i32);
     (party.key(), Picture { bitmap, spans, text_at: (ox, oy), text: (written.w, written.h) })
@@ -426,7 +441,7 @@ mod tests {
             area: Rect { x: 2560, y: -487, w: 1080, h: 1872, scale: 1.0 },
             corner: corner.into(),
             pet: "aftey".into(),
-            jobs: jobs.iter().map(|j| (j.to_string(), format!("Claude {j}"))).collect(),
+            jobs: jobs.iter().map(|j| (j.to_string(), format!("Claude {j}"), "needs".to_string())).collect(),
             colours: [[255, 160, 200], [150, 120, 255]],
             secs: 10.0,
         }
@@ -509,5 +524,20 @@ mod tests {
         }
         println!("gone after its time: {gone}; clicked: {:?}", clicked.lock().unwrap());
         assert!(gone);
+    }
+
+    /// The line round the box says what it came out for
+    #[test]
+    fn the_line_is_amber_for_a_question_red_for_a_failure_green_for_a_finish() {
+        let with = |states: &[&str]| {
+            let mut s = show("bottom-right", &["a", "b"]);
+            for (job, state) in s.jobs.iter_mut().zip(states) {
+                job.2 = state.to_string();
+            }
+            line(&s)
+        };
+        assert_eq!(with(&["done", "done"]), GREEN);
+        assert_eq!(with(&["done", "failed"]), RED);
+        assert_eq!(with(&["failed", "needs"]), AMBER);
     }
 }

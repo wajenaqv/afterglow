@@ -97,6 +97,7 @@ pub fn run() {
             extras::set_rotation,
             jobs::jobs_state,
             jobs::set_jobs,
+            jobs::set_job_tell,
             jobs::forget_job,
             jobs::try_job,
             claude::connect_claude,

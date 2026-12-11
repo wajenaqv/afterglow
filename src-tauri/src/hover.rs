@@ -395,6 +395,24 @@ fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
     s.hover.corners = m.iter().filter(|(_, t)| CORNER_ACTIONS.contains(&t.as_str())).map(|(c, t)| (c.clone(), t.clone())).collect();
 }
 
+/// After a change to the corners: if the pet is in none now, jobs that told
+/// you through it (Settings → jobs) go back to the edge
+fn pet_left(s: &mut Settings) {
+    if !s.deskpet.on && matches!(s.jobs.tell.as_str(), "pet" | "both") {
+        s.jobs.tell = "edge".into();
+    }
+}
+
+/// Put the pet in a corner that holds nothing (where it was last, if
+/// that's free). False when every corner is taken.
+pub fn put_pet(s: &mut Settings) -> bool {
+    let mut m = layout(s);
+    let Some(corner) = crate::deskpet::free_corner(&m, &s.deskpet.corner) else { return false };
+    place(&mut m, &corner, "pet");
+    apply(s, &m);
+    true
+}
+
 /// Settings → corners: what one corner holds. Returns the new layout.
 #[tauri::command]
 pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTreeMap<String, String>, String> {
@@ -407,6 +425,7 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
         let mut m = layout(&s);
         place(&mut m, &corner, &thing);
         apply(&mut s, &m);
+        pet_left(&mut s);
         (s.clone(), layout(&s))
     };
     settings::save(&app, &snapshot);
@@ -532,5 +551,33 @@ mod tests {
         assert!(s.hover.corners.is_empty());
         assert!(s.hover.on);
         assert_eq!(s.hover.quiet_minutes, 60);
+    }
+    #[test]
+    fn the_pet_takes_a_free_corner_and_leaving_hands_jobs_to_the_edge() {
+        // (defaults: the clock top right; the pet was last bottom right)
+        let mut s = Settings::default();
+        s.now_playing.on = true;
+        s.now_playing.corner = "bottom-right".into();
+        assert!(put_pet(&mut s));
+        assert!(s.deskpet.on);
+        assert_eq!(layout(&s).get(&s.deskpet.corner).map(String::as_str), Some("pet"));
+        assert_ne!(s.deskpet.corner, "bottom-right", "the card keeps its corner");
+        // the pet tells you of jobs; then it's taken out of its corner
+        s.jobs.tell = "pet".into();
+        pet_left(&mut s);
+        assert_eq!(s.jobs.tell, "pet", "still in its corner: nothing changes");
+        let mut m = layout(&s);
+        let corner = s.deskpet.corner.clone();
+        place(&mut m, &corner, "");
+        apply(&mut s, &m);
+        pet_left(&mut s);
+        assert!(!s.deskpet.on);
+        assert_eq!(s.jobs.tell, "edge");
+        // every corner taken: no room for it
+        for (c, thing) in [("top-left", "list"), ("bottom-left", "quiet")] {
+            s.hover.corners.insert(c.into(), thing.into());
+        }
+        assert!(!put_pet(&mut s));
+        assert!(!s.deskpet.on);
     }
 }

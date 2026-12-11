@@ -14,6 +14,10 @@
 // quietly: you were there. Being asked something only lights after GRACE, for
 // the same reason.
 //
+// How a job tells you while windows hide the desktop is one choice
+// (Prefs.tell, `tells`): its light at the screen's edge, the desk pet
+// stepping out above the windows, or both.
+//
 // A question nobody answers: after ASK_AFTER the pet steps out above the
 // windows for a moment (petpop.rs), at most ASK_TIMES per question.
 //
@@ -46,6 +50,18 @@ const FORGET: Duration = Duration::from_secs(12 * 3600);
 const MAX: usize = 30;
 /// A question waits this long before the pet steps out for it, this long
 /// between two times, and it steps out this often for one question
+/// Edge glow, desk pet, or both: how a job tells you while windows hide the
+/// desktop ("" = never chosen: the pet when it's in a corner, else the edge)
+pub const TELLS: &[&str] = &["", "edge", "pet", "both"];
+/// How long the pet stays out (seconds): for a question, for a failure
+/// (longer: something went wrong), for a finish (a quick celebration)
+const ASK_STAYS: f32 = 10.0;
+const FAILED_STAYS: f32 = 30.0;
+const DONE_STAYS: f32 = 5.0;
+/// An end older than this isn't worth stepping out for any more (you were
+/// away, or the pet wasn't allowed out): as long as its pet stays on the
+/// wallpaper
+const TELL_WITHIN: Duration = Duration::from_secs(15 * 60);
 const ASK_AFTER: Duration = Duration::from_secs(45);
 const ASK_AGAIN: Duration = Duration::from_secs(90);
 const ASK_TIMES: u8 = 3;
@@ -65,11 +81,13 @@ pub struct Prefs {
     pub awake: bool,
     /// Shorter work than this ends quietly (seconds)
     pub after: u32,
+    /// How a job tells you: one of TELLS
+    pub tell: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { on: false, awake: true, after: 30 }
+        Prefs { on: false, awake: true, after: 30, tell: String::new() }
     }
 }
 
@@ -78,8 +96,39 @@ impl Prefs {
         if !AFTER.contains(&self.after) {
             self.after = 30;
         }
+        if !TELLS.contains(&self.tell.as_str()) {
+            self.tell = String::new();
+        }
         self
     }
+}
+
+/// Who tells you of a job while windows hide the desktop
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Tells {
+    /// its light at the screen's edge (edge.rs)
+    pub edge: bool,
+    /// the pet, stepping out above the windows (petpop.rs)
+    pub pet: bool,
+}
+
+/// What the choice comes to. The pet can only speak from a corner
+/// (`pet_in_corner`) and where it can step out (`can_step_out`: Windows
+/// for now); without those the edge does, so a job never goes unsaid.
+pub fn tells_of(tell: &str, pet_in_corner: bool, can_step_out: bool) -> Tells {
+    let pet = pet_in_corner && can_step_out;
+    match tell {
+        "edge" => Tells { edge: true, pet: false },
+        "both" => Tells { edge: true, pet },
+        // "pet", and never chosen
+        _ => Tells { edge: !pet, pet },
+    }
+}
+
+pub fn tells(app: &AppHandle) -> Tells {
+    let host = app.state::<Host>();
+    let s = host.settings.lock().unwrap();
+    tells_of(&s.jobs.tell, s.deskpet.on, cfg!(windows))
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
@@ -143,6 +192,8 @@ struct Job {
     /// How often the pet stepped out for this question, and when last
     asked: u8,
     asked_at: Option<Instant>,
+    /// The pet stepped out for its end (failed, done), or won't any more
+    told: bool,
 }
 
 #[derive(Default)]
@@ -168,7 +219,7 @@ fn apply(list: &mut Vec<Job>, id: &str, name: &str, agent: bool, report: Report,
             if list.len() >= MAX {
                 list.remove(0);
             }
-            list.push(Job { id: id.into(), name: name.into(), state: State::Running, started: now, heard: now, since: now, lit: false, seen: false, agent, home: None, looked: 0, asked: 0, asked_at: None });
+            list.push(Job { id: id.into(), name: name.into(), state: State::Running, started: now, heard: now, since: now, lit: false, seen: false, agent, home: None, looked: 0, asked: 0, asked_at: None, told: false });
             list.len() - 1
         }
     };
@@ -197,7 +248,8 @@ fn apply(list: &mut Vec<Job>, id: &str, name: &str, agent: bool, report: Report,
                 return false;
             }
             j.state = if report == Report::Done { State::Done } else { State::Failed };
-            (j.since, j.lit) = (now, true);
+            // (told anew: it may have ended before, under the same id)
+            (j.since, j.lit, j.told) = (now, true, false);
             return true;
         }
         _ => {}
@@ -248,17 +300,57 @@ fn ask_again(list: &mut [Job], now: Instant, front: isize) -> Vec<(String, Strin
     asking
 }
 
-/// For petpop.rs: see `ask_again`
-pub fn unanswered(app: &AppHandle) -> Vec<(String, String)> {
-    if !prefs(app).on {
-        return Vec::new();
-    }
-    ask_again(&mut app.state::<Jobs>().list.lock().unwrap(), Instant::now(), platform::front_window())
+/// What the pet steps out with, and for how long
+#[derive(Clone, PartialEq, Debug)]
+pub struct Stepping {
+    /// (id, name, "needs" | "failed" | "done")
+    pub jobs: Vec<(String, String, String)>,
+    pub secs: f32,
 }
 
-/// Does any of these still ask for you?
-pub fn still_asking(app: &AppHandle, ids: &[String]) -> bool {
-    app.state::<Jobs>().list.lock().unwrap().iter().any(|j| j.state == State::Needs && !j.seen && ids.contains(&j.id))
+/// The jobs that just ended in `state` and the pet hasn't stepped out for:
+/// each is told with this, once. One whose own window is in front (you
+/// saw it end) or that ended long ago is only ticked off.
+fn ended(list: &mut [Job], state: State, now: Instant, front: isize) -> Vec<(String, String, String)> {
+    let mut news = Vec::new();
+    for j in list.iter_mut().filter(|j| j.state == state && j.lit && !j.told) {
+        j.told = true;
+        if !j.home.is_some_and(|h| h.0 == front) && now.duration_since(j.since) < TELL_WITHIN {
+            news.push((j.id.clone(), j.name.clone(), state.word().to_string()));
+        }
+    }
+    news
+}
+
+/// What the pet should step out for now, if anything: unanswered questions
+/// first (`ask_again`), then failures (it stays longer), then finishes (a
+/// quick celebration). One kind at a time; the next waits its turn.
+fn news(list: &mut [Job], now: Instant, front: isize) -> Option<Stepping> {
+    let asking = ask_again(list, now, front);
+    if !asking.is_empty() {
+        return Some(Stepping { jobs: asking.into_iter().map(|(id, name)| (id, name, "needs".to_string())).collect(), secs: ASK_STAYS });
+    }
+    for (state, secs) in [(State::Failed, FAILED_STAYS), (State::Done, DONE_STAYS)] {
+        let jobs = ended(list, state, now, front);
+        if !jobs.is_empty() {
+            return Some(Stepping { jobs, secs });
+        }
+    }
+    None
+}
+
+/// For petpop.rs: see `news`
+pub fn pet_news(app: &AppHandle) -> Option<Stepping> {
+    if !prefs(app).on {
+        return None;
+    }
+    news(&mut app.state::<Jobs>().list.lock().unwrap(), Instant::now(), platform::front_window())
+}
+
+/// Is any of these still news? (A question not yet seen; an end not yet
+/// seen: a seen one is gone from the list.)
+pub fn still_news(app: &AppHandle, ids: &[String]) -> bool {
+    app.state::<Jobs>().list.lock().unwrap().iter().any(|j| ids.contains(&j.id) && (matches!(j.state, State::Done | State::Failed) || (j.state == State::Needs && !j.seen)))
 }
 
 /// A word the job's window title may have: an agent is named "Claude
@@ -379,12 +471,27 @@ pub struct PetJob {
     pub state: State,
     pub secs: u64,
     pub ran: u64,
+    /// It has news right now, so a pet that only shows on hover shows
+    /// itself: what it would step out for above the windows, for as long
+    pub wake: bool,
+}
+
+/// Does a job in this state, for this long, wake a hover-only pet?
+fn wakes(j: &Job, now: Instant) -> bool {
+    let for_secs = now.duration_since(j.since).as_secs_f32();
+    match j.state {
+        State::Needs => j.lit && !j.seen,
+        State::Failed => for_secs < FAILED_STAYS,
+        State::Done => for_secs < DONE_STAYS,
+        State::Running => false,
+    }
 }
 
 pub fn snapshot(app: &AppHandle) -> Vec<PetJob> {
     if !prefs(app).on {
         return Vec::new();
     }
+    let pet = tells(app).pet;
     let now = Instant::now();
     app.state::<Jobs>()
         .list
@@ -397,6 +504,7 @@ pub fn snapshot(app: &AppHandle) -> Vec<PetJob> {
             state: j.state,
             secs: now.duration_since(j.since).as_secs(),
             ran: if j.state == State::Running { 0 } else { j.since.duration_since(j.started).as_secs() },
+            wake: pet && wakes(j, now),
         })
         .collect()
 }
@@ -505,6 +613,10 @@ pub struct JobsState {
     claude: crate::claude::Status,
     /// The other coding agents (agents.rs)
     agents: Vec<crate::agents::Row>,
+    /// How a job tells you, as it comes out (`tells`): edge, pet or both
+    tell: &'static str,
+    /// The pet can step out above windows on this system
+    steps_out: bool,
 }
 
 #[tauri::command]
@@ -519,7 +631,12 @@ pub fn jobs_state(app: AppHandle) -> JobsState {
             JobRow { id: j.id.clone(), name: j.name.clone(), state: j.state, secs: now.duration_since(from).as_secs() }
         })
         .collect();
-    JobsState { jobs, claude: crate::claude::status(), agents: crate::agents::rows() }
+    let tell = match tells(&app) {
+        Tells { pet: true, edge: true } => "both",
+        Tells { pet: true, edge: false } => "pet",
+        _ => "edge",
+    };
+    JobsState { jobs, claude: crate::claude::status(), agents: crate::agents::rows(), tell, steps_out: cfg!(windows) }
 }
 
 #[tauri::command]
@@ -531,12 +648,41 @@ pub fn set_jobs(app: AppHandle, jobs: Prefs) {
     let snapshot = {
         let host = app.state::<Host>();
         let mut s = host.settings.lock().unwrap();
-        s.jobs = jobs;
+        // (how a job tells you has its own command, set_job_tell)
+        s.jobs = Prefs { tell: s.jobs.tell.clone(), ..jobs };
         s.clone()
     };
     settings::save(&app, &snapshot);
     signals::emit_lanterns(&app);
     crate::awake::nudge(&app);
+}
+
+/// Settings → jobs: how a job tells you (edge, pet or both). Choosing the
+/// pet puts it in a free corner if it isn't in one; choosing the edge
+/// switches the edge on.
+#[tauri::command]
+pub fn set_job_tell(app: AppHandle, tell: String) -> Result<(), String> {
+    if tell.is_empty() || !TELLS.contains(&tell.as_str()) {
+        return Err("unknown choice".into());
+    }
+    let snapshot = {
+        let host = app.state::<Host>();
+        let mut s = host.settings.lock().unwrap();
+        if tell != "edge" && !s.deskpet.on && !crate::hover::put_pet(&mut s) {
+            return Err("Every corner holds something already: free one in Settings → corners, then choose the desk pet.".into());
+        }
+        if tell != "pet" {
+            s.edge.on = true;
+        }
+        s.jobs.tell = tell;
+        s.clone()
+    };
+    settings::save(&app, &snapshot);
+    crate::host::emit_to_walls(&app, "hover", snapshot.hover.clone());
+    crate::deskpet::emit(&app);
+    crate::edge::nudge(&app);
+    signals::emit_lanterns(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -688,5 +834,91 @@ mod tests {
     fn off_in_older_settings() {
         let s: settings::Settings = serde_json::from_str("{}").unwrap();
         assert!(!s.jobs.on);
+    }
+    #[test]
+    fn one_choice_says_who_tells_you() {
+        let (edge, pet, both) = (Tells { edge: true, pet: false }, Tells { edge: false, pet: true }, Tells { edge: true, pet: true });
+        assert_eq!(tells_of("edge", true, true), edge);
+        assert_eq!(tells_of("pet", true, true), pet);
+        assert_eq!(tells_of("both", true, true), both);
+        // never chosen: the pet when it's in a corner, else the edge
+        assert_eq!(tells_of("", true, true), pet);
+        assert_eq!(tells_of("", false, true), edge);
+        // the pet isn't in a corner, or can't step out here: the edge says it
+        for tell in ["pet", "both", ""] {
+            assert_eq!(tells_of(tell, false, true), edge);
+            assert_eq!(tells_of(tell, true, false), edge);
+        }
+        // settings from before the choice, and a wrong word, are "never chosen"
+        let old: Prefs = serde_json::from_str(r#"{"on":true,"awake":false,"after":30}"#).unwrap();
+        assert_eq!(old.tell, "");
+        assert_eq!(Prefs { tell: "loudly".into(), ..Prefs::default() }.tidy().tell, "");
+    }
+
+    #[test]
+    fn the_pet_steps_out_once_for_a_failure_and_once_for_a_finish() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        let after = Duration::from_secs(5);
+        for id in ["build", "tests"] {
+            apply(&mut l, id, id, false, Report::Start, after, t);
+        }
+        assert_eq!(news(&mut l, t + s(20), 0), None);
+        apply(&mut l, "build", "", false, Report::Done, after, t + s(60));
+        apply(&mut l, "tests", "", false, Report::Failed, after, t + s(60));
+        // the failure first, and it stays longer; then the finish, briefly; each once
+        let failed = news(&mut l, t + s(61), 0).unwrap();
+        assert_eq!((failed.jobs, failed.secs), (vec![("tests".to_string(), "tests".to_string(), "failed".to_string())], FAILED_STAYS));
+        let done = news(&mut l, t + s(62), 0).unwrap();
+        assert_eq!((done.jobs, done.secs), (vec![("build".to_string(), "build".to_string(), "done".to_string())], DONE_STAYS));
+        assert!(FAILED_STAYS > ASK_STAYS && DONE_STAYS < ASK_STAYS);
+        assert_eq!(news(&mut l, t + s(63), 0), None);
+        // the same job runs again and ends again: told again
+        apply(&mut l, "build", "", false, Report::Start, after, t + s(100));
+        assert_eq!(news(&mut l, t + s(101), 0), None);
+        apply(&mut l, "build", "", false, Report::Failed, after, t + s(160));
+        assert_eq!(news(&mut l, t + s(161), 0).unwrap().jobs[0], ("build".to_string(), "build".to_string(), "failed".to_string()));
+    }
+
+    #[test]
+    fn an_end_you_saw_or_an_old_one_is_not_stepped_out_for() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        let after = Duration::from_secs(5);
+        apply(&mut l, "a", "a", false, Report::Start, after, t);
+        apply(&mut l, "a", "", false, Report::Done, after, t + s(60));
+        // its own window is in front: you watched it end
+        l[0].home = Some((77, 1));
+        assert_eq!(news(&mut l, t + s(61), 77), None);
+        assert_eq!(news(&mut l, t + s(62), 12), None, "ticked off for good");
+        // ended while you were away, long ago
+        apply(&mut l, "b", "b", false, Report::Start, after, t);
+        apply(&mut l, "b", "", false, Report::Failed, after, t + s(60));
+        assert_eq!(news(&mut l, t + s(60) + TELL_WITHIN, 0), None);
+        // a question comes before an end
+        apply(&mut l, "c", "c", false, Report::Start, after, t);
+        apply(&mut l, "c", "", false, Report::Failed, after, t + s(100));
+        apply(&mut l, "d", "d", false, Report::Start, after, t);
+        apply(&mut l, "d", "", false, Report::Needs, after, t + s(100));
+        due(&mut l, t + s(110));
+        assert_eq!(news(&mut l, t + s(150), 0).unwrap().jobs[0].2, "needs");
+        assert_eq!(news(&mut l, t + s(151), 0).unwrap().jobs[0].2, "failed");
+    }
+
+    #[test]
+    fn news_wakes_a_pet_that_only_shows_on_hover() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        let after = Duration::from_secs(5);
+        apply(&mut l, "a", "a", false, Report::Start, after, t);
+        assert!(!wakes(&l[0], t + s(30)));
+        apply(&mut l, "a", "", false, Report::Needs, after, t + s(60));
+        assert!(!wakes(&l[0], t + s(61)), "not before it lights");
+        due(&mut l, t + s(70));
+        assert!(wakes(&l[0], t + s(500)), "until it's seen");
+        see(&mut l, "a");
+        assert!(!wakes(&l[0], t + s(501)));
+        apply(&mut l, "a", "", false, Report::Failed, after, t + s(600));
+        assert!(wakes(&l[0], t + s(629)) && !wakes(&l[0], t + s(631)));
+        apply(&mut l, "b", "b", false, Report::Start, after, t);
+        apply(&mut l, "b", "", false, Report::Done, after, t + s(600));
+        assert!(wakes(&l[1], t + s(604)) && !wakes(&l[1], t + s(606)));
     }
 }

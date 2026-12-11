@@ -699,4 +699,22 @@ mod tests {
         assert!(!o.spots[0].pet.live(), "it didn't go");
         assert_eq!(run(&mut o, 18.5, 2.0, None), 0);
     }
+
+    /// Show on hover: a job with news (the app says which) wakes the pet with
+    /// no cursor near, and it goes again once the news is over
+    #[test]
+    fn shown_on_hover_the_pet_wakes_for_a_job_with_news() {
+        let mut o = pet_overlay("hover", Default::default());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let run = |o: &mut Overlay, from: f64, secs: f64| (1..=(secs * 10.0) as u32).filter(|k| o.frame(None, 0, view, None, false, false, from + *k as f64 * 0.1)).count();
+        assert_eq!(run(&mut o, 10.0, 2.0), 0);
+        let jobs = |wake: bool| json!({ "waiting": 0, "quiet": false, "jobs": [{ "id": "c3", "name": "build", "state": "needs", "secs": 5, "ran": 0, "wake": wake }] });
+        o.set_state(jobs(true));
+        assert!(run(&mut o, 12.0, 1.5) >= 3, "it didn't wake");
+        assert!(o.spots[0].pet.live());
+        // seen: still needs you, but no news
+        o.set_state(jobs(false));
+        run(&mut o, 13.5, 3.0);
+        assert!(!o.spots[0].pet.live(), "it didn't go back");
+    }
 }

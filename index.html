@@ -170,17 +170,12 @@
               <!-- the waiting list -->
               <div class="cn-panel" data-for="pet" hidden>
                 <h4>desk pet</h4>
-                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner. Click a pet to bring its job's window forward.</p>
+                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner. Click a pet to bring its job's window forward. <span id="pet-tells"></span></p>
                 <div class="cn-rows">
                   <span>pet</span>
                   <div class="seg" role="group" aria-label="which pet"><button type="button" data-pet="pet" data-v="cat">cat</button><button type="button" data-pet="pet" data-v="duck">duck</button><button type="button" data-pet="pet" data-v="blob">blob</button><button type="button" data-pet="pet" data-v="robot">robot</button><button type="button" data-pet="pet" data-v="aftey">aftey, a glowing orb</button></div>
                   <span>shows</span>
                   <div class="seg" role="group" aria-label="when it shows"><button type="button" data-pet="show" data-v="always">always</button><button type="button" data-pet="show" data-v="hover">on hover</button></div>
-                  <span data-pet-windows>a question waits</span>
-                  <div data-pet-windows>
-                    <div class="seg" role="group" aria-label="when a question waits unanswered"><button type="button" data-pet="step_out" data-v="true">steps out above your windows</button><button type="button" data-pet="step_out" data-v="false">stays on the wallpaper</button></div>
-                    <p class="dim hint">After 45 seconds without an answer the pet comes up over your windows for a moment, at most three times for one question. Click it to go to that session's window. <button type="button" class="small" id="pet-try">try it</button></p>
-                  </div>
                 </div>
                 <p class="hint" id="pet-note" role="status"></p>
               </div>
@@ -387,8 +382,17 @@
               <span>light up after</span><div><select id="jobs-after"><option value="0">any time at all</option><option value="10">10 seconds or more</option><option value="30">30 seconds or more</option><option value="120">2 minutes or more</option></select></div>
               <span>while running</span><label><input type="checkbox" id="jobs-awake" /> keep the computer awake</label>
             </div>
+            <div id="jobs-tell-block">
+            <h3 class="sub">how a job tells you</h3>
+            <p class="dim hint">While windows hide the desktop.</p>
+            <div class="seg" role="group" aria-label="how a job tells you" id="jobs-tell"><button type="button" data-tell="edge">edge glow</button><button type="button" data-tell="pet">desk pet</button><button type="button" data-tell="both">both</button></div>
+            <p class="dim hint" id="jobs-tell-hint"></p>
+            <p class="hint"><button type="button" class="small" id="jobs-tell-try">try it</button></p>
+            </div>
+            <div id="jobs-pet-block" hidden>
             <h3 class="sub">deskpet</h3>
             <p class="dim hint">A small ASCII pet in a corner of the desktop that mirrors your jobs: typing while they run, looking up when one needs you. It is one of the things a corner can hold: <a href="#corners">put it in a corner</a>.</p>
+            </div>
             </div>
             <div class="col">
 

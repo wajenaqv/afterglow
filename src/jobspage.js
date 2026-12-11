@@ -7,6 +7,7 @@ import { esc } from "./appspage.js";
 import { attempt } from "./powerpage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const DEFAULTS = { on: false, awake: true, after: 30 };
 const WORDS = { running: "● running", needs: "◆ needs you", done: "✓ done", failed: "× failed" };
 const CLAUDE = {
@@ -14,6 +15,12 @@ const CLAUDE = {
   off: "not connected",
   missing: "Claude Code isn't on this computer",
   unreadable: "its settings file can't be read, so AfterGlow leaves it alone",
+};
+// how a job tells you while windows hide the desktop (jobs.rs tells)
+const TELLS = {
+  edge: 'A light at the screen\'s edge: a drifting one while work runs, then green, red or amber. Its look and side are in <a href="#edge">edge</a>.',
+  pet: 'The pet steps out of its corner, above your windows: when a job needs you (after 45 s, three times at most), when one failed (it stays half a minute) and for a quick celebration when one is done. Click it to go to that job\'s window. Nothing shows while work runs. Its corner and look are in <a href="#corners">corners</a>.',
+  both: 'The edge lights up and the pet steps out: see <a href="#edge">edge</a> and <a href="#corners">corners</a>.',
 };
 // the other agents' rows (agents.rs rows)
 const AGENT = { ...CLAUDE, missing: "not on this computer" };
@@ -49,6 +56,7 @@ export function startJobs({ invoke, inApp }) {
   let changedAt = -Infinity;
   let drawn = "";
   let drawnAgents = "";
+  let tell = "edge";
   let jobs = [];
   let agents = [];
   $("#jobs-helper").textContent = helper;
@@ -95,6 +103,22 @@ export function startJobs({ invoke, inApp }) {
   $("#jobs-after").addEventListener("change", (e) => change({ after: Number(e.target.value) }));
   for (const b of page.querySelectorAll("[data-try]")) b.addEventListener("click", () => attempt(invoke("try_job", { state: b.dataset.try }), () => {}, note).then(refresh));
   $("#jobs-claude").addEventListener("click", () => attempt(invoke("connect_claude", { on: claude !== "on" }), () => {}, note).then(refresh));
+  // one choice; the app says what it comes to (the pet needs a corner)
+  function paintTell(s) {
+    $("#jobs-tell-block").hidden = !s.steps_out;
+    $("#jobs-pet-block").hidden = !!s.steps_out;
+    tell = s.tell ?? "edge";
+    for (const b of $$("[data-tell]", page)) b.setAttribute("aria-pressed", String(b.dataset.tell === tell));
+    $("#jobs-tell-hint").innerHTML = TELLS[tell] ?? "";
+  }
+  $("#jobs-tell").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tell]");
+    if (b) attempt(invoke("set_job_tell", { tell: b.dataset.tell }), () => {}, note).then(refresh);
+  });
+  $("#jobs-tell-try").addEventListener("click", () => {
+    if (tell !== "pet") attempt(invoke("try_edge"), () => {}, note);
+    if (tell !== "edge") attempt(invoke("try_petpop"), () => {}, note);
+  });
   $("#jobs-agents").addEventListener("click", (e) => {
     const b = e.target.closest("[data-agent]");
     const row = b && agents.find((a) => a.id === b.dataset.agent);
@@ -139,6 +163,7 @@ export function startJobs({ invoke, inApp }) {
       if (html !== drawn) $("#jobs-list").innerHTML = drawn = html;
       agents = s.agents ?? [];
       paintAgents();
+      paintTell(s);
       $("#jobs-none").hidden = s.jobs.length > 0;
       jobs = s.jobs;
       paintStatus();

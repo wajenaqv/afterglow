@@ -42,7 +42,7 @@ Written against Gemini CLI 0.73.
 
 `cursor.rs`. Hooks for `beforeSubmitPrompt` (starts), `afterShellExecution` and `afterFileEdit` (goes on), `stop` (done, or failed when its status is `error`; forgotten when you aborted it) and `sessionEnd` (forgotten).
 
-- **No "needs you".** Cursor has no hook for "waiting for you to approve a command", so a Cursor job is only ever running, done or failed. The pet can't step out for it.
+- **No "needs you".** Cursor has no hook for "waiting for you to approve a command", so a Cursor job is only ever running, done or failed. The pet steps out for its end, never for a question.
 - Cursor's own notes say hooks on Windows and user-level hooks in its CLI have open problems; if nothing lights up, look at the Hooks tab in Cursor.
 
 ## opencode

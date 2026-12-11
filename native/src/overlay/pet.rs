@@ -99,12 +99,16 @@ pub(crate) struct Job {
     pub(crate) secs: u64,
     /// seconds it ran before finishing (done/failed), 0 while running
     pub(crate) ran: u64,
+    /// it has news for you right now (the app decides: jobs.rs), so a pet
+    /// that only shows on hover shows itself
+    pub(crate) wake: bool,
 }
 
 impl Job {
-    /// A job that asks for you
-    pub(crate) fn asking(id: &str, name: &str) -> Job {
-        Job { id: id.into(), name: name.into(), state: "needs".into(), secs: 0, ran: 0 }
+    /// A job the pet steps out for (petpop.rs), as it is at that moment:
+    /// asking for you, just failed, or just done (which always earns the dance)
+    pub(crate) fn stepping(id: &str, name: &str, state: &str) -> Job {
+        Job { id: id.into(), name: name.into(), state: state.into(), secs: 0, ran: DANCE_AFTER, wake: false }
     }
 
     fn mood(&self) -> Mood {
@@ -447,7 +451,10 @@ impl Pet {
             *self = Pet::default();
             return Step { changed: had, seen: Vec::new() };
         }
-        // always there, or only while the cursor is in its corner (the corner clock's way)
+        let (jobs, waiting, quiet) = read_state(state);
+        // always there, or only while the cursor is in its corner (the corner
+        // clock's way); a job with news wakes it meanwhile
+        let wake = jobs.iter().any(|j| j.wake);
         let always = cfg.show != "hover";
         if always {
             (self.hovered, self.in_since, self.out_since) = (false, None, None);
@@ -465,7 +472,7 @@ impl Pet {
                 }
             }
         }
-        let want = always || self.hovered;
+        let want = always || self.hovered || wake;
         let mut step = Step { changed: ease(&mut self.a, if want { 1.0 } else { 0.0 }, dt, 0.6), seen: Vec::new() };
         if !want {
             self.rest_since = None;
@@ -479,7 +486,6 @@ impl Pet {
             self.clock = now;
         }
 
-        let (jobs, waiting, quiet) = read_state(state);
         self.gone.retain(|id| jobs.iter().any(|j| &j.id == id));
         let mut jobs: Vec<Job> = jobs.into_iter().filter(|j| j.on_show() && !self.gone.contains(&j.id)).collect();
         // rest the cursor on the pet: its finished and failed jobs drain, then they are seen and their pets leave
@@ -535,6 +541,7 @@ fn read_state(state: Option<&Value>) -> (Vec<Job>, usize, bool) {
                         state: j["state"].as_str()?.to_string(),
                         secs: j["secs"].as_u64().unwrap_or(0),
                         ran: j["ran"].as_u64().unwrap_or(0),
+                        wake: j["wake"].as_bool().unwrap_or(false),
                     })
                 })
                 .collect()
@@ -548,7 +555,7 @@ mod tests {
     use super::*;
 
     fn job(name: &str, state: &str, secs: u64, ran: u64) -> Job {
-        Job { id: name.into(), name: name.into(), state: state.into(), secs, ran }
+        Job { id: name.into(), name: name.into(), state: state.into(), secs, ran, wake: false }
     }
 
     #[test]

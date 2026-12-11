@@ -167,7 +167,7 @@ pub fn nudge(app: &AppHandle) {
 
 /// Something new from an app: its light swells, also when it's already lit
 pub fn pop(app: &AppHandle, source: &str) {
-    if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) {
+    if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) || (source.starts_with(crate::jobs::PREFIX) && !crate::jobs::tells(app).edge) {
         return;
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -192,11 +192,13 @@ fn tick(app: &AppHandle) {
     // whatever the edge shows
     let mut waiting = signals::lanterns(app);
     tray_icon(app, &cfg, &waiting);
-    waiting.retain(|l| cfg.shows(&l.source));
+    // (jobs only when the edge is how they tell you: Settings → jobs)
+    let job_lights = crate::jobs::tells(app).edge;
+    waiting.retain(|l| cfg.shows(&l.source) && (job_lights || !l.source.starts_with(crate::jobs::PREFIX)));
 
     let trying = edges.trying.lock().unwrap().is_some_and(|until| Instant::now() < until);
     let mut items = if trying { samples() } else { waiting };
-    if !trying && !crate::hover::quiet(app) {
+    if !trying && job_lights && !crate::hover::quiet(app) {
         items.extend(crate::jobs::running_light(app));
     }
     let allowed = (cfg.on || trying)
