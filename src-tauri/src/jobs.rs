@@ -259,6 +259,35 @@ pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
     list.iter().filter(|j| j.lit).map(|j| Lantern { source: format!("{PREFIX}{}", j.id), colour: j.state.colour(), kind: j.state.word() }).collect()
 }
 
+/// Every job, oldest first, for DeskPet (overlay/pet.rs): name, state,
+/// seconds in this state, and seconds it ran before finishing
+#[derive(Serialize)]
+pub struct PetJob {
+    pub name: String,
+    pub state: State,
+    pub secs: u64,
+    pub ran: u64,
+}
+
+pub fn snapshot(app: &AppHandle) -> Vec<PetJob> {
+    if !prefs(app).on {
+        return Vec::new();
+    }
+    let now = Instant::now();
+    app.state::<Jobs>()
+        .list
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|j| PetJob {
+            name: j.name.clone(),
+            state: j.state,
+            secs: now.duration_since(j.since).as_secs(),
+            ran: if j.state == State::Running { 0 } else { j.since.duration_since(j.started).as_secs() },
+        })
+        .collect()
+}
+
 /// Edge's one drifting light while anything runs
 pub fn running_light(app: &AppHandle) -> Option<Lantern> {
     running(app).map(|_| Lantern { source: format!("{PREFIX}:running"), colour: RUNNING, kind: "running" })

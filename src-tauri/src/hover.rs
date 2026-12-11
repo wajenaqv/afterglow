@@ -231,6 +231,8 @@ pub struct HoverState {
     pub meetings: Vec<crate::calendar::Meeting>,
     pub calendar_status: String,
     pub prefs: Hover,
+    /// Every job, for DeskPet (overlay/pet.rs)
+    pub jobs: Vec<crate::jobs::PetJob>,
 }
 
 fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
@@ -273,6 +275,7 @@ pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
         meetings,
         calendar_status,
         prefs,
+        jobs: crate::jobs::snapshot(&app),
     }
 }
 

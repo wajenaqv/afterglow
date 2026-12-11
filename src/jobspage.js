@@ -7,6 +7,7 @@ import { attempt } from "./powerpage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const DEFAULTS = { on: false, awake: true, after: 30 };
+const PET_DEFAULTS = { on: false, pet: "cat", corner: "bottom-right" };
 const WORDS = { running: "● running", needs: "◆ needs you", done: "✓ done", failed: "× failed" };
 const CLAUDE = {
   on: "connected",
@@ -42,6 +43,7 @@ export function startJobs({ invoke, inApp }) {
   const note = $("#jobs-note");
   const helper = /Mac/.test(navigator.userAgent) ? HELPERS.sh : HELPERS.powershell;
   let cfg = { ...DEFAULTS };
+  let pet = { ...PET_DEFAULTS };
   let claude = "off";
   let changedAt = -Infinity;
   let drawn = "";
@@ -50,6 +52,9 @@ export function startJobs({ invoke, inApp }) {
   $("#jobs-where").textContent = /Mac/.test(navigator.userAgent) ? "to ~/.zshrc" : "to your PowerShell profile (notepad $PROFILE)";
 
   function paint() {
+    $("#pet-on").checked = pet.on;
+    $("#pet-species").value = pet.pet;
+    $("#pet-corner").value = pet.corner;
     $("#jobs-awake").checked = cfg.awake;
     $("#jobs-after").value = String(cfg.after);
     $("#jobs-more").hidden = !cfg.on;
@@ -85,6 +90,16 @@ export function startJobs({ invoke, inApp }) {
     paint();
     attempt(invoke("set_jobs", { jobs: cfg }), () => ((cfg = before), paint()), note).then(refresh);
   }
+  function changePet(next) {
+    changedAt = performance.now();
+    const before = pet;
+    pet = { ...pet, ...next };
+    paint();
+    attempt(invoke("set_deskpet", { deskpet: pet }), () => ((pet = before), paint()), note);
+  }
+  $("#pet-on").addEventListener("change", (e) => changePet({ on: e.target.checked }));
+  $("#pet-species").addEventListener("change", (e) => changePet({ pet: e.target.value }));
+  $("#pet-corner").addEventListener("change", (e) => changePet({ corner: e.target.value }));
   $("#jobs-act").addEventListener("click", () => change({ on: !cfg.on }));
   $("#jobs-awake").addEventListener("change", (e) => change({ awake: e.target.checked }));
   $("#jobs-after").addEventListener("change", (e) => change({ after: Number(e.target.value) }));
@@ -124,9 +139,10 @@ export function startJobs({ invoke, inApp }) {
   document.addEventListener("page-shown", refresh);
 
   return {
-    show(saved) {
+    show(saved, savedPet) {
       if (performance.now() - changedAt < 1000) return;
       cfg = { ...DEFAULTS, ...(saved ?? {}) };
+      pet = { ...PET_DEFAULTS, ...(savedPet ?? {}) };
       paint();
       refresh();
     },

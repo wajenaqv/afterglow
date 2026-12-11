@@ -14,6 +14,7 @@
 //   now_playing      the now-playing corner (nowplaying.rs)
 //   hover            hover corners and how long quiet lasts (hover.rs)
 //   jobs             long work that says when it's done (jobs.rs)
+//   deskpet          the ASCII pet that mirrors jobs (deskpet.rs)
 //   fps              frame rate for every wallpaper: 30 (smooth), 20 (light), 15 (eco)
 //   theme            the Settings window's colours: afterglow, dark or light
 //
@@ -88,6 +89,8 @@ pub struct Settings {
     pub edge: crate::edge::Edge,
     /// What's playing, in a corner of the wallpaper (nowplaying.rs)
     pub now_playing: crate::nowplaying::Prefs,
+    /// The DeskPet in a corner, mirroring job state (deskpet.rs)
+    pub deskpet: crate::deskpet::Prefs,
     /// Hover corners, and how long quiet lasts (hover.rs)
     pub hover: crate::hover::Hover,
     /// Look for a newer version once a day (updates.rs)
@@ -152,6 +155,7 @@ impl Default for Settings {
             awake: Default::default(),
             edge: Default::default(),
             now_playing: Default::default(),
+            deskpet: Default::default(),
             hover: Default::default(),
             jobs: Default::default(),
             check_updates: true,
@@ -228,6 +232,7 @@ fn tidy(mut s: Settings) -> Settings {
     s.edge = s.edge.tidy();
     s.jobs = s.jobs.tidy();
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
+    s.deskpet = s.deskpet.clone().tidy();
     if !is_known(&s.wallpaper) {
         s.wallpaper = Settings::default().wallpaper;
     }

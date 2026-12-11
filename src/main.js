@@ -8,7 +8,8 @@
 //   apps.rs       apps_state, set_app, add_app, … (appspage.js)
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
-//   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude (jobspage.js)
+//   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude;
+//   deskpet.rs    set_deskpet (jobspage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
 //   host.rs       power_state, set_paused (powerpage.js)
@@ -192,6 +193,9 @@ function standIn(cmd, a) {
       return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24 };
     case "set_jobs":
       s.jobs = a.jobs;
+      return save();
+    case "set_deskpet":
+      s.deskpet = a.deskpet;
       return save();
     case "try_job":
     case "forget_job":
@@ -839,7 +843,7 @@ async function load() {
   edgePage.show(saved.edge);
   playingPage.show(saved.now_playing);
   cornersPage.show(saved);
-  jobsPage.show(saved.jobs);
+  jobsPage.show(saved.jobs, saved.deskpet);
   showPausing(saved);
   $("#autostart").checked = await invoke("autostart_state");
   if (first) {

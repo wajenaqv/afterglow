@@ -16,6 +16,7 @@ pub mod quads;
 
 mod card;
 mod cornerclock;
+mod pet;
 pub mod layout;
 mod corners;
 
@@ -167,11 +168,20 @@ pub struct MusicCfg {
     pub rest_to_pause: bool,
 }
 
+/// Settings -> jobs -> DeskPet (deskpet.rs Prefs)
+pub struct PetCfg {
+    pub on: bool,
+    /// cat, duck, blob or robot: the main pet
+    pub pet: String,
+    pub corner: String,
+}
+
 /// Everything the parts share
 pub struct Shared {
     pub clock: ClockCfg,
     pub hover: HoverCfg,
     pub music: MusicCfg,
+    pub pet: PetCfg,
     /// the wallpaper showing and its palette, for "match the wallpaper" colours
     pub wall: String,
     pub tint: String,
@@ -182,7 +192,7 @@ pub struct Shared {
 impl Shared {
     /// The corners the clock and the card are in: a hover corner there does nothing
     pub fn taken(&self, corner: &str) -> bool {
-        (self.clock.on && self.clock.corner == corner) || (self.music.on && self.music.corner == corner)
+        (self.clock.on && self.clock.corner == corner) || (self.music.on && self.music.corner == corner) || (self.pet.on && self.pet.corner == corner)
     }
     /// The showing wallpaper's two colours, top and low (a monitor's big jellyfish may wear a hue of its own)
     pub fn wall_colours(&self, hue: Option<usize>) -> [Rgb; 2] {
@@ -198,6 +208,7 @@ struct Spot {
     /// every corner at once (show_all)
     board: corners::Board,
     card: card::Card,
+    pet: pet::Pet,
     /// OLED care's black cover: how dark, and since when the monitor is paused
     dark: f32,
     paused_since: Option<f64>,
@@ -250,12 +261,13 @@ impl Overlay {
             clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into() },
             hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into() },
             music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
+            pet: PetCfg { on: false, pet: "cat".into(), corner: "bottom-right".into() },
             wall: String::new(),
             tint: String::new(),
             oled: false,
             rest: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
         Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false }
     }
 
@@ -310,6 +322,15 @@ impl Overlay {
                 self.music.set_track(v, &self.shared.music, now);
                 self.spots.iter_mut().for_each(|sp| sp.card.stale());
             }
+            "deskpet" => {
+                let p = &mut s.pet;
+                flag_of(v, "on", &mut p.on);
+                for (key, into) in [("pet", &mut p.pet), ("corner", &mut p.corner)] {
+                    text_of(v, key, into);
+                }
+                self.spots.iter_mut().for_each(|sp| sp.pet.repaint());
+                self.look_at = now;
+            }
             "oled" => {
                 flag_of(v, "on", &mut s.oled);
                 flag_of(v, "rest", &mut s.rest);
@@ -340,6 +361,7 @@ impl Overlay {
             sp.hue = None;
             sp.clock.repaint();
             sp.corner.repaint();
+            sp.pet.repaint();
         }
     }
 
@@ -356,7 +378,7 @@ impl Overlay {
     /// Is there anything to draw or watch for at all? (when not, a wallpaper is drawn straight to the screen)
     pub fn active(&self) -> bool {
         let s = &self.shared;
-        s.oled || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
+        s.oled || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
     }
 
     pub fn oled(&self) -> bool {
@@ -394,11 +416,13 @@ impl Overlay {
         }
         // what's left on (quiet, paused, keeping awake) is looked at every 5 s while a corner could show it
         if now >= self.look_at {
-            self.look_at = now + 5.0;
             let h = &self.shared.hover;
-            if h.on && h.corners.values().any(|a| corners::has_mark(a)) {
+            let marks = h.on && h.corners.values().any(|a| corners::has_mark(a));
+            if self.shared.pet.on || marks {
                 let _ = self.ask.send(Ask::State(usize::MAX, 0));
             }
+            // DeskPet follows jobs closely; the marks can wait
+            self.look_at = now + if self.shared.pet.on { 1.0 } else { 5.0 };
         }
         self.music.tick(now);
     }
@@ -436,6 +460,7 @@ impl Overlay {
                 corners::Wants::Act(n, action) => Ask::Act(i, n, action),
             });
         }
+        changed |= sp.pet.frame(&mut tools, s, view, state, now, colours);
         let card = sp.card.frame(&mut tools, s, &self.music, view, cursor, now, dt);
         changed |= card.changed;
         if card.toggle {
@@ -459,6 +484,7 @@ impl Overlay {
             // (the clock wanders with the picture; the rest stays put, as on the web)
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
+            sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items);
         }
@@ -509,6 +535,7 @@ impl Overlay {
             // (the clock wanders with the picture; the rest stays put, as on the web)
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
+            sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items);
         }

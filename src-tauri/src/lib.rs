@@ -28,6 +28,7 @@ mod awake;
 mod calendar;
 mod claude;
 mod commands;
+mod deskpet;
 mod connectors;
 mod edge;
 mod endpoint;
@@ -134,6 +135,7 @@ pub fn run() {
             extras::set_clock,
             nowplaying::now_playing_state,
             nowplaying::set_now_playing,
+            deskpet::set_deskpet,
             nowplaying::now_playing_toggle,
             settings::set_theme,
             syswall::set_system_wallpaper,
