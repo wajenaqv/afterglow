@@ -1,6 +1,13 @@
-//! The edge's job segments (edge.rs draws them over its lights): one hairline
-//! per job along the edge, so several jobs at once can be told apart. Never
-//! thick, and no words on the edge itself.
+//! The edge's job segments (edge.rs draws them over its lights): one thin
+//! segment per job along the edge, so several jobs at once can be told
+//! apart. Never thick, and no words on the edge itself.
+//!
+//! The edge's four looks are four ways to draw a segment, all low (LOW px at
+//! the most) and all with the same places, glint, fill and tag:
+//!   thread   a hairline
+//!   glyphs   one row of characters, heavier the brighter
+//!   embers   a string of small glowing beads
+//!   tide     a low wash rising from the edge, soft at its ends
 //!
 //! Where they go (CSS px; W the edge's length, m the margin, g the gap):
 //!   length  L = (W − 2m − (N−1)·g) / N
@@ -21,7 +28,7 @@
 //! that second; moving on
 //! sooner dismisses nothing, so sweeping along the edge reads them all.
 
-use crate::edge::{white, Canvas, Item};
+use crate::edge::{white, Canvas, Glyphs, Item, RAMP};
 use crate::overlay::draw::{self, Bitmap, Style, Type};
 
 /// From the ends of the edge to the first and last segment
@@ -48,6 +55,19 @@ const GLINT: f64 = 34.0;
 const GLINT_SPEED: f64 = 300.0;
 const PASS: (f64, f64) = (1.4, 4.0);
 const GLINT_REST: f64 = 2.0;
+/// No look draws a segment further in from the edge than this
+pub const LOW: f64 = 17.0;
+/// glyphs: from one character to the next (along a level edge, an upright
+/// one), and how often a lit segment's characters are picked again, ms
+const GLYPH_PITCH: (f64, f64) = (7.0, 12.0);
+const SHIMMER: f64 = 1200.0;
+/// embers: from one bead to the next, and how far in from the edge they lie
+const EMBER_PITCH: f64 = 12.0;
+const EMBER_IN: f64 = 4.0;
+/// tide: its height at no light, what full light adds, and how long its
+/// soft ends are
+const TIDE: (f64, f64) = (5.0, 9.0);
+const TIDE_END: f64 = 12.0;
 /// The tag's text size
 const TAG_PX: f32 = 12.0;
 /// The tag's name is cut to this width
@@ -77,6 +97,14 @@ fn glint(now: f64, len: f64, phase: f64) -> Option<f64> {
     let round = pass + GLINT_REST;
     let t = (now / 1000.0 + phase * round) % round;
     (t < pass).then(|| -2.0 * GLINT + (len + 4.0 * GLINT) * t / pass)
+}
+
+/// When the next glint sets off along a segment that is waiting for it, ms
+fn glint_wake(now: f64, len: f64, phase: f64) -> f64 {
+    let pass = (len / GLINT_SPEED).clamp(PASS.0, PASS.1);
+    let round = pass + GLINT_REST;
+    let t = (now / 1000.0 + phase * round) % round;
+    now + (round - t) * 1000.0 + 1.0
 }
 
 /// A job's state in the tag's words
@@ -109,6 +137,15 @@ impl Frame<'_> {
             "top" => (x, y),
             "left" => (y, x),
             _ => (y, self.w - x),
+        }
+    }
+    /// (along, inward) as a point of the strip
+    fn xy(&self, u: f64, v: f64) -> (f64, f64) {
+        match self.side {
+            "bottom" => (u, self.h - v),
+            "top" => (u, v),
+            "left" => (v, u),
+            _ => (self.w - v, u),
         }
     }
     /// A box along the edge as x0, y0, x1, y1
@@ -189,6 +226,10 @@ pub struct Step {
     /// a glint is on its way along a running segment: draw again, less often
     /// (it is soft and slow; in the wait between two passes nothing moves)
     pub glint: bool,
+    /// a lit segment (needs you, failed, done) is on view: it breathes
+    pub alive: bool,
+    /// with nothing else moving: when the next glint sets off, ms
+    pub wake: Option<f64>,
 }
 
 const NOTHING: [usize; 4] = [usize::MAX, usize::MAX, 0, 0];
@@ -273,6 +314,7 @@ impl Segs {
         let mut rest = self.rest.take();
         let mut seen = Vec::new();
         let mut glinting = false;
+        let (mut alive, mut wake) = (false, None::<f64>);
         // did the cursor move since the last frame?
         let lay_still = match (mouse, self.cursor) {
             (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) < 0.5,
@@ -314,7 +356,17 @@ impl Segs {
                 }
             }
             busy |= s.pop > 0.05 || s.fill > 0.0 || (goal - s.amp).abs() > 0.03;
-            glinting |= !still && showing && s.kind == "running" && s.amp > 0.01 && glint(now, s.len, s.phase).is_some();
+            if still || !showing || s.amp <= 0.01 {
+                continue;
+            }
+            if s.kind != "running" {
+                alive = true;
+            } else if glint(now, s.len, s.phase).is_some() {
+                glinting = true;
+            } else {
+                let at = glint_wake(now, s.len, s.phase);
+                wake = Some(wake.map_or(at, |w| w.min(at)));
+            }
         }
         self.segs.retain(|s| !(s.gone && s.amp < 0.01));
         // (indexes moved if any were dropped: look again)
@@ -324,14 +376,19 @@ impl Segs {
         }
         // only a rest on a segment counts on
         self.rest = rest.filter(|r| self.segs.iter().any(|s| s.source == r.source && !s.gone && on(s.x, s.len)));
-        Step { seen, busy, glint: glinting }
+        // (a rest is being timed: its fill starts in a moment)
+        busy |= self.rest.is_some();
+        Step { seen, busy, glint: glinting, alive, wake }
     }
 
-    /// Draws the segments and the tag. `level` is how strong the edge is
-    /// (its setting, and its fading in and out), `shown` the fading alone.
+    /// Draws the segments in the edge's `look` (`glyphs`: its characters,
+    /// for that look) and the tag. `level` is how strong the edge is (its
+    /// setting, and its fading in and out), `shown` the fading alone.
     /// Returns the box it drew in (physical px: x0, y0, x1, y1).
-    pub fn draw(&mut self, c: &mut Canvas, f: &Frame, level: f64, shown: f64, now: f64, mouse: Option<(f64, f64)>, still: bool) -> [usize; 4] {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, c: &mut Canvas, f: &Frame, look: &str, glyphs: Option<&Glyphs>, level: f64, shown: f64, now: f64, mouse: Option<(f64, f64)>, still: bool) -> [usize; 4] {
         let mut drawn = NOTHING;
+        let look = if look == "glyphs" && glyphs.is_none() { "thread" } else { look };
         for s in &self.segs {
             if s.amp < 0.01 {
                 continue;
@@ -343,6 +400,21 @@ impl Segs {
                 _ => 0.82 + 0.1 * (now / 1000.0 * (std::f64::consts::TAU / 6.0) + s.x * 0.01).sin() + s.pop * 0.25,
             };
             let a = (s.amp * level * glow).min(1.0);
+            if matches!(look, "glyphs" | "embers" | "tide") {
+                let spark = if s.kind == "running" && !still { glint(now, s.len, s.phase) } else { None };
+                let (peak, full, filled) = ((s.amp * level).min(1.0), (s.amp * shown).min(1.0), s.len * s.fill);
+                // how lit it is `u` px along, and how white: the fill, the glint, its own light
+                let tone = |u: f64| -> (f64, f64) {
+                    if u < filled {
+                        return (full, 1.0);
+                    }
+                    let near = spark.map_or(0.0, |at| (-(u - at).powi(2) / (GLINT * GLINT)).exp());
+                    (a + (peak - a).max(0.0) * near, near)
+                };
+                let line = Line { x: s.x, len: s.len, col: s.col, alive: s.kind != "running" && !still, now };
+                drawn = union(drawn, line.draw(c, f, look, glyphs, &tone));
+                continue;
+            }
             drawn = union(drawn, bar(c, f, s.x, s.x + s.len, 0.0, THICK, s.col, a));
             drawn = union(drawn, bar(c, f, s.x, s.x + s.len, THICK, THICK + 1.0, s.col, a * 0.3));
             if let (true, false, Some(at)) = (s.kind == "running", still, glint(now, s.len, s.phase)) {
@@ -365,6 +437,19 @@ impl Segs {
             let (x, len) = self.more_at;
             let a = (self.more_amp * level * 0.6).min(1.0);
             let mut u = x;
+            if matches!(look, "glyphs" | "embers" | "tide") {
+                // every other character or bead, or dashes of wash
+                let dash = match look {
+                    "glyphs" if f.flat() => GLYPH_PITCH.0,
+                    "glyphs" => GLYPH_PITCH.1,
+                    "embers" => EMBER_PITCH,
+                    _ => 6.0,
+                };
+                let tone = |u: f64| if ((x + u) / dash).floor() as i64 % 2 == 0 { (a, 0.0) } else { (0.0, 0.0) };
+                let line = Line { x, len, col: PALE.map(f64::from), alive: false, now };
+                drawn = union(drawn, line.draw(c, f, look, glyphs, &tone));
+                u = x + len;
+            }
             while u < x + len {
                 drawn = union(drawn, bar(c, f, u, (u + 6.0).min(x + len), 0.0, THICK, PALE.map(f64::from), a));
                 u += 12.0;
@@ -418,6 +503,163 @@ impl Segs {
         let y = y.min(f.h - h - 2.0).max(2.0);
         blit(c, picture, (x * c.dpr).round() as i64, (y * c.dpr).round() as i64, alpha)
     }
+}
+
+/// A segment to draw in one of the looks other than thread
+struct Line {
+    /// where it starts along the edge, and its length
+    x: f64,
+    len: f64,
+    col: [f64; 3],
+    /// lit (not at work) and free to move: it shimmers, flickers, laps
+    alive: bool,
+    now: f64,
+}
+
+/// How lit a segment is `u` px along it (0..1), and how white (0..1)
+type Tone<'a> = &'a dyn Fn(f64) -> (f64, f64);
+
+/// `col`, whitened by `w`
+fn whiter(col: [f64; 3], w: f64) -> [f64; 3] {
+    let to = white(col);
+    [0, 1, 2].map(|k| col[k] + (to[k] - col[k]) * w)
+}
+
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Line {
+    fn draw(&self, c: &mut Canvas, f: &Frame, look: &str, glyphs: Option<&Glyphs>, tone: Tone) -> [usize; 4] {
+        match (look, glyphs) {
+            ("glyphs", Some(g)) => self.glyphs(c, f, g, tone),
+            ("embers", _) => self.embers(c, f, tone),
+            _ => self.tide(c, f, tone),
+        }
+    }
+
+    /// One row of characters, on a grid fixed to the edge (so they stay
+    /// put while a segment glides): the brighter, the heavier the character
+    fn glyphs(&self, c: &mut Canvas, f: &Frame, g: &Glyphs, tone: Tone) -> [usize; 4] {
+        let (pitch, v) = if f.flat() { (GLYPH_PITCH.0, 6.0) } else { (GLYPH_PITCH.1, 5.0) };
+        let tick = if self.alive { (self.now / SHIMMER).floor() } else { 0.0 };
+        let mut i = (self.x / pitch - 0.5).ceil().max(0.0);
+        let mut any = false;
+        loop {
+            let u = (i + 0.5) * pitch;
+            if u > self.x + self.len {
+                break;
+            }
+            let (lit, w) = tone(u - self.x);
+            let n = (i * 127.1 + tick * 0.9).sin() * 0.5 + 0.5;
+            let k = ((lit * (0.85 + 0.3 * n) * 9.0).floor() as usize).min(RAMP.len() - 1);
+            // (dim, not gone: a segment never has holes)
+            let k = if lit > 0.08 { k.max(1) } else { 0 };
+            i += 1.0;
+            if k == 0 {
+                continue;
+            }
+            let (x, y) = f.xy(u, v);
+            g.draw(c, RAMP[k], x, y, whiter(self.col, w).map(|q| q.round().clamp(0.0, 255.0)), (0.3 + lit).min(1.0));
+            any = true;
+        }
+        if any { boxed(c, f, self.x - pitch, self.x + self.len + pitch, 0.0, 14.0) } else { NOTHING }
+    }
+
+    /// A string of small glowing beads, on a grid fixed to the edge
+    fn embers(&self, c: &mut Canvas, f: &Frame, tone: Tone) -> [usize; 4] {
+        let mut drawn = NOTHING;
+        let mut i = ((self.x + 2.0) / EMBER_PITCH - 0.5).ceil().max(0.0);
+        loop {
+            let u = (i + 0.5) * EMBER_PITCH;
+            if u > self.x + self.len - 2.0 {
+                break;
+            }
+            let (lit, w) = tone(u - self.x);
+            // each flickers a little, to its own beat
+            let flicker = if self.alive { 0.8 + 0.2 * (self.now / 1000.0 * (0.6 + 0.5 * (i * 0.618).fract()) + i * 2.4).sin() } else { 1.0 };
+            let a = lit * flicker;
+            i += 1.0;
+            if a <= 0.003 {
+                continue;
+            }
+            let (core, glow) = (whiter(self.col, w.max(0.45)), whiter(self.col, w));
+            drawn = union(
+                drawn,
+                paint(c, f, u - 5.0, u + 5.0, 0.0, EMBER_IN + 5.0, |pu, pv| {
+                    let d = (pu - u).hypot(pv - EMBER_IN);
+                    if d <= 1.3 {
+                        Some((core, a))
+                    } else if d < 5.0 {
+                        Some((glow, a * (-((d - 1.3) / 1.7).powi(2)).exp()))
+                    } else {
+                        None
+                    }
+                }),
+            );
+        }
+        drawn
+    }
+
+    /// A low wash rising from the edge: brightest at the edge, higher the
+    /// brighter, soft at both ends
+    fn tide(&self, c: &mut Canvas, f: &Frame, tone: Tone) -> [usize; 4] {
+        let n = self.len.ceil() as usize;
+        if n == 0 {
+            return NOTHING;
+        }
+        // per px along it: its colour, its light at the edge, its height
+        let cols: Vec<([f64; 3], f64, f64)> = (0..n)
+            .map(|k| {
+                let u = k as f64 + 0.5;
+                let (lit, w) = tone(u);
+                let end = smooth(u / TIDE_END) * smooth((self.len - u) / TIDE_END);
+                let lap = if self.alive { 1.0 + 0.12 * (self.now / 1000.0 * 0.9 + (self.x + u) * 0.045).sin() } else { 1.0 };
+                (whiter(self.col, w), lit * end, (TIDE.0 + TIDE.1 * lit) * lap * (0.5 + 0.5 * end))
+            })
+            .collect();
+        paint(c, f, self.x, self.x + self.len, 0.0, LOW - 0.5, |u, v| {
+            let (col, a, h) = cols[((u - self.x).max(0.0) as usize).min(n - 1)];
+            (v < h && a > 0.003).then(|| (col, a * (1.0 - v / h).powi(2)))
+        })
+    }
+}
+
+/// The box (u0..u1 along the edge, v0..v1 inward) in physical px, inside the picture
+fn boxed(c: &Canvas, f: &Frame, u0: f64, u1: f64, v0: f64, v1: f64) -> [usize; 4] {
+    let [x0, y0, x1, y1] = f.rect(u0, u1, v0, v1).map(|k| k * c.dpr);
+    let (x0, y0) = (x0.max(0.0).floor() as usize, y0.max(0.0).floor() as usize);
+    let (x1, y1) = ((x1.ceil().max(0.0) as usize).min(c.w), (y1.ceil().max(0.0) as usize).min(c.h));
+    if x0 < x1 && y0 < y1 { [x0, y0, x1, y1] } else { NOTHING }
+}
+
+/// Lays light over that box, pixel by pixel: `light(u, v)` gives a pixel's
+/// colour and how much of it (None: nothing). Returns the box.
+fn paint(c: &mut Canvas, f: &Frame, u0: f64, u1: f64, v0: f64, v1: f64, light: impl Fn(f64, f64) -> Option<([f64; 3], f64)>) -> [usize; 4] {
+    let [x0, y0, x1, y1] = boxed(c, f, u0, u1, v0, v1);
+    if x0 >= x1 {
+        return NOTHING;
+    }
+    let (flat, far) = (f.flat(), f.side == "bottom" || f.side == "right");
+    let deep = if flat { f.h } else { f.w };
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let (x, y) = ((px as f64 + 0.5) / c.dpr, (py as f64 + 0.5) / c.dpr);
+            let (u, v) = if flat { (x, y) } else { (y, x) };
+            let Some((col, a)) = light(u, if far { deep - v } else { v }) else { continue };
+            let sa = a.min(1.0);
+            if sa <= 0.003 {
+                continue;
+            }
+            let p = &mut c.px[(py * c.w + px) * 4..(py * c.w + px) * 4 + 4];
+            let src = [col[2] * sa, col[1] * sa, col[0] * sa, 255.0 * sa];
+            for k in 0..4 {
+                p[k] = (src[k] + p[k] as f64 * (1.0 - sa) + 0.5).min(255.0) as u8;
+            }
+        }
+    }
+    [x0, y0, x1, y1]
 }
 
 /// A box along the edge in one colour, laid over what's there; its ends
@@ -502,11 +744,16 @@ mod tests {
         px: Vec<u8>,
         now: f64,
         mouse: Option<(f64, f64)>,
+        look: &'static str,
+        glyphs: Glyphs,
     }
 
     impl Edge {
         fn new(jobs: &[Item]) -> Edge {
-            let mut e = Edge { segs: Segs::default(), px: vec![0; W * H * 4], now: 0.0, mouse: None };
+            Edge::in_look("thread", jobs)
+        }
+        fn in_look(look: &'static str, jobs: &[Item]) -> Edge {
+            let mut e = Edge { segs: Segs::default(), px: vec![0; W * H * 4], now: 0.0, mouse: None, look, glyphs: Glyphs::new(1.0) };
             e.segs.set(jobs);
             e.run(1.0);
             e
@@ -519,7 +766,7 @@ mod tests {
                 self.now += 1000.0 / 30.0;
                 seen.extend(self.segs.step(1.0 / 30.0, self.now, &f, self.mouse, true, false).seen);
                 self.px.fill(0);
-                self.segs.draw(&mut Canvas { px: &mut self.px, w: W, h: H, dpr: 1.0 }, &f, 0.8, 1.0, self.now, self.mouse, false);
+                self.segs.draw(&mut Canvas { px: &mut self.px, w: W, h: H, dpr: 1.0 }, &f, self.look, Some(&self.glyphs), 0.8, 1.0, self.now, self.mouse, false);
             }
             seen
         }
@@ -700,7 +947,7 @@ mod tests {
                 let mouse = if i > 15 { resting } else { None };
                 seen.extend(segs.step(1.0 / 30.0, now, &f, mouse, true, false).seen);
                 px.fill(0);
-                segs.draw(&mut Canvas { px: &mut px, w, h, dpr: 1.0 }, &f, 0.8, 1.0, now, mouse, false);
+                segs.draw(&mut Canvas { px: &mut px, w, h, dpr: 1.0 }, &f, "thread", None, 0.8, 1.0, now, mouse, false);
             }
             assert_eq!(seen, vec!["job:a".to_string()], "{side}");
             // the second one's hairline lies on that side
@@ -761,5 +1008,78 @@ mod tests {
         // moving: it wants frames while a glint is on its way, and none for it in the wait between
         let wants: Vec<bool> = (0..120).map(|i| segs.step(1.0 / 30.0, 8133.0 + i as f64 * 33.3, &f, None, true, false)).map(|s| s.glint && !s.busy).collect();
         assert!(wants.contains(&true) && wants.contains(&false));
+    }
+
+    /// Light in the columns x0..x1 of the rows a segment may use
+    fn light(e: &Edge, x0: usize, x1: usize) -> u32 {
+        (H - LOW as usize..H).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| e.alpha(x, y) as u32).sum()
+    }
+
+    #[test]
+    fn every_look_draws_each_job_low_in_its_own_span_and_colour() {
+        for look in crate::edge::LOOKS {
+            let e = Edge::in_look(look, &[job("a", "needs"), job("b", "failed"), job("c", "done")]);
+            // (the same places in every look)
+            assert_eq!(e.places(), vec![("a".to_string(), 24, 312), ("b".to_string(), 344, 312), ("c".to_string(), 664, 312)]);
+            // each segment is lit all along, in its job's colour
+            for (from, strongest) in [(24usize, 2usize), (344, 2), (664, 1)] {
+                for part in 0..6 {
+                    let x0 = from + 6 + part * 50;
+                    assert!(light(&e, x0, x0 + 50) > 400, "{look}: lit from {x0}");
+                }
+                // premultiplied BGRA: amber and red are strongest in red, green in green
+                let mut sum = [0u32; 3];
+                for y in H - LOW as usize..H {
+                    for x in from..from + 312 {
+                        for k in 0..3 {
+                            sum[k] += e.px[(y * W + x) * 4 + k] as u32;
+                        }
+                    }
+                }
+                assert!(sum[strongest] > sum[0] && sum[strongest] >= sum[1] && sum[strongest] >= sum[2], "{look}: {sum:?}");
+            }
+            // the gaps between them and the margins are dark
+            for x in [5usize, 340, 660, 990] {
+                assert!((0..H).all(|y| e.alpha(x, y) < 40), "{look}: dark at {x}");
+            }
+            // never thick: nothing further in than LOW
+            assert!((0..H - LOW as usize).all(|y| (0..W).all(|x| e.alpha(x, y) == 0)), "{look}: low");
+        }
+    }
+
+    #[test]
+    fn in_every_look_the_glint_travels_the_rest_fills_and_the_fold_is_dashed() {
+        for look in crate::edge::LOOKS {
+            // a job at work: its light is heavier at the left, later at the right
+            let mut e = Edge::in_look(look, &[job("render", "running")]);
+            let (mut left, mut then_right) = (false, false);
+            for _ in 0..(7.0 * 30.0) as usize {
+                e.run(1.0 / 30.0);
+                let (l, r) = (light(&e, 24, 341) as f64, light(&e, 659, 976) as f64);
+                assert!(l > 0.0 && r > 0.0, "{look}: lit all along while it runs");
+                left |= l > r * 1.12;
+                then_right |= left && r > l * 1.12;
+            }
+            assert!(left && then_right, "{look}: the glint goes from left to right");
+
+            // resting on one: it fills in white from its start, then only that one goes
+            let mut e = Edge::in_look(look, &[job("a", "failed"), job("b", "done")]);
+            e.mouse = Some((150.0, H as f64 - 6.0));
+            assert!(e.run(0.7).is_empty());
+            assert!(e.tag_shows(), "{look}: the tag");
+            // (red has little blue in it; the fill is nearly white)
+            let blue = |e: &Edge, x0: usize, x1: usize| (H - LOW as usize..H).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| e.px[(y * W + x) * 4]).max().unwrap();
+            assert!(blue(&e, 30, 100) > 150, "{look}: filled at its start");
+            assert!(blue(&e, 380, 480) < 110, "{look}: not at its end yet");
+            assert_eq!(e.run(0.5), vec!["job:a".to_string()], "{look}");
+            assert_eq!(e.places().len(), 1);
+
+            // more jobs than fit: the last segment, dashed, is lighter than a job's
+            let jobs: Vec<Item> = (0..9).map(|i| job(&format!("j{i}"), "failed")).collect();
+            let e = Edge::in_look(look, &jobs);
+            assert_eq!(e.places().len(), 6);
+            let (a_job, more) = (light(&e, 30, 140), light(&e, 30 + 6 * 136, 140 + 6 * 136));
+            assert!(more > 0 && more * 3 < a_job * 2, "{look}: {more} against {a_job}");
+        }
     }
 }
