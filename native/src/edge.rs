@@ -4,6 +4,9 @@
 //! (src/wallpapers/edgelight.js, still used by Settings' previews) and kept
 //! the same: same numbers, same order, same timing.
 //!
+//! That is for apps. Jobs (an item with a `kind`) aren't pools of light but
+//! hairline segments, one each, with a tag at the cursor: edgejobs.rs.
+//!
 //! Platform-neutral: it draws into a premultiplied BGRA buffer (what a
 //! layered window on Windows takes as it is). The strip windows themselves
 //! are `strips` (strips.rs on Windows).
@@ -27,6 +30,8 @@ const DWELL: f64 = 0.8;
 /// Frame intervals, ms: moving, and only breathing (the web's 30 and 12 fps)
 const BUSY_MS: f64 = 1000.0 / 30.0;
 const CALM_MS: f64 = 1000.0 / 12.0;
+/// and while a running job's glint travels (edgejobs.rs): soft and slow, so 15 fps
+const GLINT_MS: f64 = 1000.0 / 15.0;
 /// The glyphs look's font size, CSS px
 const GLYPH_PX: f32 = 11.0;
 /// Steps in the light pools' table (by distance squared)
@@ -39,9 +44,11 @@ pub const LOOKS: &[&str] = &["thread", "glyphs", "embers", "tide"];
 pub struct Item {
     pub source: String,
     pub colour: [u8; 3],
-    /// jobs: "running" (one dim light that drifts), "done" (a sweep along the
-    /// whole edge first), "needs", "failed"; apps: ""
+    /// jobs: "running", "needs", "failed", "done" (each a segment of its
+    /// own, edgejobs.rs, in the order given); apps: ""
     pub kind: String,
+    /// jobs: what the tag at the cursor calls it
+    pub name: String,
 }
 
 /// What a strip is told, every second or so
@@ -65,8 +72,6 @@ struct Light {
     col: [f64; 3],
     to: [f64; 3],
     home: f64,
-    kind: String,
-    sweep: f64,
     amp: f64,
     pop: f64,
     drain: f64,
@@ -94,6 +99,8 @@ pub struct Canvas<'a> {
 pub struct Lights {
     cfg: Look,
     lights: Vec<Light>,
+    /// the jobs' segments
+    jobs: crate::edgejobs::Segs,
     /// CSS px, set by each frame
     w: f64,
     h: f64,
@@ -122,7 +129,7 @@ fn union(a: [usize; 4], b: [usize; 4]) -> [usize; 4] {
 
 impl Lights {
     pub fn new(still: bool) -> Lights {
-        Lights { cfg: Look::default(), lights: Vec::new(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None, drawn: Cell::new(EMPTY), last_box: EMPTY, dirty: EMPTY, size: (0, 0) }
+        Lights { cfg: Look::default(), lights: Vec::new(), jobs: Default::default(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None, drawn: Cell::new(EMPTY), last_box: EMPTY, dirty: EMPTY, size: (0, 0) }
     }
 
     /// When the next frame is wanted, ms (None: nothing to draw until told something)
@@ -165,31 +172,26 @@ impl Lights {
     }
 
     fn place(&self) -> f64 {
-        let free = PLACES.iter().find(|&&p| !self.lights.iter().any(|l| l.home == p && !l.gone && l.kind != "running"));
+        let free = PLACES.iter().find(|&&p| !self.lights.iter().any(|l| l.home == p && !l.gone));
         free.copied().unwrap_or_else(|| 0.08 + 0.84 * ((self.lights.len() as f64 * 0.618) % 1.0))
     }
 
     pub fn set(&mut self, next: Look, now: f64) {
         self.cfg = next;
-        let still = self.still;
-        let sweep_for = |kind: &str| if kind == "done" && !still { 0.0 } else { 1.0 };
-        for item in self.cfg.items.clone() {
+        // jobs are segments (edgejobs.rs), apps are lights
+        let (jobs, apps): (Vec<Item>, Vec<Item>) = self.cfg.items.iter().cloned().partition(|i| !i.kind.is_empty());
+        self.jobs.set(&jobs);
+        for item in &apps {
             let to = item.colour.map(f64::from);
             if let Some(l) = self.lights.iter_mut().find(|l| l.source == item.source && !l.gone) {
                 l.to = to;
-                if l.kind != item.kind {
-                    l.kind = item.kind.clone();
-                    l.pop = 1.0;
-                    l.sweep = sweep_for(&l.kind);
-                }
             } else {
-                let home = if item.kind == "running" { 0.5 } else { self.place() };
-                let sweep = sweep_for(&item.kind);
-                self.lights.push(Light { source: item.source, col: to, to, home, kind: item.kind, sweep, amp: 0.0, pop: 1.0, drain: 0.0, away: false, gone: false });
+                let home = self.place();
+                self.lights.push(Light { source: item.source.clone(), col: to, to, home, amp: 0.0, pop: 1.0, drain: 0.0, away: false, gone: false });
             }
         }
         for l in &mut self.lights {
-            if !self.cfg.items.iter().any(|i| i.source == l.source) {
+            if !apps.iter().any(|i| i.source == l.source) {
                 l.gone = true;
             }
         }
@@ -202,6 +204,7 @@ impl Lights {
                 l.pop = 1.0;
             }
         }
+        self.jobs.pop(source);
         self.kick(now);
     }
 
@@ -253,11 +256,9 @@ impl Lights {
             l.amp += (goal - l.amp) * (dt * if l.gone { 3.0 } else { 2.2 }).min(1.0);
             l.pop *= (-dt / 1.6).exp();
             // a slow wander of a few px, kind to OLED screens
-            let runs = l.kind == "running";
-            let drift = if runs && !still { -0.42 * (now / 1000.0 * (PI * 2.0 / 24.0)).cos() } else { 0.0 };
-            let u = (l.home + drift) * span + if still { 0.0 } else { (now / 47000.0 + l.home * 20.0).sin() * 8.0 };
+            let u = l.home * span + if still { 0.0 } else { (now / 47000.0 + l.home * 20.0).sin() * 8.0 };
             let mut over = false;
-            if let (Some((mx, my)), false) = (mouse, runs) {
+            if let Some((mx, my)) = mouse {
                 let (x, y) = self.xy(u, 0.0);
                 let (dx, dy) = ((mx - x).abs(), (my - y).abs());
                 over = (if flat { dx } else { dy }) < 45.0 && (if flat { dy } else { dx }) < 22.0;
@@ -273,19 +274,21 @@ impl Lights {
                 seen.push(l.source.clone());
             }
             let breathe = if still { 0.6 } else { 0.6 + 0.16 * (now / 1000.0 * (PI * 2.0 / 6.0) + l.home * 9.0).sin() };
-            let a = l.amp * shown * power * (if runs { 0.34 } else { breathe + l.pop * 0.7 }) * (1.0 - l.drain * 0.85);
+            let a = l.amp * shown * power * (breathe + l.pop * 0.7) * (1.0 - l.drain * 0.85);
             busy |= l.pop > 0.05 || looking || l.drain > 0.0 || (l.amp - if l.gone { 0.0 } else { 1.0 }).abs() > 0.03;
             if a > 0.003 {
-                list.push(Lit { u, a, pop: if runs { 0.0 } else { l.pop }, col: l.col });
-            }
-            if l.sweep < 1.0 && showing {
-                l.sweep = (l.sweep + dt / 1.8).min(1.0);
-                busy = true;
-                list.push(Lit { u: l.sweep * span, a: (PI * l.sweep).sin() * shown * power, pop: 0.3, col: l.col });
+                list.push(Lit { u, a, pop: l.pop, col: l.col });
             }
         }
         lights.retain(|l| !(l.gone && l.amp < 0.01));
         self.lights = lights;
+        // the jobs' segments: where they are, what the cursor rests on
+        let side = self.cfg.side.clone();
+        let edge = crate::edgejobs::Frame { side: &side, w: self.w, h: self.h };
+        let step = self.jobs.step(dt, now, &edge, mouse, showing, still);
+        seen.extend(step.seen);
+        busy |= step.busy;
+        let glint = step.glint;
 
         // clear what the last frame drew (all of it, the first time)
         if self.size != (c.w, c.h) {
@@ -317,19 +320,21 @@ impl Lights {
             }
         }
 
-        let drawn = self.drawn.get();
+        // the segments and the tag at the cursor, over the lights
+        let over = self.jobs.draw(c, &edge, shown * power, shown, now, mouse, still);
+        let drawn = union(self.drawn.get(), over);
         self.dirty = union(self.last_box, drawn);
         self.last_box = drawn;
 
         // nothing to see: stop until something changes
-        if !self.on || (!self.cfg.shown && self.shown < 0.01) || (self.lights.is_empty() && self.cfg.items.is_empty()) {
+        if !self.on || (!self.cfg.shown && self.shown < 0.01) || (self.lights.is_empty() && self.jobs.is_empty() && self.cfg.items.is_empty()) {
             return seen;
         }
         busy |= (self.shown - target).abs() > 0.03;
         if still && !busy {
             return seen;
         }
-        self.next = Some(now + if busy { BUSY_MS } else { CALM_MS });
+        self.next = Some(now + if busy { BUSY_MS } else if glint { GLINT_MS } else { CALM_MS });
         seen
     }
 
@@ -463,7 +468,7 @@ impl Lights {
 }
 
 /// Mostly white, a touch of the light's colour: the bright core
-fn white(c: [f64; 3]) -> [f64; 3] {
+pub(crate) fn white(c: [f64; 3]) -> [f64; 3] {
     c.map(|k| k + (255.0 - k) * 0.85)
 }
 
@@ -572,7 +577,7 @@ pub fn over(bgra: &[u8], under: [u8; 3]) -> Vec<u8> {
 pub fn sample_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64) -> Vec<u8> {
     let items = [("a", [37, 211, 102]), ("b", [224, 30, 90]), ("c", [66, 133, 244])]
         .iter()
-        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new() })
+        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new(), name: String::new() })
         .collect();
     let mut px = vec![0u8; w * h * 4];
     let mut l = Lights::new(false);
@@ -600,7 +605,7 @@ mod tests {
     use super::*;
 
     fn item(s: &str, kind: &str) -> Item {
-        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into() }
+        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into(), name: s.into() }
     }
     fn look(items: Vec<Item>, shown: bool, which: &str) -> Look {
         Look { items, shown, look: which.into(), ..Look::default() }

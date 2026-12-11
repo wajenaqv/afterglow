@@ -7,8 +7,9 @@
 //   POST /hook/claude   Claude Code's own hook events (claude.rs)
 //   POST /hook/<agent>  the other coding agents' (agents.rs)
 //
-// A running job shows nothing on the wallpaper (edge has a dim drifting
-// light) and can keep the computer awake. One that's done, failed or needs
+// A running job shows nothing on the wallpaper (on the edge every job has a
+// thin segment of its own, dim while it runs: `on_edge`) and can keep the
+// computer awake. One that's done, failed or needs
 // you becomes a lantern ("job:<id>") with a pulse, like an app with something
 // waiting, until it's seen or goes on. Work shorter than `after` seconds ends
 // quietly: you were there. Being asked something only lights after GRACE, for
@@ -509,9 +510,48 @@ pub fn snapshot(app: &AppHandle) -> Vec<PetJob> {
         .collect()
 }
 
-/// Edge's one drifting light while anything runs
-pub fn running_light(app: &AppHandle) -> Option<Lantern> {
-    running(app).map(|_| Lantern { source: format!("{PREFIX}:running"), colour: RUNNING, kind: "running" })
+/// A job as the edge shows it (edge.rs): a segment of its own
+#[derive(Clone, PartialEq, Debug)]
+pub struct EdgeJob {
+    /// job:<id>
+    pub source: String,
+    /// what the tag at the cursor calls it
+    pub name: String,
+    /// running, needs, failed, done
+    pub kind: &'static str,
+    pub colour: [u8; 3],
+}
+
+/// The jobs with a segment on the edge, oldest start first, so a job never
+/// changes places with another: every lit one (needs you, failed, done) and
+/// every one that has been at work for `after` (shorter work ends quietly,
+/// so it never shows). A question that hasn't lit yet still counts as
+/// running; one you've seen on the wallpaper has no segment.
+fn on_edge(list: &[Job], after: Duration, now: Instant) -> Vec<EdgeJob> {
+    let mut jobs: Vec<&Job> = list.iter().filter(|j| j.lit || (now.duration_since(j.started) >= after && (j.state == State::Running || (j.state == State::Needs && !j.seen)))).collect();
+    jobs.sort_by_key(|j| j.started);
+    jobs.iter()
+        .map(|j| {
+            let state = if j.lit { j.state } else { State::Running };
+            EdgeJob { source: format!("{PREFIX}{}", j.id), name: j.name.clone(), kind: state.word(), colour: state.colour() }
+        })
+        .collect()
+}
+
+pub fn edge_jobs(app: &AppHandle) -> Vec<EdgeJob> {
+    let p = prefs(app);
+    if !p.on {
+        return Vec::new();
+    }
+    on_edge(&app.state::<Jobs>().list.lock().unwrap(), Duration::from_secs(p.after as u64), Instant::now())
+}
+
+/// Sample jobs for the edge's "try it": one in each state
+pub fn sample_jobs() -> Vec<EdgeJob> {
+    [("drift", State::Failed), ("render", State::Running), ("notes", State::Needs), ("build", State::Done)]
+        .iter()
+        .map(|(name, state)| EdgeJob { source: format!("{PREFIX}sample-{name}"), name: name.to_string(), kind: state.word(), colour: state.colour() })
+        .collect()
 }
 
 /// For the tray tooltip
@@ -920,5 +960,36 @@ mod tests {
         apply(&mut l, "b", "b", false, Report::Start, after, t);
         apply(&mut l, "b", "", false, Report::Done, after, t + s(600));
         assert!(wakes(&l[1], t + s(604)) && !wakes(&l[1], t + s(606)));
+    }
+    #[test]
+    fn the_edge_has_a_segment_for_each_job_oldest_first() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        let after = Duration::from_secs(30);
+        let on = |l: &[Job], now: Instant| on_edge(l, after, now).iter().map(|j| format!("{} {}", j.name, j.kind)).collect::<Vec<_>>().join(", ");
+        apply(&mut l, "a", "a", false, Report::Start, after, t);
+        apply(&mut l, "b", "b", false, Report::Start, after, t + s(10));
+        apply(&mut l, "c", "c", false, Report::Start, after, t + s(20));
+        // not before it has worked long enough to light up at its end
+        assert_eq!(on(&l, t + s(29)), "");
+        assert_eq!(on(&l, t + s(35)), "a running");
+        assert_eq!(on(&l, t + s(60)), "a running, b running, c running");
+        // the middle one fails, the first one asks: nobody changes places
+        apply(&mut l, "b", "", false, Report::Failed, after, t + s(70));
+        apply(&mut l, "a", "", false, Report::Needs, after, t + s(70));
+        assert_eq!(on(&l, t + s(71)), "a running, b failed, c running", "a question lights after a moment");
+        due(&mut l, t + s(75));
+        assert_eq!(on(&l, t + s(76)), "a needs, b failed, c running");
+        // short work that needs you shows as soon as it lights
+        apply(&mut l, "d", "d", false, Report::Start, after, t + s(80));
+        apply(&mut l, "d", "", false, Report::Needs, after, t + s(81));
+        due(&mut l, t + s(86));
+        assert_eq!(on(&l, t + s(87)), "a needs, b failed, c running, d needs");
+        // seen on the wallpaper: a question you know of has no segment, an end is gone
+        see(&mut l, "a");
+        see(&mut l, "b");
+        assert_eq!(on(&l, t + s(88)), "c running, d needs");
+        // answered: it runs on, in its old place
+        apply(&mut l, "a", "", false, Report::Going, after, t + s(90));
+        assert_eq!(on(&l, t + s(91)), "a running, c running, d needs");
     }
 }

@@ -5,7 +5,9 @@
 //   const e = edgeLights(canvas)
 //   e.set({ items: [{ source, colour }], shown, look, side, strength })
 //     (kind, for jobs: running = one dim light that drifts; done = a sweep
-//     along the whole edge first; needs, failed = as any other)
+//     along the whole edge first; needs, failed = as any other. The app's
+//     native edge no longer draws jobs this way: each has a hairline segment
+//     of its own, native/src/edgejobs.rs. Settings' previews show apps only.)
 //   e.pop(source)          something new: its light swells
 //   e.cursor([x, y]|null)  CSS px within the canvas; resting 0.8 s on a light
 //                          calls e.onSeen(source)

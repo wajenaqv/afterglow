@@ -17,6 +17,7 @@
 
 pub mod apps;
 pub mod edge;
+pub mod edgejobs;
 pub mod report;
 #[cfg(windows)]
 pub mod strips;
