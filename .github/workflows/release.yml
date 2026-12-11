@@ -127,14 +127,14 @@ jobs:
       - run: bun install --frozen-lockfile
 
       # Unsigned: Windows shows "Windows protected your PC" (More info -> Run anyway).
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.draft.outputs.id }}
-          includeUpdaterJson: false # the updates job writes it for both systems
+          uploadUpdaterJson: false # the updates job writes it for both systems
           args: --bundles nsis --config src-tauri/tauri.release.conf.json
 
   macos:
@@ -214,14 +214,14 @@ jobs:
           echo "Identity \"$IDENTITY\": $HASH"
           echo "APPLE_SIGNING_IDENTITY=$HASH" >> "$GITHUB_ENV"
 
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.draft.outputs.id }}
-          includeUpdaterJson: false # the updates job writes it for both systems
+          uploadUpdaterJson: false # the updates job writes it for both systems
           args: --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.release.conf.json
 
       - name: Show the signature
