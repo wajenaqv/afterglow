@@ -48,6 +48,10 @@ const GRACE: Duration = Duration::from_secs(4);
 const AGENT_SILENT: Duration = Duration::from_secs(45 * 60);
 /// A job that never reported its end
 const FORGET: Duration = Duration::from_secs(12 * 3600);
+/// A finished job's green segment leaves the edge by itself after this long
+/// (it wants nothing from you). The job itself stays in the waiting list and
+/// on the wallpaper until it's seen. Needs you, failed and running stay.
+const DONE_ON_EDGE: Duration = Duration::from_secs(10 * 60);
 const MAX: usize = 30;
 /// A question waits this long before the pet steps out for it, this long
 /// between two times, and it steps out this often for one question
@@ -177,6 +181,9 @@ struct Job {
     id: String,
     name: String,
     state: State,
+    /// When it was first heard of: its place on the edge, kept when it runs again
+    first: Instant,
+    /// When this run started
     started: Instant,
     /// When it last reported something
     heard: Instant,
@@ -220,7 +227,7 @@ fn apply(list: &mut Vec<Job>, id: &str, name: &str, agent: bool, report: Report,
             if list.len() >= MAX {
                 list.remove(0);
             }
-            list.push(Job { id: id.into(), name: name.into(), state: State::Running, started: now, heard: now, since: now, lit: false, seen: false, agent, home: None, looked: 0, asked: 0, asked_at: None, told: false });
+            list.push(Job { id: id.into(), name: name.into(), state: State::Running, first: now, started: now, heard: now, since: now, lit: false, seen: false, agent, home: None, looked: 0, asked: 0, asked_at: None, told: false });
             list.len() - 1
         }
     };
@@ -522,14 +529,18 @@ pub struct EdgeJob {
     pub colour: [u8; 3],
 }
 
-/// The jobs with a segment on the edge, oldest start first, so a job never
-/// changes places with another: every lit one (needs you, failed, done) and
+/// The jobs with a segment on the edge, the one first heard of first, so a
+/// job never changes places with another (an agent's session keeps its place
+/// from one piece of work to the next): every lit one (needs you, failed, done) and
 /// every one that has been at work for `after` (shorter work ends quietly,
 /// so it never shows). A question that hasn't lit yet still counts as
-/// running; one you've seen on the wallpaper has no segment.
+/// running; one you've seen on the wallpaper has no segment. A finished one
+/// leaves after DONE_ON_EDGE; the others stay as long as they are so.
 fn on_edge(list: &[Job], after: Duration, now: Instant) -> Vec<EdgeJob> {
-    let mut jobs: Vec<&Job> = list.iter().filter(|j| j.lit || (now.duration_since(j.started) >= after && (j.state == State::Running || (j.state == State::Needs && !j.seen)))).collect();
-    jobs.sort_by_key(|j| j.started);
+    let shows = |j: &&Job| j.lit || (now.duration_since(j.started) >= after && (j.state == State::Running || (j.state == State::Needs && !j.seen)));
+    let stale = |j: &&Job| j.state == State::Done && now.duration_since(j.since) >= DONE_ON_EDGE;
+    let mut jobs: Vec<&Job> = list.iter().filter(|j| shows(j) && !stale(j)).collect();
+    jobs.sort_by_key(|j| j.first);
     jobs.iter()
         .map(|j| {
             let state = if j.lit { j.state } else { State::Running };
@@ -991,5 +1002,20 @@ mod tests {
         // answered: it runs on, in its old place
         apply(&mut l, "a", "", false, Report::Going, after, t + s(90));
         assert_eq!(on(&l, t + s(91)), "a running, c running, d needs");
+        // a finished one's green leaves the edge after ten minutes; a failed one,
+        // a question and one at work stay however long
+        apply(&mut l, "a", "", false, Report::Done, after, t + s(100));
+        apply(&mut l, "e", "e", false, Report::Start, after, t + s(100));
+        apply(&mut l, "e", "", false, Report::Failed, after, t + s(140));
+        assert_eq!(on(&l, t + s(100 + 599)), "a done, c running, d needs, e failed");
+        assert_eq!(on(&l, t + s(100 + 600)), "c running, d needs, e failed");
+        assert_eq!(on(&l, t + s(6 * 3600)), "c running, d needs, e failed");
+        // it is still a job that waits to be seen (the waiting list, the wallpaper)
+        assert!(l.iter().any(|j| j.id == "a" && j.lit));
+        // and it shows again when it ends again, in its old place
+        apply(&mut l, "a", "", false, Report::Start, after, t + s(7 * 3600));
+        assert_eq!(on(&l, t + s(7 * 3600 + 40)), "a running, c running, d needs, e failed");
+        apply(&mut l, "a", "", false, Report::Done, after, t + s(7 * 3600 + 60));
+        assert_eq!(on(&l, t + s(7 * 3600 + 61)), "a done, c running, d needs, e failed");
     }
 }
