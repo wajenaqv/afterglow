@@ -230,13 +230,15 @@ mod tests {
         let line = command().replace(&format!(":{}/", crate::endpoint::PORT), &format!(":{port}/"));
         let heard = std::thread::spawn(move || agents::tests::listen(&listener, 1500));
         let mut shell = if cfg!(windows) { Command::new("cmd.exe") } else { Command::new("sh") };
-        if cfg!(windows) {
+        // `#[cfg]`, not `cfg!`: the Windows half must not be compiled on a Mac
+        #[cfg(windows)]
+        {
             use std::os::windows::process::CommandExt;
             // as Python's shell=True does: cmd /c "<the line>"
             shell.raw_arg(format!("/c \"{line}\""));
-        } else {
-            shell.args(["-c", &line]);
         }
+        #[cfg(not(windows))]
+        shell.args(["-c", &line]);
         let out = shell.current_dir(&dir).stdin(Stdio::null()).output().unwrap();
         println!("exit {:?}, printed {:?}", out.status.code(), String::from_utf8_lossy(&out.stdout));
         let bodies = heard.join().unwrap();
