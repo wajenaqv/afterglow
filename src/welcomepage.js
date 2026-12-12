@@ -44,6 +44,7 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     $("#wl-next").textContent = S.step === 0 ? "start" : S.step === STEPS.length - 1 ? "done" : S.step === 2 && !S.listener?.on ? "not now" : "next";
     $("#cmd").textContent = `setup ${STEPS[S.step].replace(" ", "-")}`;
     clearInterval(poll);
+    S.appsHtml = ""; // another step's page is in the body now
     pics?.stop(); // a live tile goes with the step
     if (S.step === 0) body.innerHTML = welcome();
     if (S.step === 1) wallpaper();
@@ -114,13 +115,16 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     const l = S.listener;
     $("#wl-next").textContent = l?.on ? "next" : "not now";
     if (!l) {
+      S.appsHtml = "";
       body.innerHTML = `<h2>Let your apps light it up</h2><p class="wl-lede">This computer can't share its notifications with AfterGlow. Gmail, Outlook, Steam and Spotify can still light it up: connect them later on the apps page.</p>`;
       return;
     }
     const name = LISTENER_NAMES[l.id] ?? l.name;
     const working = l.on && l.status?.state === "ok";
     const problem = l.on && !working && l.status?.state && l.status.state !== "off" ? l.status.text : "";
-    body.innerHTML = `<h2>Let your apps light it up</h2>
+    // (every 2 s from the poll: only put in when it changed, so a button
+    // keeps the keyboard's focus and a click isn't lost half way)
+    const html = `<h2>Let your apps light it up</h2>
       <p class="wl-lede">AfterGlow sees which app has a message and how many, never what it says.</p>
       <div class="status-line" id="wl-listen" data-state="${working ? "on" : problem ? "warn" : "off"}">
         <span class="sl-dot"></span>
@@ -129,13 +133,14 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
       </div>
       ${working ? check() : ""}
       ${S.heard ? `<p class="dim">Apps appear in Settings → apps the first time they notify you; untick any you don't want lighting up.</p>` : ""}`;
+    if (html !== S.appsHtml) body.innerHTML = S.appsHtml = html;
   }
 
   // The check: the built-in test message (a pulse on the wallpaper, nothing
   // left waiting); a real message heard while this step shows ticks it too.
   const check = () => {
     const done = S.heard || S.tested;
-    const said = S.heard ? `a message from <b>${esc(S.heard)}</b> was heard: it works` : S.tested ? "test message sent: your wallpaper lit up for a moment" : "check it works: send a test message and watch your wallpaper";
+    const said = S.heard ? `a message from <b>${esc(S.heard)}</b> was heard: it works` : S.tested ? "test message sent: your wallpaper lights up for a moment (when it's hidden or paused, as soon as it shows)" : "check it works: send a test message and watch your wallpaper";
     return `<p class="wl-check"><span class="${done ? "ok" : ""}">${done ? "[x]" : "[>]"}</span> ${said}</p>
       <p class="wl-test"><button type="button" id="wl-test">${S.tested ? "send another" : "send a test message"}</button> <span class="dim" role="status">${esc(S.testNote || (done ? "" : "or wait for a real one: it counts too"))}</span></p>`;
   };
@@ -239,6 +244,9 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
   return {
     show() {
       S.step = 0;
+      S.heard = "";
+      S.tested = false;
+      S.testNote = "";
       paint();
     },
     leave() {

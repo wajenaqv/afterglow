@@ -460,13 +460,15 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     else delete layout[sel];
     paint();
     try {
+      // how jobs told you while the pet was there (only asked when it was)
+      const told = Object.values(before).includes("pet") ? (await invoke("get_settings").catch(() => null))?.jobs?.tell ?? "edge" : "edge";
       layout = await invoke("set_corner", { corner: sel, thing });
       const saved = await invoke("get_settings");
       clockPage.set({ on: saved.clock?.on, corner: saved.clock?.corner });
       playingPage.set({ on: saved.now_playing?.on, corner: saved.now_playing?.corner });
       petPage.set({ on: !!saved.deskpet?.on, corner: saved.deskpet?.corner ?? PET_DEFAULTS.corner });
       // the pet left: jobs that told you through it go back to the edge (hover.rs set_corner)
-      const petLeft = Object.values(before).includes("pet") && !saved.deskpet?.on && saved.jobs?.on;
+      const petLeft = told !== "edge" && !saved.deskpet?.on && saved.jobs?.on;
       note.textContent = petLeft ? "The pet left its corner, so jobs tell you through the edge glow again (jobs)." : "";
     } catch (e) {
       layout = before;

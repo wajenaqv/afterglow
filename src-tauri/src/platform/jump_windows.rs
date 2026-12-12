@@ -26,15 +26,16 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// How far up a process's parents to look
 const UP: usize = 16;
 
-/// Is the main mouse button down, or was it pressed since the last look?
-/// (the wallpaper takes no mouse events: host.rs looks for clicks on the
-/// desktop this way)
+/// Is the main mouse button down now? (the wallpaper takes no mouse events:
+/// host.rs looks for clicks on the desktop this way). Only "down now", not
+/// "pressed since the last look": a press already let go may have closed the
+/// menu or window it landed on, and would then look like one on the desktop.
 pub fn main_button_down() -> bool {
     unsafe {
         // (left-handed mice swap the buttons)
         let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
-        // the top bit: down now; the lowest: pressed since the last call
-        (GetAsyncKeyState(key.0 as i32) as u16 & 0x8001) != 0
+        // the top bit: down now
+        (GetAsyncKeyState(key.0 as i32) as u16 & 0x8000) != 0
     }
 }
 
@@ -46,6 +47,8 @@ pub fn front_window() -> isize {
 /// The process at the other end of a local connection to us, by its port
 fn peer_process(port: u16) -> Option<u32> {
     const IPV4: u32 = 2;
+    // 127.0.0.1 as the table has it: the endpoint only listens there
+    const LOOPBACK: u32 = u32::from_ne_bytes([127, 0, 0, 1]);
     let mut size = 0u32;
     unsafe {
         // asked twice: first for how big the table is
@@ -59,7 +62,7 @@ fn peer_process(port: u16) -> Option<u32> {
         // remote address, remote port, process (ports in network order)
         let me = GetCurrentProcessId();
         let rows = (table[0] as usize).min((table.len() - 1) / 6);
-        (0..rows).map(|i| &table[1 + i * 6..7 + i * 6]).find(|row| u16::from_be(row[2] as u16) == port && row[5] != me && row[5] != 0).map(|row| row[5])
+        (0..rows).map(|i| &table[1 + i * 6..7 + i * 6]).find(|row| row[1] == LOOPBACK && u16::from_be(row[2] as u16) == port && row[5] != me && row[5] != 0).map(|row| row[5])
     }
 }
 
@@ -226,7 +229,8 @@ pub fn bring_forward(home: Home) -> bool {
             return false;
         }
         if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            // (not ShowWindow: that waits for the window, and one that hangs would hang us)
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
         }
         if SetForegroundWindow(hwnd).as_bool() && arrives(hwnd) {
             return true;

@@ -375,7 +375,9 @@ impl Segs {
             self.over = Some(Over::More);
         }
         // only a rest on a segment counts on
-        self.rest = rest.filter(|r| self.segs.iter().any(|s| s.source == r.source && !s.gone && on(s.x, s.len)));
+        // (not one whose state changed under the cursor: that isn't being
+        // looked at, and timing it would keep frames coming for nothing)
+        self.rest = rest.filter(|r| self.segs.iter().any(|s| s.source == r.source && !s.gone && s.away && on(s.x, s.len)));
         // (a rest is being timed: its fill starts in a moment)
         busy |= self.rest.is_some();
         Step { seen, busy, glint: glinting, alive, wake }

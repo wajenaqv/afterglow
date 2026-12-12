@@ -238,9 +238,12 @@ fn tidy(mut s: Settings) -> Settings {
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
     s.deskpet = s.deskpet.clone().tidy();
     crate::deskpet::keep_clear(&mut s);
+    crate::hover::pet_left(&mut s); // (no corner was free for it)
     if !is_known(&s.wallpaper) {
         s.wallpaper = Settings::default().wallpaper;
     }
+    // each favourite once, and only wallpapers this version has
+    s.favourites = std::mem::take(&mut s.favourites).into_iter().fold(Vec::new(), |list, id| starred(list, &id, true));
     if !FPS_CHOICES.contains(&s.fps) {
         s.fps = 30;
     }
@@ -341,7 +344,7 @@ pub fn set_wallpaper(app: AppHandle, id: String, options: BTreeMap<String, Strin
 /// Starring one twice keeps its place.
 fn starred(mut list: Vec<String>, id: &str, on: bool) -> Vec<String> {
     list.retain(|w| is_known(w) && (on || w != id));
-    if on && !list.iter().any(|w| w == id) {
+    if on && is_known(id) && !list.iter().any(|w| w == id) {
         list.push(id.to_string());
     }
     list

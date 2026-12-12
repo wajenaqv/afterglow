@@ -397,9 +397,12 @@ fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
 
 /// After a change to the corners: if the pet is in none now, jobs that told
 /// you through it (Settings → jobs) go back to the edge
-fn pet_left(s: &mut Settings) {
+/// (the edge is switched on with it, as choosing "edge glow" does: a job
+/// must not be left with no way to tell you)
+pub fn pet_left(s: &mut Settings) {
     if !s.deskpet.on && matches!(s.jobs.tell.as_str(), "pet" | "both") {
         s.jobs.tell = "edge".into();
+        s.edge.on = true;
     }
 }
 

@@ -218,12 +218,22 @@ fn beside(file: &Path, added: &str) -> PathBuf {
     file.with_file_name(name)
 }
 
+/// The new file gets who may read the old one: a settings file kept private
+/// (it can hold keys) stays private when a new one takes its place.
+pub fn keep_permissions(of: &Path, on: &Path) {
+    if let Ok(meta) = fs::metadata(of) {
+        let _ = fs::set_permissions(on, meta.permissions());
+    }
+}
+
 /// Put `text` in `file` (None: take the file away). A copy of the file as it
-/// was is kept beside it (<name>.before-afterglow); the new one is written
-/// beside it and then swapped in, so there's never half a file.
+/// was before this change is kept beside it (<name>.before-afterglow); the
+/// new one is written beside it and then swapped in, so there's never half a file.
 pub fn swap_in(file: &Path, text: Option<&str>) -> Result<(), String> {
     if file.exists() {
-        fs::copy(file, beside(file, ".before-afterglow")).map_err(|e| e.to_string())?;
+        let copy = beside(file, ".before-afterglow");
+        fs::copy(file, &copy).map_err(|e| e.to_string())?;
+        keep_permissions(file, &copy);
     }
     let Some(text) = text else {
         return match fs::remove_file(file) {
@@ -238,6 +248,7 @@ pub fn swap_in(file: &Path, text: Option<&str>) -> Result<(), String> {
     fs::write(&next, text).map_err(|e| e.to_string())?;
     // (a file that links elsewhere stays a link)
     let target = fs::canonicalize(file).unwrap_or(file.to_path_buf());
+    keep_permissions(&target, &next);
     if let Err(e) = fs::rename(&next, &target) {
         let _ = fs::remove_file(&next);
         return Err(e.to_string());
@@ -376,6 +387,22 @@ pub mod tests {
         swap_in(&file, None).unwrap();
         assert!(!file.exists());
         assert_eq!(fs::read_to_string(dir.join("hooks.json.before-afterglow")).unwrap(), "two");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A settings file only its owner may read stays that way, and so does its copy
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_stays_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("private");
+        let file = dir.join("settings.json");
+        fs::write(&file, "one").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        swap_in(&file, Some("two")).unwrap();
+        let mode = |f: &Path| fs::metadata(f).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!(mode(&dir.join("settings.json.before-afterglow")), 0o600);
         fs::remove_dir_all(&dir).unwrap();
     }
 

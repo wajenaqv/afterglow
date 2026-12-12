@@ -75,7 +75,8 @@ function heard1(event, dir) {
       if (working.delete(s)) tell(s, "done", dir);
       break;
     case "session.error":
-      if (s && working.delete(s)) tell(s, "failed", dir);
+      // (a turn you stopped yourself is no failure: it's just over)
+      if (s && working.delete(s)) tell(s, p.error?.name === "MessageAbortedError" ? "end" : "failed", dir);
       break;
     case "permission.asked":
       tell(s, "needs", dir);

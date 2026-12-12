@@ -177,6 +177,7 @@ fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
     fs::write(&next, text).map_err(|e| e.to_string())?;
     // (a settings.json that links elsewhere stays a link)
     let target = fs::canonicalize(&file).unwrap_or(file);
+    crate::agents::keep_permissions(&target, &next);
     if let Err(e) = fs::rename(&next, &target) {
         let _ = fs::remove_file(&next);
         return Err(e.to_string());

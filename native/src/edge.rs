@@ -31,6 +31,9 @@ const DWELL: f64 = 0.8;
 /// Frame intervals, ms: moving, and only breathing (the web's 30 and 12 fps)
 const BUSY_MS: f64 = 1000.0 / 30.0;
 const CALM_MS: f64 = 1000.0 / 12.0;
+/// How far in from the edge the cursor can show something (a segment's
+/// reach and its tag), CSS px
+const BAND: f64 = 64.0;
 /// and while a running job's glint travels (edgejobs.rs): soft and slow, so 15 fps
 const GLINT_MS: f64 = 1000.0 / 15.0;
 /// The glyphs look's font size, CSS px
@@ -212,8 +215,11 @@ impl Lights {
     pub fn cursor(&mut self, at: Option<(f64, f64)>, now: f64) {
         // (also when it leaves: what it lit, a tag, is drawn out)
         let here = at.is_some() || self.mouse.is_some();
+        // by the edge, now or just before: a tag may come or go. Further in,
+        // a cursor moving about doesn't cut short the wait between two glints.
+        let close = at.is_some_and(|p| self.inward(p) < BAND) || self.mouse.is_some_and(|p| self.inward(p) < BAND);
         self.mouse = at;
-        if here && self.shown > 0.01 {
+        if here && self.shown > 0.01 && (close || self.next.is_none()) {
             self.kick(now);
         }
     }
@@ -226,11 +232,28 @@ impl Lights {
         }
     }
 
+    /// How far in from the edge a point of the strip is (CSS px)
+    fn inward(&self, (x, y): (f64, f64)) -> f64 {
+        match self.cfg.side.as_str() {
+            "bottom" => self.h - y,
+            "top" => y,
+            "left" => x,
+            _ => self.w - x,
+        }
+    }
+
+    /// Something changed: draw now. A frame that's due soon anyway is left
+    /// where it is; the long wait between two glints is cut short (a tag
+    /// shows at once, a job's new state doesn't wait for the next glint).
     fn kick(&mut self, now: f64) {
-        if self.next.is_some() || !self.on {
+        if !self.on {
             return;
         }
-        self.last = now;
+        match self.next {
+            Some(due) if due <= now + CALM_MS => return,
+            Some(_) => {}
+            None => self.last = now,
+        }
         self.next = Some(now);
     }
 
@@ -768,5 +791,38 @@ mod tests {
             let lit = gaps(vec![job("render", "running"), job("drift", "failed")], which);
             assert!(lit.iter().all(|&g| g < 100.0), "{which}");
         }
+    }
+
+    /// Between two glints nothing is drawn for 2 s: a cursor that comes to the
+    /// edge, or a job's new state, must not wait that out
+    #[test]
+    fn the_wait_between_glints_ends_when_something_changes() {
+        let job = |kind: &str| Item { source: "job:render".into(), colour: [190, 225, 255], kind: kind.into(), name: "render".into() };
+        let (w, h) = (1000usize, 130usize);
+        let mut px = vec![0u8; w * h * 4];
+        let mut l = Lights::new(false);
+        l.set(look(vec![job("running")], true, "thread"), 0.0);
+        // draw as asked until it waits out a rest between glints
+        let mut t = 0.0;
+        let mut rest = |l: &mut Lights, px: &mut Vec<u8>, from: f64| loop {
+            let due = l.due().unwrap();
+            if due - t > 1500.0 && t > from + 6000.0 {
+                return t;
+            }
+            t = due;
+            l.frame(t, &mut Canvas { px, w, h, dpr: 1.0 });
+        };
+        let at = rest(&mut l, &mut px, 0.0);
+        // a cursor moving about far from the edge: still waiting
+        l.cursor(Some((500.0, 20.0)), at + 50.0);
+        assert!(l.due().unwrap() > at + 1500.0);
+        // onto the segment: a frame at once (its tag)
+        l.cursor(Some((500.0, 126.0)), at + 100.0);
+        assert!(l.due().unwrap() <= at + 100.0);
+        l.cursor(None, at + 120.0);
+        let at = rest(&mut l, &mut px, at);
+        // the job fails: shown at once
+        l.set(look(vec![job("failed")], true, "thread"), at + 50.0);
+        assert!(l.due().unwrap() <= at + 50.0);
     }
 }

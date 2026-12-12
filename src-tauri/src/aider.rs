@@ -67,10 +67,17 @@ pub fn hear(body: &mut dyn Read) -> Result<Heard, String> {
     let mut form = String::new();
     body.take(MAX).read_to_string(&mut form).map_err(|e| e.to_string())?;
     let dir = form.split('&').find_map(|field| field.strip_prefix("dir=")).map(unescape).unwrap_or_default();
-    // Aider has no session id: one job per folder
+    // Aider has no session id: one job per folder. The whole path as a
+    // number comes first, so two folders never share a job and a name with
+    // no ASCII letters ("проект") still has an id.
     let name = agents::folder(dir.trim());
-    let session = if name.is_empty() { "here".to_string() } else { name.to_string() };
+    let session = if name.is_empty() { "here".to_string() } else { format!("{:08x}-{name}", path_number(dir.trim())) };
     Ok(Heard { session, cwd: dir.trim().to_string(), report: Some(Report::Done) })
+}
+
+/// A folder's path as a short number (FNV-1a), the same every time
+fn path_number(path: &str) -> u32 {
+    path.bytes().fold(0x811c_9dc5u32, |n, b| (n ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
 fn file() -> Option<PathBuf> {
@@ -82,8 +89,10 @@ fn sets(line: &str, key: &str) -> bool {
     line.starts_with(key)
 }
 
+/// Only the line we write, whole: a command of the user's own that also
+/// runs ours (what `with` suggests) is theirs, and is never taken out.
 fn is_ours(line: &str) -> bool {
-    sets(line, KEY) && line.contains(&agents::mark("aider"))
+    line.trim_end() == format!("{KEY} '{}'", command())
 }
 
 fn connected(text: &str) -> bool {
@@ -165,10 +174,17 @@ mod tests {
     #[test]
     fn the_folder_arrives_as_a_form_field() {
         let h = hear(&mut "dir=C%3A%5CUsers%5Cme%5CProjects%5Cmy+site%0D%0A".as_bytes()).unwrap();
-        assert_eq!((h.session.as_str(), h.cwd.as_str(), h.report), ("my site", r"C:\Users\me\Projects\my site", Some(Report::Done)));
-        assert_eq!(agents::job_id("aider", &h.session).as_deref(), Some("aider-mysite"));
-        let h = hear(&mut "dir=%2Fhome%2Fme%2Fcaf%C3%A9".as_bytes()).unwrap();
-        assert_eq!(h.session, "café");
+        assert_eq!((h.cwd.as_str(), h.report), (r"C:\Users\me\Projects\my site", Some(Report::Done)));
+        assert!(h.session.ends_with("-my site"), "{}", h.session);
+        let id = agents::job_id("aider", &h.session).unwrap();
+        assert!(id.starts_with("aider-") && id.ends_with("-mysite") && crate::jobs::valid_id(&id), "{id}");
+        // "mysite" beside it is another job
+        let other = hear(&mut "dir=C%3A%5CUsers%5Cme%5CProjects%5Cmysite".as_bytes()).unwrap();
+        assert_ne!(agents::job_id("aider", &other.session), Some(id));
+        // a name with no ASCII letters still has an id
+        let h = hear(&mut "dir=%2Fhome%2Fme%2F%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82".as_bytes()).unwrap();
+        assert!(h.session.ends_with("-проект"), "{}", h.session);
+        assert!(agents::job_id("aider", &h.session).is_some());
         // no folder told: still a job
         let h = hear(&mut "".as_bytes()).unwrap();
         assert_eq!((h.session.as_str(), h.report), ("here", Some(Report::Done)));
@@ -244,7 +260,7 @@ mod tests {
         let bodies = heard.join().unwrap();
         println!("heard {bodies:?}");
         let h = hear(&mut bodies[0].as_bytes()).unwrap();
-        assert_eq!(h.session, "my site & co");
+        assert!(h.session.ends_with("-my site & co"), "{}", h.session);
         assert!(h.cwd.ends_with("my site & co"), "{}", h.cwd);
         assert!(out.status.success() && out.stdout.is_empty());
         let _ = fs::remove_dir_all(dir.parent().unwrap());

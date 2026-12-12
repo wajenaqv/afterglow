@@ -736,6 +736,13 @@ pub fn set_job_tell(app: AppHandle, tell: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Jobs are on and there is at least one
+pub fn any(app: &AppHandle) -> bool {
+    // (one lock at a time)
+    let on = app.state::<Host>().settings.lock().unwrap().jobs.on;
+    on && !app.state::<Jobs>().list.lock().unwrap().is_empty()
+}
+
 #[tauri::command]
 pub fn forget_job(app: AppHandle, id: String) {
     report(&app, &id, "", false, Report::End, None);

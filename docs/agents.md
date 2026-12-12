@@ -13,7 +13,7 @@ A coding agent can report to AfterGlow as a [job](signals.md): running, needs yo
 
 What every connector has in common:
 
-- **It adds, beside your own.** Connect puts AfterGlow's entries next to whatever is in the file. Disconnect takes out exactly those and leaves the rest as it was, in the same order. A copy of the file as it was is kept next to it (`<name>.before-afterglow`; for Claude Code `settings.before-afterglow.json`). A file that can't be read as what it should be is left alone.
+- **It adds, beside your own.** Connect puts AfterGlow's entries next to whatever is in the file. Disconnect takes out exactly those and leaves the rest as it was, in the same order. A copy of the file as it was before the last change is kept next to it (`<name>.before-afterglow`; for Claude Code `settings.before-afterglow.json`). A file that can't be read as what it should be is left alone.
 - **It only reads three things:** which session, the name of its folder, and what happened. A hook's event can carry your prompt or a tool's output; those fields are never read, and nothing is logged.
 - **It can't change what the agent does.** The hooks answer nothing, so they can't allow or block anything, and none of them is one of an agent's permission hooks.
 - **It's quiet when AfterGlow isn't running.** A hook is one `curl` to `http://127.0.0.1:47811/hook/<agent>`, which prints nothing and always ends with 0.

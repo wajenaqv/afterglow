@@ -454,14 +454,16 @@ const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5
 function orderCards() {
   const favs = settings.favourites.filter((id) => cards.has(id));
   const rest = WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id));
+  const order = [...favs, ...rest];
+  const moved = order.some((id, i) => $("#cards").children[i] !== cards.get(id).el);
   const held = document.activeElement; // moving a card drops the keyboard's focus
-  for (const id of [...favs, ...rest]) {
+  for (const id of order) {
     const card = cards.get(id);
     const on = favs.includes(id);
     card.star.setAttribute("aria-pressed", String(on));
     card.star.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
     card.star.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
-    $("#cards").append(card.el);
+    if (moved) $("#cards").append(card.el);
   }
   if (held && held !== document.activeElement && $("#cards").contains(held)) held.focus({ preventScroll: true });
 }

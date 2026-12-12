@@ -93,13 +93,21 @@ pub fn tick(_app: &AppHandle) {}
 #[cfg(windows)]
 pub fn tick(app: &AppHandle) {
     let pops = app.state::<Pops>();
+    // nothing out and no job to tell of: nothing to look at (most seconds)
+    if pops.out.lock().unwrap().is_none() && !crate::jobs::any(app) {
+        return;
+    }
     // (decided with `out` locked, acted on after: `show` takes the window first, then `out`)
     let seen = {
         let mut out = pops.out.lock().unwrap();
         match out.as_ref() {
             Some((ids, until)) => {
                 let early = Instant::now() < *until;
-                if early && (ids.is_empty() || crate::jobs::still_news(app, ids)) {
+                // a sample ("try it") runs its time; for real news the pet
+                // goes back in at once when it may no longer be out (a game
+                // started, quiet, paused)
+                let stays = ids.is_empty() || (crate::jobs::still_news(app, ids) && allowed(app));
+                if early && stays {
                     return;
                 }
                 *out = None;

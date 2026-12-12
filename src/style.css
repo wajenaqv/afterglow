@@ -315,7 +315,7 @@ button.star:hover:not(:disabled) {
   border: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
-  color: var(--bright);
+  color: var(--logo-top); /* white in every theme: a preview is always black */
   opacity: 0.45;
   cursor: pointer;
   transition: opacity 0.2s;
@@ -2464,9 +2464,6 @@ button.wl-main {
   padding: 3px 16px;
 }
 @media (max-width: 760px) {
-  .wl-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .wl-corners {
     grid-template-columns: minmax(0, 1fr);
   }
