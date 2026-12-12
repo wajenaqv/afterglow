@@ -560,6 +560,12 @@ impl Line {
             if k == 0 {
                 continue;
             }
+            // its cell is its own: an app's character lit there (the same
+            // grid) would be drawn through it
+            let [x0, y0, x1, y1] = boxed(c, f, u - pitch / 2.0, u + pitch / 2.0, 0.0, 2.0 * v);
+            for row in y0..y1.max(y0) {
+                c.px[(row * c.w + x0) * 4..(row * c.w + x1) * 4].fill(0);
+            }
             let (x, y) = f.xy(u, v);
             g.draw(c, RAMP[k], x, y, whiter(self.col, w).map(|q| q.round().clamp(0.0, 255.0)), (0.3 + lit).min(1.0));
             any = true;

@@ -1,5 +1,5 @@
 // Settings → edge (edge.rs set_edge, try_edge): on or off, the four looks as
-// live previews, side, strength, what it shows (all or jobs), and the tray icon's colour. Saved as you
+// live previews (two apps' lights and three jobs' segments in each), side, strength, what it shows (all or jobs), and the tray icon's colour. Saved as you
 // click. The previews only draw while this page is open and in front.
 
 import { edgeLights } from "./wallpapers/edgelight.js";
@@ -12,6 +12,14 @@ const DEFAULTS = { on: false, look: "thread", side: "bottom", strength: "soft", 
 const SAMPLE = [
   { source: "whatsapp", colour: [37, 211, 102] },
   { source: "slack", colour: [224, 30, 90] },
+];
+
+// sample jobs, oldest first: one failed, one at work, one done (their
+// colours as jobs.rs sends them)
+const SAMPLE_JOBS = [
+  { source: "job:drift", colour: [255, 70, 60], kind: "failed" },
+  { source: "job:render", colour: [190, 225, 255], kind: "running" },
+  { source: "job:build", colour: [51, 255, 153], kind: "done" },
 ];
 
 /** Returns { show(saved) } */
@@ -45,7 +53,9 @@ export function startEdge({ invoke }) {
     $("#edge-tray").checked = cfg.tray;
     for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String(cfg[b.dataset.set] === b.dataset.v));
     $("#edge-choices").classList.toggle("off", !cfg.on);
-    for (const p of previews) p.lights.set({ items: SAMPLE, shown: true, look: p.look, side: "bottom", strength: cfg.strength }); // the side stays the bottom: the tiles are wide
+    // what the edge would show: apps unless it's jobs only, jobs unless they go to the pet
+    const items = [...(cfg.show === "jobs" ? [] : SAMPLE), ...(toPet ? [] : SAMPLE_JOBS)];
+    for (const p of previews) p.lights.set({ items, shown: true, look: p.look, side: "bottom", strength: cfg.strength }); // the side stays the bottom: the tiles are wide
   }
   const live = () => previews.forEach((p) => p.lights.running(!page.hidden && !document.hidden && document.hasFocus()));
 
