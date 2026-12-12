@@ -68,6 +68,11 @@ function standIn(cmd, a) {
       s.wallpaper = a.id;
       s.options = { ...(s.options ?? {}), [a.id]: a.options };
       return save();
+    case "set_favourite":
+      s.favourites = (s.favourites ?? []).filter((id) => id !== a.id);
+      if (a.on) s.favourites.push(a.id);
+      save();
+      return s.favourites;
     case "set_fps":
       s.fps = a.fps;
       return save();
@@ -337,7 +342,7 @@ function show() {
 }
 addEventListener("hashchange", show);
 
-let settings = { wallpaper: "jellyfish", options: {}, renderer: "auto" };
+let settings = { wallpaper: "jellyfish", options: {}, renderer: "auto", favourites: [] };
 
 // =========================== wallpaper ===========================
 const cards = new Map(); // id -> { el, preview, selects, button }
@@ -442,6 +447,34 @@ function markShowing() {
   }
 }
 
+// ---- favourites: a star on each card (settings.rs set_favourite). Starred
+// ones come first, in the order they were starred; the rest as the catalog
+// has them. The tray menu lists the same ones (tray.rs).
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"/></svg>';
+function orderCards() {
+  const favs = settings.favourites.filter((id) => cards.has(id));
+  const rest = WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id));
+  const held = document.activeElement; // moving a card drops the keyboard's focus
+  for (const id of [...favs, ...rest]) {
+    const card = cards.get(id);
+    const on = favs.includes(id);
+    card.star.setAttribute("aria-pressed", String(on));
+    card.star.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
+    card.star.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
+    $("#cards").append(card.el);
+  }
+  if (held && held !== document.activeElement && $("#cards").contains(held)) held.focus({ preventScroll: true });
+}
+async function star(card) {
+  const on = card.star.getAttribute("aria-pressed") !== "true";
+  try {
+    settings.favourites = (await invoke("set_favourite", { id: card.id, on })) ?? settings.favourites;
+    orderCards();
+  } catch (e) {
+    console.warn(`afterglow: ${e}`);
+  }
+}
+
 async function choose(id) {
   const options = optionsOf(cards.get(id));
   await invoke("set_wallpaper", { id, options });
@@ -490,7 +523,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /></div>
+    <div class="preview"><img alt="" /><button type="button" class="star" aria-pressed="false">${STAR}</button></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -524,7 +557,7 @@ for (const w of WALLPAPERS) {
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
-  const card = { id: w.id, el, img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  const card = { id: w.id, name: w.name, el, star: $(".star", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
   el.addEventListener("pointerenter", () => goLive(card));
   el.addEventListener("pointerleave", () => stopLive(card));
@@ -541,6 +574,9 @@ for (const w of WALLPAPERS) {
     });
   card.button.addEventListener("click", () => choose(w.id));
   $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget, $(".wd-note", detail)));
+  // the star is its own button: it never opens the wallpaper's page
+  card.star.addEventListener("click", (e) => (e.stopPropagation(), star(card)));
+  card.star.addEventListener("keydown", (e) => e.stopPropagation());
   const open = () => (location.hash = `#wallpaper/${w.id}`);
   el.addEventListener("click", open);
   el.addEventListener("keydown", (e) => e.target === el && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()));
@@ -841,7 +877,8 @@ syswallButtons.forEach((b) =>
 let first = true;
 async function load() {
   const saved = await invoke("get_settings");
-  settings = { wallpaper: saved.wallpaper ?? "jellyfish", options: saved.options ?? {}, renderer: saved.renderer ?? "auto" };
+  settings = { wallpaper: saved.wallpaper ?? "jellyfish", options: saved.options ?? {}, renderer: saved.renderer ?? "auto", favourites: saved.favourites ?? [] };
+  orderCards();
   const fps = String(saved.fps ?? 30);
   savedFps = Number(fps) || 30;
   fpsInputs.forEach((input) => (input.checked = input.value === fps));

@@ -39,6 +39,9 @@ pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jell
 pub struct Settings {
     pub wallpaper: String,
     pub options: BTreeMap<String, BTreeMap<String, String>>,
+    /// Starred wallpapers, in the order they were starred: first in Settings'
+    /// grid and listed in the tray menu (set_favourite)
+    pub favourites: Vec<String>,
     pub pause_fullscreen: bool,
     pub pause_on_battery: bool,
     pub pause_covered: bool,
@@ -132,6 +135,7 @@ impl Default for Settings {
         Settings {
             wallpaper: "jellyfish".into(),
             options: BTreeMap::new(),
+            favourites: Vec::new(),
             pause_fullscreen: true,
             pause_on_battery: true,
             pause_covered: true,
@@ -333,6 +337,33 @@ pub fn set_wallpaper(app: AppHandle, id: String, options: BTreeMap<String, Strin
     choose(&app, &id, Some(options))
 }
 
+/// The list of starred wallpapers with one starred (at the end) or unstarred.
+/// Starring one twice keeps its place.
+fn starred(mut list: Vec<String>, id: &str, on: bool) -> Vec<String> {
+    list.retain(|w| is_known(w) && (on || w != id));
+    if on && !list.iter().any(|w| w == id) {
+        list.push(id.to_string());
+    }
+    list
+}
+
+/// Settings → wallpaper: the star on a tile. Gives back the new list.
+#[tauri::command]
+pub fn set_favourite(app: AppHandle, id: String, on: bool) -> Result<Vec<String>, String> {
+    if !is_known(&id) {
+        return Err(format!("unknown wallpaper {id}"));
+    }
+    let host = app.state::<Host>();
+    let snapshot = {
+        let mut s = host.settings.lock().unwrap();
+        s.favourites = starred(std::mem::take(&mut s.favourites), &id, on);
+        s.clone()
+    };
+    save(&app, &snapshot);
+    tray::sync(&app);
+    Ok(snapshot.favourites)
+}
+
 /// The frame rate for every wallpaper (reloads them with the new rate).
 #[tauri::command]
 pub fn set_fps(app: AppHandle, fps: u32) -> Result<(), String> {
@@ -421,6 +452,19 @@ pub fn set_renderer(app: AppHandle, renderer: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn favourites_keep_the_order_they_were_starred_in() {
+        let s = |v: &[&str]| v.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let list = super::starred(Vec::new(), "pond", true);
+        let list = super::starred(list, "ink", true);
+        let list = super::starred(list, "pond", true); // again: stays first
+        assert_eq!(list, s(&["pond", "ink"]));
+        let list = super::starred(list, "clock", true);
+        assert_eq!(super::starred(list.clone(), "ink", false), s(&["pond", "clock"]));
+        // one this version doesn't have (a removed wallpaper) drops out
+        assert_eq!(super::starred(s(&["whirlpool", "pond"]), "ink", true), s(&["pond", "ink"]));
+    }
+
     #[test]
     fn split_listings_moves_saved_choices() {
         let mut s = super::Settings::default();

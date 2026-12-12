@@ -84,6 +84,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_wallpaper,
+            settings::set_favourite,
             settings::set_fps,
             settings::set_renderer,
             signals::send_signal,
