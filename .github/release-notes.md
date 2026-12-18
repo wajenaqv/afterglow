@@ -1,3 +1,11 @@
+### New in 0.3.5
+
+A round of polish.
+
+- **The dashboard's still is no longer empty.** With the dashboard showing, the picture AfterGlow sets as your desktop was drawn before any readings had come in, so it was a dashboard of dashes and "no data". It is now drawn a minute in, with its gauges and charts filled.
+- **Problem reports, only if you send them.** If AfterGlow hits a problem it keeps a short report on your computer. Settings → general shows it word for word, and it leaves only if you click send.
+- Looking for updates now goes through AfterGlow's own address, which counts checks and downloads by version and system, with no id and no IP address kept. "Look for updates" switches it off as before. [Everything AfterGlow sends](https://github.com/wajenaqv/afterglow/blob/main/docs/what-afterglow-sends.md).
+
 ### New in 0.3.4
 
 - **Keep awake no longer stops the screensaver.** Keeping the screen on used to hold the screensaver back too. Now the screensaver still starts; untick "the screensaver still starts" in Settings → awake if you'd rather it didn't, and Settings says so in amber.
