@@ -98,6 +98,9 @@ pub struct Settings {
     pub hover: crate::hover::Hover,
     /// Look for a newer version once a day (updates.rs)
     pub check_updates: bool,
+    /// Problem reports: "ask" (the tray says when one waits) or "never"
+    /// (reports.rs). Either way a report is only ever sent by hand.
+    pub reports: String,
     /// The Settings window's colours (src/themes.css)
     /// New installs start dark; a settings file from before themes stays green
     #[serde(default = "theme_before_themes")]
@@ -169,6 +172,7 @@ impl Default for Settings {
             hover: Default::default(),
             jobs: Default::default(),
             check_updates: true,
+            reports: "ask".into(),
             theme: "dark".into(),
             system_wallpaper: "still".into(),
             shortcuts: Default::default(),

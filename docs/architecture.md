@@ -12,12 +12,16 @@ src-tauri/src/
   awake.rs       keeps the computer awake, by hand or while chosen apps run
   endpoint.rs    the local endpoint (POST 127.0.0.1:47811/signal)
   settings.rs    saved choices; tray.rs, extras.rs, updates.rs, logfile.rs
+  reports.rs     problem reports: kept on the computer, sent only by hand
 src/
   main.js        the Settings window (index.html), terminal.js its look
   wallpapers/    the catalog, palettes and clock styles Settings shows
 native/          the wallpapers, edge light and corners, drawn natively
   src/scenes/    one file per wallpaper (a Scene), its shaders beside it
+counter/         the Worker update checks and downloads go through (not part of the app)
 ```
+
+What the app sends over the network, and to whom: [what-afterglow-sends.md](what-afterglow-sends.md).
 
 ## From a message to a glow
 

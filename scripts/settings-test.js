@@ -231,6 +231,34 @@ try {
   takeErrors("reload");
   const kept = await page.evaluate(() => document.querySelector("#syswall button[data-v=black]")?.getAttribute("aria-pressed"));
   if (kept !== "true") fail(`general: the system wallpaper choice wasn't there after a reload`);
+
+  // problem reports: the two sample reports show word for word, "never ask"
+  // is kept, and discard leaves nothing (the tray line opens #reports)
+  console.log("reports");
+  await page.evaluate(() => (location.hash = "reports"));
+  await settle(400);
+  await page.click("#rp-ask button[data-v=ask]"); // (the clicking above may have left it on never)
+  await settle(200);
+  const reports = () => page.evaluate(() => ({ hash: location.hash, title: document.querySelector("#rp-title").textContent, texts: [...document.querySelectorAll("#rp-items .rp-text")].map((p) => p.textContent), acts: !document.querySelector("#rp-acts").hidden, box: !document.querySelector("#rp-box").hidden, ask: document.querySelector("#rp-ask button[aria-pressed=true]")?.dataset.v }));
+  let r = await reports();
+  if (r.hash !== "#general") fail(`reports: #reports should open general, got ${r.hash}`);
+  if (r.title !== "2 reports waiting" || !r.acts || !r.box) fail(`reports: two waiting reports should show with send and discard, got "${r.title}"`);
+  const whole = r.texts.every((t) => { try { return Object.keys(JSON.parse(t)).join() === "version,os,os_version,kind,place,thread,message,wallpaper,renderer,gpu,monitors,times"; } catch { return false; } });
+  if (r.texts.length !== 2 || !whole) fail("reports: each report should be shown whole, as the JSON that would be sent");
+  await page.click("#rp-ask button[data-v=never]");
+  await settle(200);
+  r = await reports();
+  if (r.ask !== "never" || r.title !== "2 reports kept, not asking") fail(`reports: never ask should say so, got "${r.title}"`);
+  await page.click("#rp-discard");
+  await settle(300);
+  r = await reports();
+  if (r.title !== "not asking" || r.acts || r.box) fail(`reports: after discard nothing should be left, got "${r.title}"`);
+  await page.reload({ waitUntil: "load" });
+  await settle(800);
+  if ((await reports()).ask !== "never") fail("reports: never ask wasn't there after a reload");
+  await page.click("#rp-ask button[data-v=ask]");
+  await settle(200);
+  takeErrors("reports");
 } finally {
   await browser.close();
   await server.close();

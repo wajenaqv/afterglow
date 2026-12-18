@@ -22,6 +22,7 @@
 //   updates.rs   in-app updates: daily check, the tray line, restart to update
 //   platform/    the per-OS part of putting a window behind the desktop icons
 //   logfile.rs   the log (afterglow.log in the settings folder) and the alog! macro
+//   reports.rs   problem reports: kept here after a crash, sent only by hand
 
 #[macro_use]
 pub mod logfile;
@@ -49,6 +50,7 @@ mod jobs;
 mod nowplaying;
 mod platform;
 mod previews;
+mod reports;
 mod screensaver;
 /// AfterGlow.scr: Windows' screensaver (main.rs asks it first)
 pub mod scr;
@@ -189,6 +191,10 @@ pub fn run() {
             updates::install_update,
             updates::set_check_updates,
             logfile::open_log,
+            reports::reports_state,
+            reports::send_reports,
+            reports::discard_reports,
+            reports::set_reports,
             connectors::connectors_state,
             connectors::set_connector,
             connectors::accounts::accounts_state,
@@ -215,6 +221,7 @@ pub fn run() {
             nowplaying::start(app.handle());
             calendar::start(app.handle());
             updates::start(app.handle());
+            reports::start(app.handle());
             shortcuts::start(app.handle());
             // Windows' screensaver setting as it should be; then our own timer
             screensaver::sync_windows(app.handle(), false);

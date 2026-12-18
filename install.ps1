@@ -2,9 +2,14 @@
 #
 #   irm https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.ps1 | iex
 #
-# What it does: asks GitHub for the latest release, downloads its installer
+# What it does: downloads the latest release's installer
 # (AfterGlow_<version>_x64-setup.exe), runs it silently for your user only
 # (no admin), and starts AfterGlow. Nothing else.
+#
+# The download goes through AfterGlow's own address, which counts it (version
+# and "windows", nothing else: counter/ in this repository) and passes it on
+# to the file on GitHub. If that address doesn't answer, GitHub is asked
+# directly.
 #
 # Why a script: AfterGlow is a hobby project and its installer isn't
 # code-signed, so an installer downloaded in a browser gets the "Windows
@@ -18,14 +23,18 @@
 
   $repo = "wajenaqv/afterglow"
 
-  Write-Host "Finding the latest AfterGlow release..."
-  $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "afterglow-installer" }
-  $asset = $release.assets | Where-Object { $_.name -like "AfterGlow_*_x64-setup.exe" } | Select-Object -First 1
-  if (-not $asset) { throw "Couldn't find a Windows installer on https://github.com/$repo/releases/latest" }
-
-  $setup = Join-Path $env:TEMP $asset.name
-  Write-Host "Downloading $($asset.name)..."
-  Invoke-WebRequest $asset.browser_download_url -OutFile $setup -UseBasicParsing -Headers @{ "User-Agent" = "afterglow-installer" }
+  $setup = Join-Path $env:TEMP "AfterGlow-setup.exe"
+  $agent = @{ "User-Agent" = "afterglow-installer" }
+  Write-Host "Downloading the latest AfterGlow..."
+  try {
+    Invoke-WebRequest "https://afterglow-updates.heywajih.com/get/windows" -OutFile $setup -UseBasicParsing -Headers $agent
+  } catch {
+    # AfterGlow's address didn't answer: ask GitHub which file is the latest
+    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $agent
+    $asset = $release.assets | Where-Object { $_.name -like "AfterGlow_*_x64-setup.exe" } | Select-Object -First 1
+    if (-not $asset) { throw "Couldn't find a Windows installer on https://github.com/$repo/releases/latest" }
+    Invoke-WebRequest $asset.browser_download_url -OutFile $setup -UseBasicParsing -Headers $agent
+  }
 
   # Updating: stop the running copy so its files can be replaced. The new one
   # puts the wallpaper back behind the icons as soon as it starts.

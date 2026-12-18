@@ -58,6 +58,63 @@ struct Favourites {
     separator: Option<PredefinedMenuItem<Wry>>,
 }
 
+/// The lines above everything else in the menu, there only while they have
+/// something to say: an update that's ready (updates.rs), then problem reports
+/// that wait (reports.rs). One separator under them.
+struct TopLines {
+    menu: Option<Menu<Wry>>,
+    lines: Vec<(&'static str, MenuItem<Wry>)>,
+    separator: Option<PredefinedMenuItem<Wry>>,
+}
+static TOP: Mutex<TopLines> = Mutex::new(TopLines { menu: None, lines: Vec::new(), separator: None });
+/// Their order, top first
+const TOP_ORDER: &[&str] = &[crate::updates::MENU_ID, crate::reports::MENU_ID];
+
+/// Show a top line with this text, change its text, or (None) take it away.
+/// From any thread; a click on it arrives in the menu's events under `id`.
+pub fn top_line(app: &AppHandle, id: &'static str, text: Option<String>) {
+    let a = app.clone();
+    // menus belong to the main thread
+    let _ = app.run_on_main_thread(move || {
+        let mut top = TOP.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(menu) = top.menu.clone() else { return };
+        let at = top.lines.iter().position(|(line, _)| *line == id);
+        let done = (|| -> tauri::Result<()> {
+            match (text, at) {
+                (Some(text), Some(i)) => top.lines[i].1.set_text(&text)?,
+                (Some(text), None) => {
+                    let rank = |line: &str| TOP_ORDER.iter().position(|o| *o == line).unwrap_or(TOP_ORDER.len());
+                    let place = top.lines.iter().filter(|(line, _)| rank(line) < rank(id)).count();
+                    let item = MenuItem::with_id(&a, id, &text, true, None::<&str>)?;
+                    menu.insert(&item, place)?;
+                    top.lines.insert(place, (id, item));
+                    crate::alog!("afterglow: tray: the line for {id} is in the menu");
+                    if top.separator.is_none() {
+                        let separator = PredefinedMenuItem::separator(&a)?;
+                        menu.insert(&separator, top.lines.len())?;
+                        top.separator = Some(separator);
+                    }
+                }
+                (None, Some(i)) => {
+                    let (_, item) = top.lines.remove(i);
+                    menu.remove(&item)?;
+                    crate::alog!("afterglow: tray: the line for {id} is gone from the menu");
+                    if top.lines.is_empty() {
+                        if let Some(separator) = top.separator.take() {
+                            menu.remove(&separator)?;
+                        }
+                    }
+                }
+                (None, None) => {}
+            }
+            Ok(())
+        })();
+        if let Err(e) = done {
+            crate::alog!("afterglow: tray: no line for {id}: {e}");
+        }
+    });
+}
+
 /// The line on top of Keep awake ▸, only there while there's something to say
 struct AwakeLine {
     menu: Submenu<Wry>,
@@ -198,7 +255,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         menu.insert(&try_menu, 3)?;
     }
 
-    crate::updates::set_menu(app, menu.clone());
+    TOP.lock().unwrap_or_else(|p| p.into_inner()).menu = Some(menu.clone());
     app.manage(TrayItems {
         walls: Mutex::new(walls),
         favourites: Mutex::new(Some(Favourites { menu: menu.clone(), before: wallpaper_menu.clone(), lines: Vec::new(), separator: None })),
@@ -285,6 +342,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             crate::updates::MENU_ID => crate::updates::install(app),
+            // "A problem report is waiting": Settings → general, at the reports
+            crate::reports::MENU_ID => show_settings_on(app, "reports"),
             "settings" => show_settings(app),
             // Cmd+Q in Settings (app_menu)
             #[cfg(target_os = "macos")]
@@ -559,6 +618,10 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
+        // already open: go to the page asked for (the tray's report line)
+        if !page.is_empty() && page.chars().all(|c| c.is_ascii_lowercase()) {
+            let _ = window.eval(format!("location.hash = \"#{page}\""));
+        }
         return;
     }
     // in the middle of making another window: afterwards

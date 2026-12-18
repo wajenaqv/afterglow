@@ -3,9 +3,13 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/wajenaqv/afterglow/main/install.sh | sh
 #
-# What it does: asks GitHub for the latest release, downloads its .dmg,
-# copies AfterGlow.app into /Applications (or ~/Applications if that isn't
-# writable), and opens it. Nothing else: no sudo, no other changes.
+# What it does: downloads the latest release's .dmg, copies AfterGlow.app into
+# /Applications (or ~/Applications if that isn't writable), and opens it.
+# Nothing else: no sudo, no other changes.
+#
+# The download goes through AfterGlow's own address, which counts it (version
+# and "mac", nothing else: counter/ in this repository) and passes it on to
+# the file on GitHub. If that address doesn't answer, GitHub is asked directly.
 #
 # Why a script: AfterGlow is a hobby project without a paid Apple Developer
 # account, so it isn't notarized. A .dmg downloaded in a browser makes macOS
@@ -15,19 +19,10 @@ set -eu
 
 REPO="wajenaqv/afterglow"
 APP="AfterGlow.app"
+GET="https://afterglow-updates.heywajih.com/get/mac"
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "This installer is for macOS. Windows: https://github.com/$REPO/releases/latest" >&2
-  exit 1
-fi
-
-echo "Finding the latest AfterGlow release..."
-URL=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-  | grep -o '"browser_download_url": *"[^"]*\.dmg"' \
-  | head -n 1 \
-  | sed 's/.*"\(https:[^"]*\)"$/\1/')
-if [ -z "$URL" ]; then
-  echo "Couldn't find a macOS download on https://github.com/$REPO/releases/latest" >&2
   exit 1
 fi
 
@@ -39,8 +34,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Downloading $(basename "$URL")..."
-curl -fL --progress-bar -o "$TMP/AfterGlow.dmg" "$URL"
+echo "Downloading the latest AfterGlow..."
+if ! curl -fL --progress-bar -o "$TMP/AfterGlow.dmg" "$GET"; then
+  # AfterGlow's address didn't answer: ask GitHub which file is the latest
+  URL=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+    | grep -o '"browser_download_url": *"[^"]*\.dmg"' \
+    | head -n 1 \
+    | sed 's/.*"\(https:[^"]*\)"$/\1/')
+  if [ -z "$URL" ]; then
+    echo "Couldn't find a macOS download on https://github.com/$REPO/releases/latest" >&2
+    exit 1
+  fi
+  curl -fL --progress-bar -o "$TMP/AfterGlow.dmg" "$URL"
+fi
 
 mkdir "$MNT"
 hdiutil attach "$TMP/AfterGlow.dmg" -nobrowse -readonly -quiet -mountpoint "$MNT"
