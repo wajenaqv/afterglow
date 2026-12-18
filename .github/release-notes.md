@@ -1,3 +1,13 @@
+### New in 0.3.4
+
+- **Keep awake no longer stops the screensaver.** Keeping the screen on used to hold the screensaver back too. Now the screensaver still starts; untick "the screensaver still starts" in Settings → awake if you'd rather it didn't, and Settings says so in amber.
+- **Mac:**
+  - **The hover corners stay while you rest the cursor in them**, as on Windows. macOS slips a small window under a resting pointer, which made them go away after a moment.
+  - **The screensaver starts over an app in full screen**, since full screen is how many people work on a Mac. A game in full screen, or a video playing, still holds it back. Settings → screensaver → you step away → "full screen" turns it off.
+  - **The edge light can show over apps in full screen too** (Settings → edge, off as before). It then sits right at the screen's edge, where the menu bar and Dock aren't, and still keeps off a game or a playing video. A browser in full screen now counts as full screen. The desk pet follows the same choice.
+  - **The wallpapers keep moving while AfterGlow's menu is open.** They used to freeze until a moment after it closed.
+- Settings: the welcome page's `[ ]` boxes no longer split over two lines, and the screensaver page's choices line up.
+
 ### New in 0.3.3
 
 - **The desk pet steps out on a Mac too.** When a job needs you, fails or finishes while windows hide the desktop, the pet steps out above them, as it does on Windows, and never takes your keyboard. Click it and the job's app comes forward. Settings → jobs offers edge glow, desk pet or both on a Mac now. Swipe to an app's full screen and the pet goes at once.
@@ -34,9 +44,9 @@
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.3. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.4. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.3 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.4 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 
