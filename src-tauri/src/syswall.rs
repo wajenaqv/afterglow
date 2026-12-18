@@ -87,10 +87,14 @@ pub fn apply(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         // Settings sends a few changes in a row while you click through
-        // options: draw only the last
-        std::thread::sleep(Duration::from_millis(800));
-        if TURN.load(Ordering::SeqCst) != turn {
-            return;
+        // options: draw only the last. (In short sleeps, so a turn that was
+        // overtaken during a long wait ends soon.)
+        let until = std::time::Instant::now() + wait_for(&wall);
+        while std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(200));
+            if TURN.load(Ordering::SeqCst) != turn {
+                return;
+            }
         }
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let mut pictures: Vec<(u32, u32, PathBuf)> = Vec::new();
@@ -184,6 +188,21 @@ fn forget(folder: &Path, keep: &[(u32, u32, PathBuf)]) {
     }
 }
 
+/// How long after a change the still is drawn. The dashboard draws this
+/// computer's readings of the last minutes, which it only starts taking once
+/// it shows: a still drawn at once was a dashboard of dashes and "no data".
+fn wait_for(wall: &str) -> Duration {
+    if wall == "dashboard" {
+        return Duration::from_secs(test_secs().unwrap_or(60));
+    }
+    Duration::from_millis(800)
+}
+
+/// AFTERGLOW_STILL_SECS: a shorter wait for the dashboard's still, for tests
+fn test_secs() -> Option<u64> {
+    std::env::var("AFTERGLOW_STILL_SECS").ok()?.parse().ok()
+}
+
 /// The options without the frame rate (it doesn't change the picture)
 fn without_fps(query: &str) -> String {
     query.split('&').filter(|p| !p.starts_with("fps=")).collect::<Vec<_>>().join("&")
@@ -207,7 +226,14 @@ fn draw(wall: &str, query: &str, w: u32, h: u32, scale: f64) -> Result<Vec<u8>, 
 
 #[cfg(test)]
 mod tests {
-    use super::without_fps;
+    use super::{wait_for, without_fps};
+    use std::time::Duration;
+
+    #[test]
+    fn the_dashboard_waits_for_its_readings() {
+        assert_eq!(wait_for("shimmer"), Duration::from_millis(800));
+        assert!(wait_for("dashboard") >= Duration::from_secs(30));
+    }
 
     #[test]
     fn the_frame_rate_does_not_make_a_new_picture() {

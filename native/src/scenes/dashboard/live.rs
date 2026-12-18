@@ -593,5 +593,30 @@ mod tests {
         println!("one sample {one:?}, the process list {procs:?}");
         assert!(s.cpu.is_some() && s.mem.is_some());
     }
+
+    /// Why the desktop's still of the dashboard is drawn a minute in
+    /// (src-tauri syswall.rs): a second after the dashboard shows there is
+    /// next to nothing to draw, and every later second adds a reading.
+    /// cargo test --lib live_dashboard_fills -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_dashboard_fills_while_it_shows() {
+        let held = |shared: &super::Shared| {
+            let h = shared.look();
+            let last = h.last().unwrap_or(0);
+            (last - 120..=last).filter(|&k| h.get(k).is_some()).count()
+        };
+        // the wallpaper's own dashboard keeps the reader going...
+        let showing = super::open();
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let at_once = held(&showing);
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        // ...and the still's painter, made later, reads the same history
+        let still = super::open();
+        let later = held(&still);
+        println!("readings held: {at_once} after 0.8 s, {later} after 8.8 s");
+        assert!(std::sync::Arc::ptr_eq(&showing, &still));
+        assert!(at_once <= 1 && later >= 6);
+    }
 }
 
