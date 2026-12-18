@@ -247,7 +247,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     away: (p) =>
       row("start after", seg("after", [[1, "1"], [5, "5"], [10, "10"], [15, "15"], [30, "30"], [60, "60 min"]], "start after")) +
       // (Windows says itself when you're busy in full screen: nothing to choose there)
-      (st.system === "mac" ? row("full screen", `<label><input type="checkbox" name="over_fullscreen" ${p.over_fullscreen ? "checked" : ""} /> start over an app in full screen too <span class="dim">not over a game, or while a video plays</span></label>`) : "") +
+      (st.system === "mac" ? row("full screen", `<label class="sv-wrap"><input type="checkbox" name="over_fullscreen" ${p.over_fullscreen ? "checked" : ""} /> start over an app in full screen too <span class="dim">not over a game, or while a video plays</span></label>`) : "") +
       foot(),
     saver: (p) =>
       row("wallpaper", `<div class="sv-now">${pic(previewWall(p, desktop()))}<b>${wallWords()}</b><button type="button" data-pick="wall" data-cmd="wallpaper">change</button></div>`) +
