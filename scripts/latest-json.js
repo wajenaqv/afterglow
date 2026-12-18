@@ -2,6 +2,9 @@
 // (src-tauri/src/updates.rs), from the .sig files next to it:
 //   bun scripts/latest-json.js <tag> <folder with the .sig files>
 // release.yml runs it once both builds have uploaded.
+// The downloads go through the counter (counter/), which counts them by
+// version and system and passes them on to the file on GitHub. Every copy
+// since 0.1.2 reads this file, so older copies are counted as they update.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,7 +17,7 @@ function entry(ending) {
   if (found.length !== 1) throw new Error(`expected one ${ending}.sig, found: ${found.join(", ") || "none"}`);
   return {
     signature: readFileSync(join(dir, found[0]), "utf8").trim(),
-    url: `https://github.com/wajenaqv/afterglow/releases/download/${tag}/${found[0].slice(0, -".sig".length)}`,
+    url: `https://afterglow-updates.heywajih.com/dl/${tag}/${found[0].slice(0, -".sig".length)}`,
   };
 }
 

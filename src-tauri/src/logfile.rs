@@ -3,7 +3,8 @@
 //   Windows  %APPDATA%\com.wajenaqv.afterglow\afterglow.log
 //   macOS    ~/Library/Application Support/com.wajenaqv.afterglow/afterglow.log
 // The installed app has no console, so this is the only record of what it
-// did. A panic is written with where it happened and a backtrace; quitting
+// did. A panic is written with where it happened and a backtrace (and kept
+// as a problem report, reports.rs); quitting
 // and exiting are written too, so a log that just stops means the app was
 // killed or crashed hard. A test copy built with another identifier logs in
 // its own folder ($APPDATA<identifier>), so copies running side by side
@@ -39,6 +40,7 @@ pub fn folder(identifier: &str) -> Option<PathBuf> {
 
 /// Open the log (call first thing) and catch panics into it
 pub fn init(version: &str, identifier: &str) {
+    crate::reports::open(folder(identifier));
     if let Some(dir) = folder(identifier) {
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("afterglow.log");
@@ -58,6 +60,7 @@ pub fn init(version: &str, identifier: &str) {
 /// (AfterGlow.scr, scr.rs): its lines are added to the end
 #[cfg(windows)]
 pub fn join(identifier: &str) {
+    crate::reports::open(folder(identifier));
     if let Some(dir) = folder(identifier) {
         if let Ok(f) = OpenOptions::new().create(true).append(true).open(dir.join("afterglow.log")) {
             *FILE.lock().unwrap() = Some(f);
@@ -73,6 +76,8 @@ fn catch_panics() {
         let where_ = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
         line(&format!("afterglow: PANIC in thread {thread} at {where_}: {what}\n{}", std::backtrace::Backtrace::force_capture()));
+        // kept as a problem report on this computer; sent only by hand (reports.rs)
+        crate::reports::panicked(&thread, info.location().map(|l| l.file()).unwrap_or_default(), info.location().map(|l| l.line()).unwrap_or_default(), &what);
         default(info);
         // Release builds unwind (Cargo.toml) only so the native walls' thread
         // can catch a wallpaper's panic and be drawn again (native/src/wall.rs

@@ -16,6 +16,7 @@
 //   host.rs       power_state, set_paused (powerpage.js)
 //   tray.rs       set_pausing, autostart_state, set_autostart
 //   shortcuts.rs  shortcuts_state, set_shortcut, shortcuts_listen (shortcutspage.js)
+//   reports.rs    reports_state, send_reports, discard_reports, set_reports (reportspage.js)
 //   screensaver.rs screensaver_state, set_screensaver, start_screensaver,
 //                 open_system_saver_settings (screensaverpage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
@@ -38,6 +39,7 @@ import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startPet } from "./petpage.js";
 import { startShortcuts } from "./shortcutspage.js";
+import { startReports } from "./reportspage.js";
 import { startScreensaver, DEFAULTS as SCREENSAVER_DEFAULTS } from "./screensaverpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
@@ -56,6 +58,18 @@ async function invoke(cmd, args = {}) {
   if (IN_APP) return (await import("@tauri-apps/api/core")).invoke(cmd, args);
   return standIn(cmd, args);
 }
+
+// The stand-in's problem reports (reports.rs `Report`)
+let sampleReportsGone = false;
+function sampleReports() {
+  if (sampleReportsGone || localStorage.getItem("afterglow:reports") === "none") return [];
+  const base = { version: "0.3.5", os: "windows", os_version: "11 (26100)" };
+  return [
+    { ...base, kind: "fatal", place: "src-tauri/src/host.rs:1204", thread: "main", message: "called `Option::unwrap()` on a `None` value", wallpaper: "eventhorizon", renderer: "gpu", gpu: "NVIDIA GeForce RTX 5070", monitors: 2, times: 1 },
+    { ...base, kind: "recovered", place: "native/src/scenes/sakura.rs:233", thread: "afterglow walls", message: "attempt to subtract with overflow", wallpaper: "sakura", renderer: "gpu", gpu: "NVIDIA GeForce RTX 5070", monitors: 2, times: 12 },
+  ];
+}
+
 function standIn(cmd, a) {
   let s = {};
   try {
@@ -121,6 +135,19 @@ function standIn(cmd, a) {
       return save();
     case "update_state":
       return { state: "ready", version: "9.9.9", text: "9.9.9 is ready: restart to update" };
+    // sample reports, so the section can be designed here; gone once sent or
+    // discarded, back after a reload (localStorage afterglow:reports = none shows it empty)
+    case "reports_state":
+      return { ask: s.reports ?? "ask", reports: sampleReports(), to: "afterglow-updates.heywajih.com" };
+    case "send_reports":
+    case "discard_reports": {
+      const n = sampleReports().length;
+      sampleReportsGone = true;
+      return n;
+    }
+    case "set_reports":
+      s.reports = a.ask;
+      return save();
     case "set_rotation":
       s.rotate = { on: a.on, minutes: a.minutes, walls: a.walls };
       return save();
@@ -343,7 +370,8 @@ document.addEventListener("click", (e) => {
 // ---- pages ----
 const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
-if (!location.hash && window.__AFTERGLOW_PAGE__ && PAGES.includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
+// (or on "reports": the tray's "a problem report is waiting" line)
+if (!location.hash && window.__AFTERGLOW_PAGE__ && [...PAGES, "reports"].includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
 let welcomePage = null; // made further down
 // the pages that went into corners: their links open corners at that thing
 const FOLDED = { clock: "clock", playing: "playing", hover: "list" };
@@ -353,6 +381,13 @@ function show() {
   if (old) {
     cornersPage?.pick(old);
     return location.replace("#corners");
+  }
+  // #reports: general, at its problem reports
+  if (first === "reports") {
+    history.replaceState(null, "", "#general");
+    show();
+    $("#reports").scrollIntoView({ block: "start" });
+    return;
   }
   const page = PAGES.includes(first) ? first : "wallpaper";
   if (page === "welcome") welcomePage?.show();
@@ -725,6 +760,7 @@ const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
 startShortcuts({ invoke }); // shortcutspage.js
+startReports({ invoke }); // reportspage.js
 startScreensaver({ invoke, pics: IN_APP ? pics : null, settings: () => settings, query: (options) => nativeQuery(options) }); // screensaverpage.js
 cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({

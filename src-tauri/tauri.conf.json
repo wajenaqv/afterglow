@@ -18,7 +18,10 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZDNzIzMkJDRUFGRDk5RTQKUldUa21mM3F2REp5L0tWTC83S0QxZ3hYeDNOcU1aQ2xQajVSV0thVzFScFBRUTM3cGJTSUQ2bzkK",
-      "endpoints": ["https://github.com/wajenaqv/afterglow/releases/latest/download/latest.json"],
+      "endpoints": [
+        "https://afterglow-updates.heywajih.com/latest.json?v={{current_version}}&os={{target}}&arch={{arch}}",
+        "https://github.com/wajenaqv/afterglow/releases/latest/download/latest.json"
+      ],
       "windows": { "installMode": "quiet" }
     }
   },

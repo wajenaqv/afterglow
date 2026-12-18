@@ -22,6 +22,7 @@ Needs Bun, stable Rust and the [Tauri prerequisites](https://tauri.app/start/pre
 | `src-tauri/` | The app: windows behind the icons, tray, settings, signals, connectors, the local endpoint. |
 | `src/` | The Settings window only (vanilla JS, no framework). `src/wallpapers/` holds what Settings shows: the catalog, palettes, clock styles. |
 | `test-references/` | Reference pictures for `bun run test:pictures`. |
+| `counter/` | The public Cloudflare Worker update checks and downloads go through, which counts them by version and system. Its own tools (Node, `cf`); see its README. |
 
 More: [docs/architecture.md](docs/architecture.md).
 
@@ -44,7 +45,7 @@ CI runs these on every pull request and every push to main without a graphics ca
 - **Characters:** JetBrains Mono, ligatures off on every character grid (it merges `==`, `!=`, `|=`).
 - **Every wallpaper** draws a frame for the time it's given (the app paces, pauses and sleeps it), reacts through `Apps`, looks complete without the cursor, and lets a waiting app be dismissed by resting the cursor on it for 0.8 s.
 - **Rust:** plain and readable. A struct and a function before a generic or a macro. Each new file starts with a comment saying what it is.
-- **Privacy:** everything runs locally. No server, no telemetry. Connectors keep metadata only (which app, how many, at most a sender name), never message content, and titles never go to the log. Tokens live in the OS keychain.
+- **Privacy:** everything runs locally. The app sends nothing about the person or their apps and carries no id. The one thing counted is update traffic, by version and system (`counter/`); anything the app sends, old or new, is listed in [docs/what-afterglow-sends.md](docs/what-afterglow-sends.md), and nothing new is sent without the person choosing to. A problem report (`src-tauri/src/reports.rs`) is kept on the computer and sent only on a click, after the person has seen its exact text; a new field in it is something new sent. Connectors keep metadata only (which app, how many, at most a sender name), never message content, and titles never go to the log. Tokens live in the OS keychain.
 - **Never:** commit secrets, certificates or `.env`; use unofficial WhatsApp clients (against WhatsApp's terms); copy code or art from projects whose licence doesn't allow it (Lively Wallpaper is GPL: read for ideas only).
 - **Names:** "AfterGlow" wherever people read it; lowercase `afterglow` only in technical ids.
 

@@ -1,7 +1,10 @@
 //! In-app updates (Tauri's updater plugin).
 //!
-//! Half a minute after starting, and then once a day, AfterGlow asks GitHub
-//! for latest.json (attached to every release by release.yml). A newer
+//! Half a minute after starting, and then once a day, AfterGlow asks for
+//! latest.json (attached to every release by release.yml): first the counter
+//! (counter/ in this repository, which counts the check by version and system
+//! and answers with GitHub's file), then GitHub itself if the counter doesn't
+//! answer. The addresses are in tauri.conf.json. A newer
 //! version is downloaded in the background and its signature checked against
 //! the public key in tauri.conf.json. Nothing is installed until you click
 //! "0.1.2 is ready: restart to update" in the tray menu or Settings → general.
@@ -15,8 +18,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::host::{self, Host};
@@ -35,9 +37,6 @@ pub struct Updates {
     status: Mutex<Status>,
     /// A checked download, waiting for the click
     ready: Mutex<Option<(Update, Vec<u8>)>>,
-    /// The tray menu, and the update line once it has been added to it
-    menu: Mutex<Option<Menu<Wry>>>,
-    line: Mutex<Option<MenuItem<Wry>>>,
     /// A check or download is going on
     busy: AtomicBool,
 }
@@ -73,11 +72,6 @@ fn unavailable(app: &AppHandle) -> Option<&'static str> {
 
 fn set_status(app: &AppHandle, state: &'static str, version: &str, text: impl Into<String>) {
     *app.state::<Updates>().status.lock().unwrap() = Status { state, version: version.into(), text: text.into() };
-}
-
-/// Called by tray::build: the menu the update line goes into.
-pub fn set_menu(app: &AppHandle, menu: Menu<Wry>) {
-    *app.state::<Updates>().menu.lock().unwrap() = Some(menu);
 }
 
 pub fn start(app: &AppHandle) {
@@ -118,7 +112,8 @@ fn check(app: &AppHandle) {
             crate::alog!("afterglow: updates: {version} downloaded and verified ({} bytes)", bytes.len());
             *state.ready.lock().unwrap() = Some((update, bytes));
             set_status(app, "ready", &version, ready_text(&version));
-            show_line(app, &version);
+            // the line at the top of the tray menu (or its new version)
+            crate::tray::top_line(app, MENU_ID, Some(ready_text(&version)));
         }
         Ok(None) if have.is_none() => {
             crate::alog!("afterglow: updates: up to date");
@@ -161,32 +156,6 @@ async fn fetch(app: &AppHandle, have: Option<&str>) -> Result<Option<(Update, Ve
     Ok(Some((update, bytes)))
 }
 
-/// Put the line at the top of the tray menu (or change its version).
-fn show_line(app: &AppHandle, version: &str) {
-    let (a, text) = (app.clone(), ready_text(version));
-    // menus belong to the main thread
-    let _ = app.run_on_main_thread(move || {
-        let state = a.state::<Updates>();
-        let mut line = state.line.lock().unwrap();
-        if let Some(item) = line.as_ref() {
-            let _ = item.set_text(&text);
-            return;
-        }
-        let menu = state.menu.lock().unwrap();
-        let Some(menu) = menu.as_ref() else { return };
-        let added = (|| -> tauri::Result<MenuItem<Wry>> {
-            let item = MenuItem::with_id(&a, MENU_ID, &text, true, None::<&str>)?;
-            menu.insert(&item, 0)?;
-            menu.insert(&PredefinedMenuItem::separator(&a)?, 1)?;
-            Ok(item)
-        })();
-        match added {
-            Ok(item) => *line = Some(item),
-            Err(e) => crate::alog!("afterglow: updates: no tray line: {e}"),
-        }
-    });
-}
-
 /// Install what's waiting and restart. Windows: starts the installer, which
 /// starts AfterGlow again; macOS: swaps the app, then restarts.
 pub fn install(app: &AppHandle) {
@@ -199,6 +168,7 @@ pub fn install(app: &AppHandle) {
             Ok(()) => app.request_restart(),
             Err(e) => {
                 crate::alog!("afterglow: updates: installing failed: {e}");
+                crate::reports::error("src-tauri/src/updates.rs install", &format!("the update couldn't be installed: {e}"));
                 set_status(&app, "error", "", "the update couldn't be installed; the log says why");
                 *app.state::<Updates>().ready.lock().unwrap() = Some((update, bytes));
             }

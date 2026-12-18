@@ -113,6 +113,8 @@ mod imp {
                 Some(Status::Running(card)) => {
                     if !LOGGED.swap(true, Ordering::Relaxed) {
                         log_drawing(walls.as_ref(), &card);
+                        // what a problem report would say draws the walls
+                        crate::reports::drawing(&card);
                     }
                     None
                 }
@@ -144,6 +146,7 @@ mod imp {
         } else {
             let why = if ran { format!("{reason}, {MAX_FAILURES} times in a minute") } else { format!("{reason}, while starting") };
             crate::alog!("afterglow: native wall stopped ({why}): not drawn until AfterGlow restarts");
+            crate::reports::error("src-tauri/src/nativewall.rs watch", &format!("the wallpaper stopped and was not drawn again: {why}"));
             *OFF.lock().unwrap() = Some(why);
         }
         rebuild();
@@ -178,6 +181,7 @@ mod imp {
     pub fn open(app: &AppHandle, label: &str, screens: &[(i32, i32, u32, u32, f64)], wall: &str, query: &str, fps: u32) -> bool {
         close();
         *SHOWING.lock().unwrap() = wall.to_string();
+        crate::reports::showing(wall, Some(screens.len()));
         let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
         let options = Options { scene: wall.to_string(), opts: options(query), monitors, behind_icons: true, cover: None, fps: fps.max(1), stats: false };
         // the walls' thread calls this when the cursor has rested on a waiting app
@@ -198,6 +202,7 @@ mod imp {
             Err(e) => {
                 // `watch` never hears of this one: drawing goes off here, and the caller's rebuild finds it off
                 crate::alog!("afterglow: native wall couldn't start ({e}): not drawn until AfterGlow restarts");
+                crate::reports::error("src-tauri/src/nativewall.rs open", &format!("the wallpaper couldn't start: {e}"));
                 *OFF.lock().unwrap() = Some(e);
                 return false;
             }
@@ -286,6 +291,7 @@ mod imp {
     /// caller then opens the walls afresh (a new device), which isn't a failure.
     pub fn scene(wall: &str, query: &str, fps: u32) -> bool {
         let leaving = std::mem::replace(&mut *SHOWING.lock().unwrap(), wall.to_string());
+        crate::reports::showing(wall, None);
         if leaving != wall && fresh_device_after(&leaving) {
             crate::alog!("afterglow: native wall switched from {leaving} to {wall}: on a fresh graphics device");
             return false;

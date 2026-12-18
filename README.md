@@ -155,9 +155,11 @@ AfterGlow listens on your own computer only, and refuses requests from web pages
 
 ## ⚿ Private by design
 
-- No server, no account and no telemetry.
+- No account, and nothing about you or your apps ever leaves your computer.
 - AfterGlow keeps *which app* and *how many*, never what a message says. For jobs: a program's or folder's name and how it ended, never prompts or output.
-- It only goes online to look for updates on GitHub once a day (you can switch that off), and for the accounts you connect yourself.
+- It only goes online to look for updates once a day (you can switch that off), and for the accounts you connect yourself.
+- Update checks and downloads are counted by version and system, with no id and no IP address kept. [Everything AfterGlow sends](docs/what-afterglow-sends.md), and [the code that counts](counter/).
+- If AfterGlow hits a problem it keeps a short report on your computer. You read it in Settings and it is sent only if you click send.
 - Sign-in tokens stay in your OS keychain.
 
 ## ⌘ Build from source

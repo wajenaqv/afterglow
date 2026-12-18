@@ -595,9 +595,24 @@
             <button type="button" class="sl-act ghost" id="update-check">check now</button> <button type="button" class="sl-act" id="update-install" hidden>restart now</button>
           </div>
           <div class="list">
-            <label><input type="checkbox" id="check-updates" /> look for updates <span class="dim">asks GitHub once a day; installed only when you restart</span></label>
+            <label><input type="checkbox" id="check-updates" /> look for updates <span class="dim">asks once a day, counted by version and system only; installed only when you restart</span></label>
           </div>
           <p class="hint" id="general-note" role="status"></p>
+          <!-- problem reports (reports.rs, src/reportspage.js): kept here, sent only by hand -->
+          <h3 class="sub" id="reports">problem reports</h3>
+          <p class="dim hint" id="rp-hint">If AfterGlow hits a problem it keeps a short report on this computer. Nothing is sent unless you click send. A report says which version, system and wallpaper, and where it went wrong: nothing about your apps, messages or files.</p>
+          <div class="status-line" id="rp-status" data-state="off">
+            <span class="sl-dot"></span>
+            <div class="sl-what" role="status"><b id="rp-title"></b><span id="rp-sub"></span></div>
+            <span class="rp-acts" id="rp-acts" hidden><button type="button" class="sl-act" id="rp-send">send</button><button type="button" class="sl-act ghost" id="rp-discard">discard</button></span>
+          </div>
+          <div class="rp" id="rp-box" hidden>
+            <div class="rp-cap"><span id="rp-cap"></span><button type="button" class="ghost small" id="rp-open" hidden>open all</button></div>
+            <div class="rp-items" id="rp-items"></div>
+          </div>
+          <p class="dim row-hint" id="rp-where" hidden>Send posts this text, and nothing else, to <span id="rp-to">afterglow-updates.heywajih.com</span>, then removes it here. Discard only removes it. <a href="https://github.com/wajenaqv/afterglow/blob/main/docs/what-afterglow-sends.md" target="_blank" rel="noreferrer">everything AfterGlow can send</a></p>
+          <div class="seg" id="rp-ask" role="group" aria-label="when there is a report" aria-describedby="rp-ask-hint"><button type="button" data-v="ask">ask me</button><button type="button" data-v="never">never ask</button></div>
+          <p class="dim row-hint" id="rp-ask-hint"></p>
           </div>
 
           <div class="col">
