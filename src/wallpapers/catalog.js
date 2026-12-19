@@ -292,7 +292,7 @@ export const WALLPAPERS = [
     about: "Sunlight glittering on open water.",
     tag: "nature",
     options: [
-      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["grey", "grey"], ["green", "AfterGlow green"]] },
+      { key: "tint", label: "palette", choices: [["", "natural"], ["warm", "warm"], ["cool", "cool"], ["red", "red"], ["grey", "grey"], ["green", "AfterGlow green"]] },
       { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],

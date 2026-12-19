@@ -100,6 +100,7 @@ export const SHIMMER = {
   cool: { water: [0.09, 0.15, 0.32], glint: [0.82, 0.9, 1.0] },
   grey: { water: [0.15, 0.16, 0.18], glint: [0.95, 0.96, 0.98] },
   green: { water: [0.04, 0.28, 0.17], glint: [0.49, 1.0, 0.75] },
+  red: { water: [0.3, 0.0, 0.045], glint: [1.0, 0.1, 0.2] },
 };
 
 // Under the surface: the sky seen through the water, the sun, the haze of the
