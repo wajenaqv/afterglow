@@ -136,6 +136,13 @@ export const DETAILS = {
     flash: "Every band brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  lacquer: {
+    about: "A deep black surface of dark strokes following a slow marbled flow, with veins of gold dust along it. One soft light swings slowly back and forth: it shows as a faint gloss on the black, and every fleck of gold catches it at its own moment.",
+    message: "A pulse of the app's colour runs along one line of the flow, lighting the gold it passes, and fades behind it.",
+    waiting: "Each app has a thin thread of its own in its colour, one line of the flow, breathing and catching the light. Rest your cursor on it for a moment to mark it seen.",
+    flash: "All the gold lights up.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   satin: {
     about: "Big soft folds of satin, emerald where the light catches them and near-black in the hollows, with fine streaks running along every fold. The folds sway slowly.",
     message: "A sheen of the app's colour slides across the folds and fades.",
@@ -352,15 +359,6 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
-    id: "blackcat",
-    name: "cat",
-    about: "A cat, seen only by the light on its fur and its glowing eyes.",
-    tag: "creatures",
-    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
-      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
-    reacts: ["pulse", "lanterns", "flash"],
-  },
-  {
     id: "planet",
     name: "planet",
     about: "A glowing ringed planet made of specks of light.",
@@ -393,6 +391,14 @@ export const WALLPAPERS = [
       { key: "light", label: "light inside", choices: [["", "on"], ["0", "off"]] },
       { key: "veil", label: "far veil", choices: [["", "on"], ["0", "off"]] },
     ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "lacquer",
+    name: "black lacquer",
+    about: "Gold veins in black lacquer, catching a slow light.",
+    tag: "abstract",
+    options: [{ key: "tint", label: "palette", choices: [["", "black & gold"], ["silver", "black & silver"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -431,6 +437,15 @@ export const WALLPAPERS = [
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] },
       { key: "moon", label: "moon", choices: [["", "on"], ["0", "off"]] },
     ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "blackcat",
+    name: "cat",
+    about: "A cat, seen only by the light on its fur and its glowing eyes.",
+    tag: "creatures",
+    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
+      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
