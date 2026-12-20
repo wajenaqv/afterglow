@@ -781,6 +781,8 @@ struct Monitor {
     picture: Option<(wgpu::TextureView, Tex)>,
     frame: CGRect,
     display: u32,
+    /// its screen's refresh rate, Hz (the main screen's when macOS doesn't say)
+    hz: f64,
 }
 
 /// This process's memory: its footprint (what Activity Monitor shows as
@@ -916,7 +918,7 @@ pub fn device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Res
 fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Calls, status: &Mutex<Status>, instance: wgpu::Instance, parts: Vec<Part>) -> Result<(), String> {
     let Calls { seen: on_seen, state, act, toggle } = calls;
     let (adapter, device, queue) = device(&instance, parts.first().map(|p| &p.surface))?;
-    // the main screen's refresh rate, as on Windows (the first screen's if it isn't one of ours)
+    // the main screen's refresh rate (the first screen's if it isn't one of ours), for a screen that doesn't say
     let main = unsafe { CGMainDisplayID() };
     let main_hz = parts.iter().find(|p| p.display == main).or(parts.first()).map_or(0.0, |p| p.hz);
     // Settings' pictures draw on this device while the walls have it (no second one)
@@ -959,7 +961,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             panic!("a wallpaper panicked while being made (AFTERGLOW_FAIL=panic-start)");
         }
         let painter = (scene.make)(&Gpu { device: &device, queue: &queue }, target, &opts);
-        monitors.push(Monitor { surface: part.surface, config, target, painter, picture: None, frame: part.frame, display: part.display });
+        let hz = if part.hz > 0.0 { part.hz } else { main_hz };
+        monitors.push(Monitor { surface: part.surface, config, target, painter, picture: None, frame: part.frame, display: part.display, hz });
     }
     let format = monitors.first().map_or(wgpu::TextureFormat::Bgra8Unorm, |m| m.target.format);
     let mut overlay = Overlay::new(Some(&Gpu { device: &device, queue: &queue }), format, monitors.len(), state, act, toggle);
@@ -973,10 +976,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
 
     let start = Instant::now();
     let mut fps = options.fps;
-    // frames a whole number of the main screen's refreshes apart (motion.rs)
-    let hz = main_hz;
-    let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, scene.fps), hz);
-    let mut step = rate(fps, scene);
+    // each monitor's frames a whole number of its own screen's refreshes apart (motion.rs)
+    let cap = |fps: u32, scene: &Scene| fps.clamp(1, scene.fps);
+    let mut pacer = crate::motion::Pacer::new(monitors.iter().map(|m| m.hz).collect(), cap(fps, scene), Instant::now());
     let mut apps = Apps::default();
     let mut paused = vec![false; monitors.len()];
     let mut hidden_at = vec![0.0f64; monitors.len()];
@@ -989,7 +991,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     let mut ctrl = false;
     // the waiting app the cursor is on, and since when
     let mut resting: Option<(String, Instant)> = None;
-    let (mut next, mut report, mut frames, mut busy) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO);
+    let (mut report, mut frames, mut busy) = (Instant::now(), 0u32, Duration::ZERO);
     // The scenes' own clock. macOS hands out no drawable while it slides
     // between Spaces (a few hundred ms), so a frame can stall; on real time
     // the scene then leapt ahead. This clock moves on at most 0.1 s a frame,
@@ -1019,13 +1021,13 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 }
                 Ok(Msg::Fps(f)) => {
                     fps = f;
-                    step = rate(fps, scene);
+                    pacer.set_fps(cap(fps, scene));
                 }
                 Ok(Msg::Scene(name, new_opts)) => {
                     if let Some(s) = scenes::by_name(&name) {
                         scene = s;
                         opts = new_opts;
-                        step = rate(fps, scene);
+                        pacer.set_fps(cap(fps, scene));
                         overlay.set_wall(scene.name, &tint_of(&opts));
                         for m in &mut monitors {
                             m.painter = (scene.make)(&Gpu { device: &device, queue: &queue }, m.target, &opts);
@@ -1068,7 +1070,12 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             overlay.tick(now);
         }
         let shift = overlay.shift();
+        // the monitors whose next frame is due (each has its own pace)
+        let due = pacer.take(began);
         for (i, m) in monitors.iter_mut().enumerate() {
+            if !due[i] {
+                continue;
+            }
             if asleep[i] {
                 continue; // nobody can see it, and the drawable might never come
             }
@@ -1142,12 +1149,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             println!("{:.1} s: {:.2} ms a frame, {footprint:.0} MB footprint, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
             (report, frames, busy) = (Instant::now(), 0, Duration::ZERO);
         }
-        next += crate::motion::frame_step(step);
         let after = Instant::now();
+        let next = pacer.next(after);
         if next > after {
             std::thread::sleep(next - after);
-        } else {
-            next = after;
         }
     }
     // the surfaces go here, on this thread; Walls closes the windows on the main thread

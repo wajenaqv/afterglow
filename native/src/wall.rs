@@ -181,6 +181,19 @@ fn refresh_hz() -> f64 {
     if ok.as_bool() && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency as f64 } else { 0.0 }
 }
 
+/// The refresh rate in Hz of the screen `hwnd` is on (0 when Windows doesn't say)
+fn monitor_hz(hwnd: HWND) -> f64 {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow};
+    let mut info = MONITORINFOEXW { monitorInfo: MONITORINFO { cbSize: std::mem::size_of::<MONITORINFOEXW>() as u32, ..Default::default() }, ..Default::default() };
+    let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    // SAFETY: both structs are sized as Windows expects; szDevice is the screen's name, null-terminated
+    let ok = unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool() && EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool()
+    };
+    if ok && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency as f64 } else { 0.0 }
+}
+
 /// AFTERGLOW_FAIL=<what>[,<what>…] makes one step fail on purpose, to test what
 /// the app does then. What can fail:
 ///   adapter        no graphics adapter at all
@@ -805,10 +818,12 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
 
         let start = Instant::now();
         let mut fps = options.fps;
-        // whole screen refreshes of the main screen (Fifo presents on a refresh)
-        let hz = refresh_hz();
-        let rate = |fps: u32, scene: &Scene| crate::motion::whole_refreshes(fps.clamp(1, scene.fps), hz);
-        let mut step = rate(fps, scene);
+        // each monitor in whole refreshes of its own screen (Fifo presents on a
+        // refresh), the main screen's when Windows won't say
+        let main_hz = refresh_hz();
+        let hz = monitors.iter().map(|m| Some(monitor_hz(m.hwnd)).filter(|&h| h > 0.0).unwrap_or(main_hz)).collect();
+        let cap = |fps: u32, scene: &Scene| fps.clamp(1, scene.fps);
+        let mut pacer = crate::motion::Pacer::new(hz, cap(fps, scene), Instant::now());
         let mut apps = Apps::default();
         let mut paused = vec![false; monitors.len()];
         let mut hidden_at = vec![0.0f64; monitors.len()];
@@ -816,7 +831,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         let mut ctrl = false;
         // the waiting app the cursor is on, and since when
         let mut resting = Rest::default();
-        let (mut next, mut report, mut frames, mut busy) = (Instant::now(), Instant::now(), 0u32, Duration::ZERO);
+        let (mut report, mut frames, mut busy) = (Instant::now(), 0u32, Duration::ZERO);
         let mut msg = MSG::default();
         'run: loop {
             // what the app has to say
@@ -840,13 +855,13 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                     }
                     Ok(Msg::Fps(f)) => {
                         fps = f;
-                        step = rate(fps, scene);
+                        pacer.set_fps(cap(fps, scene));
                     }
                     Ok(Msg::Scene(name, new_opts)) => {
                         if let Some(s) = scenes::by_name(&name) {
                             scene = s;
                             opts = new_opts;
-                            step = rate(fps, scene);
+                            pacer.set_fps(cap(fps, scene));
                             overlay.set_wall(scene.name, &tint_of(&opts));
                             for m in &mut monitors {
                                 m.painter = (scene.make)(&Gpu { device: &device, queue: &queue }, m.target, &opts);
@@ -899,7 +914,12 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 overlay.tick(now);
             }
             let shift = overlay.shift();
+            // the monitors whose next frame is due (each has its own pace)
+            let due = pacer.take(began);
             for (i, m) in monitors.iter_mut().enumerate() {
+                if !due[i] {
+                    continue;
+                }
                 let here = if options.cover.is_some() {
                     None
                 } else if options.behind_icons {
@@ -955,12 +975,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 println!("{:.1} s: {:.2} ms a frame, {private:.0} MB private, {in_ram:.0} MB in RAM", start.elapsed().as_secs_f32(), busy.as_secs_f64() * 1000.0 / frames as f64);
                 (report, frames, busy) = (Instant::now(), 0, Duration::ZERO);
             }
-            next += crate::motion::frame_step(step);
             let after = Instant::now();
+            let next = pacer.next(after);
             if next > after {
                 std::thread::sleep(next - after);
-            } else {
-                next = after;
             }
         }
         // surfaces go before their windows
