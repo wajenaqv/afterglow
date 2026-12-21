@@ -41,7 +41,12 @@ export function startPower({ invoke, inApp }) {
     // the status line's title: how many monitors are drawing
     const running = state.screens.filter((s) => !s.reason).length;
     const n = state.screens.length;
-    setText($("#power-title"), state.paused ? "Paused by you" : running === n ? (n > 1 ? `Running on all ${n} monitors` : "Running") : running ? `Running on ${running} of ${n} monitors` : "Paused");
+    setText($("#power-title"), state.paused ? "Paused by you" : running && state.still ? "Held still by the system" : running === n ? (n > 1 ? `Running on all ${n} monitors` : "Running") : running ? `Running on ${running} of ${n} monitors` : "Paused");
+    // the system asks for less motion: the wallpapers stand still (they look
+    // paused, with nothing paused), so say why and where to change it
+    const still = $("#power-still");
+    still.hidden = !state.still;
+    if (state.still) setText(still, `The wallpaper stands still: ${state.still}. Turn that back on to see it move.`);
     $("#power-status").dataset.state = running ? "on" : "off";
     setText($("#pause-now"), state.paused ? "click to resume" : "click to pause");
     const cpu = $("#power-cpu");

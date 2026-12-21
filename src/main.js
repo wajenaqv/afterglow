@@ -229,7 +229,7 @@ function standIn(cmd, a) {
     case "wall_drawing":
       return { renderer: "gpu", on: "NVIDIA GeForce RTX 4070", why: "", monitors: 2 };
     case "power_state":
-      return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24 };
+      return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24, still: s.still ?? null };
     case "set_jobs":
       s.jobs = { ...a.jobs, tell: s.jobs?.tell ?? "" };
       return save();
@@ -880,6 +880,7 @@ $("#copy-details").addEventListener("click", async () => {
       `system: ${p.os}, ${navigator.userAgent}`,
       `wallpaper: ${s.wallpaper} ${JSON.stringify(s.options?.[s.wallpaper] ?? {})}, ${s.fps} fps, rendering ${s.renderer}`,
       ...p.screens.map((m, i) => `monitor ${i + 1}: ${m.w}x${m.h}, ${m.renderer || "no renderer"}, ${m.reason || "running"}`),
+      `motion: ${p.still ? `held still: ${p.still}` : "moving"}`,
       `graphics: ${!d ? "not drawing now" : d.renderer === "gpu" ? `GPU, ${d.on}` : `CPU: ${d.why || "no usable graphics card"}`}`,
       `pause: covered ${s.pause_covered}, fullscreen ${s.pause_fullscreen}, battery ${s.pause_on_battery}; quiet ${s.quiet_dnd}; oled ${s.oled}`,
       // only the state: the text can hold a song's name

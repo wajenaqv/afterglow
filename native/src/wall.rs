@@ -813,7 +813,11 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         }
         let card = adapter.get_info().name;
         *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Gpu, on: card.clone(), why: String::new(), cpu_rate: None });
-        crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len(), cpu_rate: None });
+        // the screensaver (cover mode) is not the wallpaper: it says nothing here,
+        // or its end would clear the wallpaper's report while that still draws
+        if options.cover.is_none() {
+            crate::report::drawing(crate::report::Drawing { cpu: false, on: card.clone(), why: String::new(), monitors: monitors.len(), cpu_rate: None });
+        }
         *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(card);
 
         let start = Instant::now();
@@ -1074,7 +1078,10 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         println!("drawing {} on the CPU ({} threads a monitor, {} fps): {why}; {} monitor(s) ready: {:?} MB", scene.name, crate::cpu::threads(), cpu_fps(scene, &opts), monitors.len(), memory_mb());
     }
     *drawing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Drawing { renderer: Renderer::Cpu, on: "CPU".into(), why: why.clone(), cpu_rate: scene.cpu_rate(&opts) });
-    crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len(), cpu_rate: scene.cpu_rate(&opts) });
+    // the screensaver says nothing here (see the GPU walls)
+    if options.cover.is_none() {
+        crate::report::drawing(crate::report::Drawing { cpu: true, on: "CPU".into(), why: why.clone(), monitors: monitors.len(), cpu_rate: scene.cpu_rate(&opts) });
+    }
     *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Running(format!("CPU: {why}"));
 
     let start = Instant::now();

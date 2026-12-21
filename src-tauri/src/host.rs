@@ -499,6 +499,34 @@ fn resting(oled: bool, idle: f64, after: f64) -> bool {
     oled && idle >= after
 }
 
+/// The system asks for less motion (Windows: Animation effects off; macOS:
+/// Reduce motion): the wallpapers stand still on one picture
+/// (native/src/motion.rs). Nothing else says so, and it looks just like a
+/// wallpaper stuck on pause: a friend's never moved, with nothing paused.
+pub fn held_still() -> bool {
+    afterglow_native::motion::reduced()
+}
+
+/// Where the user turns motion back on
+pub const HELD_STILL_WHY: &str = if cfg!(target_os = "macos") {
+    "macOS's Reduce motion is on (System Settings, Accessibility, Display)"
+} else {
+    "Windows' Animation effects are off (Settings, Accessibility, Visual effects)"
+};
+
+/// Says in the log when the system starts or stops holding the wallpapers still
+fn log_held_still() {
+    // 0: not looked yet, 1: moving, 2: held still
+    static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    let now = if held_still() { 2 } else { 1 };
+    let before = LAST.swap(now, Ordering::Relaxed);
+    if now == 2 && before != 2 {
+        crate::alog!("afterglow: wallpapers held still: {HELD_STILL_WHY}");
+    } else if now == 1 && before == 2 {
+        crate::alog!("afterglow: wallpapers moving again: the system no longer asks for less motion");
+    }
+}
+
 /// OLED care has the screen resting right now
 pub fn resting_now(app: &AppHandle) -> bool {
     // the screensaver is up: no edge light or desk pet over it either
@@ -541,6 +569,7 @@ pub fn apply_pause(app: &AppHandle) {
     // Sent every time, like "paused" below, so new windows learn it too
     let rest = resting(oled, platform::idle_seconds(), rest_secs(oled_minutes));
     emit_to_walls(app, "oled", Oled { on: oled, rest });
+    log_held_still();
     // Everything pauses (and why)...
     // the screensaver covers every monitor: the walls behind it rest (and
     // sleep after a while, like covered ones)
@@ -646,6 +675,9 @@ pub struct PowerState {
     os: &'static str,
     /// AfterGlow's share of the whole CPU, percent (None: not known here)
     cpu: Option<f64>,
+    /// the system asks for less motion, so the wallpapers stand still: why
+    /// and where to turn it off (None: they move)
+    still: Option<&'static str>,
 }
 
 #[tauri::command]
@@ -667,6 +699,7 @@ pub fn power_state(app: AppHandle) -> PowerState {
         has_battery: platform::has_battery(),
         os: std::env::consts::OS,
         cpu: cpu_percent(),
+        still: held_still().then_some(HELD_STILL_WHY),
     }
 }
 
