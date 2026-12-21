@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, RINGS, TAILLIGHT, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -135,6 +135,13 @@ const WALLS = {
     const p = FLUTED[tint] ?? FLUTED.natural;
     return [pale(bytes(p.second), 0.4), readable(bytes(p.main))];
   },
+  rings: (tint) => {
+    // white-hot into the rings' colour, at full strength (white is a dimmer light, not a grey)
+    const p = RINGS[tint] ?? RINGS.red, top = Math.max(...p.ink);
+    const ink = bytes(p.ink.map((v) => v / top));
+    return [pale(ink, 0.6), readable(ink)];
+  },
+  taillight: () => [pale(bytes(TAILLIGHT.ink), 0.6), readable(bytes(TAILLIGHT.ink))],
   radar: phosphor,
   dashboard: phosphor,
   circuit: phosphor,

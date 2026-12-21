@@ -1,5 +1,5 @@
 //! The sheen renderer on the CPU: sheen.wgsl's three passes in Rust, and each
-//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl, ink.wgsl, fluted.wgsl) ported line
+//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl, ink.wgsl, fluted.wgsl, rings.wgsl) ported line
 //! for line. Keep the two in step: a change to a .wgsl file needs the same
 //! change here (compare `--still` with `--still --cpu`).
 //!
@@ -145,6 +145,12 @@ pub const FLUTED_SCENE: Scene = Scene {
     tone: FLUTED,
     field: None,
     light: fluted_light,
+};
+/// rings.wgsl's look: fluted glass's, with a fainter wash
+pub const RINGS_SCENE: Scene = Scene {
+    tone: Tone { wash: 0.4, ..FLUTED },
+    field: None,
+    light: rings_light,
 };
 pub const PLANET_SCENE: Scene = Scene {
     tone: PLANET,
@@ -859,4 +865,53 @@ fn fluted_light(u: &U, _: &Field, p: [f32; 2], pix: [f32; 2], c: usize, _r: usiz
     let white = 0.6 * smooth(0.9, 1.8, m);
     let fl = 1.0 + 0.8 * u.flash;
     (o.map(|v| (v + (m - v) * white) * fl), [0.0, 1.0])
+}
+
+// ---- rings (rings.wgsl; their colour and what it burns towards from the setup, as sheen.rs puts them in front of the shader) ----
+fn rings_light(u: &U, _: &Field, p: [f32; 2], _pix: [f32; 2], _c: usize, _r: usize) -> Lit {
+    let shape = u.p[0];
+    // the nearest ring's line
+    let (mut best, mut j, mut v) = (1e9f32, 0, [1.0f32, 0.0]);
+    for i in 0..4 {
+        let q = [p[0] - u.p[2][i], p[1] - shape[3]];
+        let d = (q[0].hypot(q[1]) - shape[0]).abs();
+        if d < best {
+            (best, j, v) = (d, i, q);
+        }
+    }
+    let soft = u.p[1][3];
+    let line = 1.0 - smooth(shape[1] - soft, shape[1] + soft, best);
+    let glow = if shape[2] > 0.0 { (-(best - shape[1]).max(0.0) / shape[2]).exp() } else { 0.0 };
+    let light = line + 0.45 * glow * (1.0 - line);
+    // the passing band, leaning
+    let along = p[0] - u.p[1][0];
+    let dy = p[1] - shape[3];
+    let b = (along - u.p[1][2] - 0.55 * dy) / 0.11;
+    let mut k = u.p[3][j] + 0.4 * (-b * b).exp();
+    // messages: a wash of the app's colour from left to right, a brighter edge in front
+    let (mut wc, mut wash, mut edge) = ([0.0f32; 3], 0.0f32, 0.0f32);
+    for (at, cc) in u.at.iter().zip(u.c) {
+        let here = (at[0] - along / u.p[1][1] * 1.4 - 0.2 * dy).max(0.0);
+        let a = (here / 0.5).clamp(0.0, 1.0) * (-(here / at[1]).powf(1.5)).exp();
+        for i in 0..3 {
+            wc[i] += cc[i] * a;
+        }
+        wash += a;
+        let e = (here - 0.25) / 0.2;
+        edge += (-e * e).exp();
+    }
+    k += 0.3 * wash.min(1.0) + 0.3 * edge.min(1.0);
+    k *= 1.0 + 0.6 * u.flash;
+    let held = u.p[4 + j];
+    let [ink, hot, _] = u.setup.colours;
+    let mut c = [0, 1, 2].map(|i| ink[i] + (held[i] - ink[i]) * held[3]);
+    if wash > 0.001 {
+        let w = wash.min(0.9) * if held[3] > 0.0 { 0.35 } else { 1.0 };
+        c = [0, 1, 2].map(|i| c[i] + (wc[i] / wash - c[i]) * w);
+    }
+    // lit above rest (the band passing, a reaction), the middle of the line burns towards white
+    let mid = (1.0 - best / shape[1]).clamp(0.0, 1.0);
+    let burn = 0.5 * line * mid * mid * (k - 1.0).clamp(0.0, 1.0);
+    let s = k * light;
+    ([0, 1, 2].map(|i| (c[i] + (hot[i] - c[i]) * burn) * s), [-v[1], v[0]])
 }

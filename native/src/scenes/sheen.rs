@@ -1,5 +1,5 @@
 //! The sheen renderer (src/wallpapers/sheen.js) and its wallpapers: satin,
-//! marble, planet, ink, fluted glass. Three passes over character cells (sheen.wgsl); each
+//! marble, planet, ink, fluted glass, rings. Three passes over character cells (sheen.wgsl); each
 //! wallpaper is a WGSL file (one cell's light, and the look) plus a `frame`
 //! function: what the web version's `frame` and `bind` do. It works out the
 //! numbers the shader reads this frame and which waiting app the cursor is on.
@@ -38,7 +38,8 @@ impl Out {
 /// What a wallpaper's options chose, for its `frame`
 #[derive(Clone, Copy, Default)]
 struct Setup {
-    /// the palette: line, highlight, shade (planet: its two colours; fluted glass: its three bands)
+    /// the palette: line, highlight, shade (planet: its two colours; fluted glass: its three bands;
+    /// rings: their colour and what it burns towards)
     colours: [[f32; 3]; 3],
     /// planet: how it is lit (0 rim, 1 lantern, 2 crescent), with rings, and how a waiting app shows;
     /// marble: 1 for the hairline look
@@ -252,6 +253,31 @@ pub fn fluted(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 }
 pub fn fluted_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     make_cpu(to, STROKES, fluted_frame, Setup { colours: glass(opts), ..Default::default() }, cpu::FLUTED_SCENE)
+}
+
+/// The rings' palettes (palettes.js RINGS): their colour, and what it burns towards when lit above rest
+fn ring_colours(opts: &Opts) -> [[f32; 3]; 3] {
+    match opts.get("tint").map_or("red", String::as_str) {
+        // white: a dimmer light than red's, since the strokes and glow go by how bright it is
+        // (at full strength white is twice as bright as the red, and its glow reads fat)
+        "white" => [[0.44, 0.453, 0.475], [0.6, 0.6, 0.6], [0.0; 3]],
+        // red, measured on the owner's reference picture; it burns towards a pinkish white, not orange
+        _ => [[0.988, 0.157, 0.008], [1.0, 0.769, 0.722], [0.0; 3]],
+    }
+}
+
+/// ?tint=red|white
+pub fn rings(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    let colours = ring_colours(opts);
+    let [ink, hot, _] = colours;
+    let wgsl = format!(
+        "const INK = vec3f({:?}, {:?}, {:?});\nconst HOT = vec3f({:?}, {:?}, {:?});\n{}",
+        ink[0], ink[1], ink[2], hot[0], hot[1], hot[2], include_str!("rings.wgsl")
+    );
+    make(gpu, to, "rings", &wgsl, STROKES, rings_frame, Setup { colours, ..Default::default() })
+}
+pub fn rings_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    make_cpu(to, STROKES, rings_frame, Setup { colours: ring_colours(opts), ..Default::default() }, cpu::RINGS_SCENE)
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
@@ -567,6 +593,91 @@ fn fluted_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
             let p = glass_spot(w.i, aspect);
             (x - p[0]).hypot(y - p[1]) < 0.1
         }).map(|w| w.source.clone());
+    }
+    o
+}
+
+// ---- rings ----
+/// The line's width, in ring radii (the owner's reference has a quarter; "too fat", so thinner)
+const RING_WEIGHT: f32 = 0.16;
+/// From one ring's centre to the next, in radii (measured on the owner's reference)
+const RING_STEP: f32 = 1.41;
+/// Seconds the band of light takes to pass over the rings
+const RING_PERIOD: f64 = 14.0;
+/// Messages washing over the rings at once
+const RING_MESSAGES: usize = 4;
+
+/// Where the rings sit on this screen, in screen heights
+struct RingShape {
+    /// the rings' radius to the middle of the line, half the line's width, how far the glow reaches
+    r: f32,
+    half: f32,
+    glow: f32,
+    /// the rings' height, where the mark starts and how wide it is, and the rings' centres
+    y: f32,
+    left: f32,
+    wide: f32,
+    x: [f32; 4],
+}
+fn ring_shape(d: &Dims) -> RingShape {
+    let aspect = d.w / d.h;
+    // about three fifths of a wide screen; on a tall one nearly its whole width
+    let wide = (aspect * if aspect < 1.0 { 0.86 } else { 0.6 }).min(1.25);
+    let r = wide / (2.0 + RING_WEIGHT + 3.0 * RING_STEP);
+    let half = RING_WEIGHT * r / 2.0;
+    let x = [0, 1, 2, 3].map(|i| aspect / 2.0 + (i as f32 - 1.5) * RING_STEP * r);
+    RingShape { r, half, glow: 0.7 * half, y: 0.47, left: aspect / 2.0 - wide / 2.0, wide, x }
+}
+
+/// A waiting app holds a ring: the first app the first ring, and so on round
+fn ring_of(i: usize) -> usize {
+    i % 4
+}
+
+fn rings_frame(d: &Dims, look: &Look, _: &Setup) -> Out {
+    let (apps, now, t) = (look.apps, look.now, look.t);
+    let s = ring_shape(d);
+    let mut o = Out { flash: apps.flash(now), ..Default::default() };
+    // the band of light, from before the mark to past its end, again and again
+    let band = -0.3 + ((t / RING_PERIOD) % 1.0) as f32 * (s.wide + 0.6);
+    o.p[0] = [s.r, s.half, s.glow, s.y];
+    o.p[1] = [s.left, s.wide, band, 0.5 * d.ch / d.h]; // the line's soft edge: half a row
+    o.p[2] = s.x;
+    // each ring: how far a waiting app has lit it, and in what colour
+    let mut lift = [0.0f32; 4];
+    let mut held = [[0.0f32; 3]; 4];
+    for w in &apps.waiting {
+        let i = ring_of(w.i);
+        lift[i] = apps.lit(w, now);
+        held[i] = w.colour;
+    }
+    // a waiting app's own message swells its ring
+    for m in &apps.messages {
+        if let Some(w) = apps.waiting.iter().find(|w| m.i < 8 && w.i == m.i) {
+            lift[ring_of(w.i)] += 0.9 * apps.glow(m, now);
+        }
+    }
+    // a ring just seen lets its colour go
+    for l in &apps.leaving {
+        let i = ring_of(l.i);
+        if lift[i] == 0.0 {
+            let left = apps.left(l, now).max(0.0);
+            lift[i] = left * left;
+            held[i] = l.colour;
+        }
+    }
+    for i in 0..4 {
+        // breathing very slightly, each ring in its own time
+        o.p[3][i] = 0.98 + 0.02 * (t as f32 * 0.45 + i as f32 * 1.7).sin() + 0.35 * lift[i];
+        o.p[4 + i] = [held[i][0], held[i][1], held[i][2], lift[i].min(1.0) * 0.92];
+    }
+    // a message not from a waiting app: a wash of its colour from left to right
+    for m in apps.messages.iter().filter(|m| m.i >= 8) {
+        o.add(RING_MESSAGES, [(now - m.t0) as f32, m.tau as f32, 0.0, 0.0], m.colour, 1.0);
+    }
+    if let Some((x, y)) = look.cursor {
+        let (x, y) = (x / d.h, y / d.h);
+        o.over = apps.waiting.iter().find(|w| (x - s.x[ring_of(w.i)]).hypot(y - s.y) < 0.55 * s.r).map(|w| w.source.clone());
     }
     o
 }

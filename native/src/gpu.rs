@@ -171,6 +171,15 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
             }
             continue;
         }
+        // the full block: the whole slot, past the cell's own edge too, so a
+        // softened glyph (night.wgsl softInk) reads no blank column beside it and
+        // a row of blocks is one solid surface (tail light)
+        if chr == '█' {
+            for y in 0..slot_h {
+                pixels[y * aw + slot * slot_w..y * aw + (slot + 1) * slot_w].fill(255);
+            }
+            continue;
+        }
         // the big round dot is not in the bundled font either (a browser takes it
         // from another font): drawn here as a disc, centred where '•' has its ink
         if chr == '●' {

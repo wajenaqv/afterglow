@@ -80,6 +80,7 @@ fn a_waiting_app_lights_its_place_and_fades_when_seen() {
     let mut p = Problems::new(&[
         ("currents", "a sixth of the light still there 6 s after it was seen (not looked at yet)"),
         ("magnet", "a waiting app moves the whole field, which keeps changing after it is seen"),
+        ("rings", "red on the red rings: the ring is already full red, so a red app's light can only brighten it, and bright red burns towards white"),
     ]);
     // seen at 5 s: gone 6 s later (some drop petals or fade slowly first)
     let at = [0.95, 4.0, 11.0];

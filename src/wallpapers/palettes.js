@@ -147,6 +147,19 @@ export const FLUTED = {
   green: { main: [0.2, 1.0, 0.6], second: [0.82, 1.0, 0.9], third: [0.05, 0.6, 0.55] },
 };
 
+// Rings (id rings): the rings' colour (ink) and what it burns towards where the
+// passing light is brightest (hot). red is the default, measured on the owner's
+// reference picture; white is a dimmer light, since the strokes and glow go by
+// how bright a colour is. Only these two (the owner's choice, 2026-12-21)
+export const RINGS = {
+  red: { ink: [0.988, 0.157, 0.008], hot: [1.0, 0.769, 0.722] },
+  white: { ink: [0.44, 0.453, 0.475], hot: [0.6, 0.6, 0.6] },
+};
+
+// Tail light (id taillight): the lamp's light and what it runs towards above
+// its own brightness. One palette for now (the owner's choice, 2026-12-21)
+export const TAILLIGHT = { ink: [1.0, 0.149, 0.18], hot: [1.0, 0.804, 0.765] };
+
 // Cat (id blackcat): its rim light at the top of the cat (a) and at its feet (b), and
 // its eyes. Named after real cats (the owner's and friends'); lucky is the
 // default; green is the brand's

@@ -150,6 +150,20 @@ export const DETAILS = {
     flash: "Every light behind the glass brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  rings: {
+    about: "Four overlapping rings in a row, drawn in small strokes of light lying along each line, with a soft glow round them that thins into specks. Every few seconds a leaning band of light passes slowly over them from left to right.",
+    message: "A wash of the app's colour passes over the rings from left to right, then fades.",
+    waiting: "Each app holds one ring in its colour, breathing slowly. Rest your cursor on that ring for a moment to mark it seen.",
+    flash: "All four rings brighten.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  taillight: {
+    about: "A car's rear light at night: one bright line the whole width, and at each end three leaning panels of lit and dark squares, each taller than the one inside it, mirrored in a wet road. A soft swell of light travels out from the middle every few seconds, and now and then a panel's squares change over. The first lamp is the new Audi RS 5's.",
+    message: "A sweep of the app's colour runs out from the middle along the lamp, like a turn signal, then fades.",
+    waiting: "Each app holds one panel in its colour, breathing slowly. Rest your cursor on that panel for a moment to mark it seen.",
+    flash: "The whole lamp brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   startrails: {
     about: "A long exposure of the night sky: the stars turn slowly round the pole star, each leaving a thin arc of light, above dark mountains.",
     message: "One star's trail lights up in the app's colour, then fades.",
@@ -364,6 +378,22 @@ export const WALLPAPERS = [
     about: "Soft bands of light behind ribbed glass.",
     tag: "abstract",
     options: [{ key: "tint", label: "palette", choices: [["", "blue, gold & silver"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "rings",
+    name: "rings",
+    about: "Four glowing rings, a band of light passing over.",
+    tag: "abstract",
+    options: [{ key: "tint", label: "palette", choices: [["", "red"], ["white", "white"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "taillight",
+    name: "tail light",
+    about: "A car's rear light at night, on a wet road.",
+    tag: "abstract",
+    options: [],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
