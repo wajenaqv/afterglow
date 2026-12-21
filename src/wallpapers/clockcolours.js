@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -129,6 +129,11 @@ const WALLS = {
   satin: (tint) => {
     const p = SATIN[tint] ?? SATIN.natural;
     return [pale(bytes(p.hi), 0.4), readable(bytes(p.line))];
+  },
+  fluted: (tint) => {
+    // the second band's light into the main band's colour
+    const p = FLUTED[tint] ?? FLUTED.natural;
+    return [pale(bytes(p.second), 0.4), readable(bytes(p.main))];
   },
   radar: phosphor,
   dashboard: phosphor,

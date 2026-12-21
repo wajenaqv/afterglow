@@ -1,5 +1,5 @@
 //! The sheen renderer on the CPU: sheen.wgsl's three passes in Rust, and each
-//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl) ported line
+//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl, ink.wgsl, fluted.wgsl) ported line
 //! for line. Keep the two in step: a change to a .wgsl file needs the same
 //! change here (compare `--still` with `--still --cpu`).
 //!
@@ -9,7 +9,7 @@
 //! worked out once on a lattice one cell larger than the grid, and the next
 //! cell's value is read from it (the web's `cpuFrame` does the same).
 
-use super::{Out, Setup};
+use super::{Out, Setup, hue};
 use crate::cpu::inkwash::{Glyphs, Ink, WashCells, blur4};
 use crate::cpu::{Frame, in_bands};
 use crate::gpu::{Dims, FONT_BOLD, INK, atlas_pixels};
@@ -126,6 +126,26 @@ pub const INK_SCENE: Scene = Scene {
     field: None,
     light: ink_light,
 };
+/// fluted.wgsl's look
+pub const FLUTED: Tone = Tone {
+    wash: 0.5,
+    wexp: 1.5,
+    wpow: 1.25,
+    lift: 0.7,
+    t0: 0.01,
+    gain: 5.0,
+    base: 2.0,
+    white: 0.1,
+    dice: 0.3,
+    jscale: 1.0,
+    eq: 1,
+    by_tone: false,
+};
+pub const FLUTED_SCENE: Scene = Scene {
+    tone: FLUTED,
+    field: None,
+    light: fluted_light,
+};
 pub const PLANET_SCENE: Scene = Scene {
     tone: PLANET,
     field: None,
@@ -238,6 +258,8 @@ impl Painter for SheenCpu {
                             e
                         } else if tone.wpow == 1.5 {
                             e * e.max(0.0).sqrt()
+                        } else if tone.wpow == 1.25 {
+                            e * e.max(0.0).sqrt().sqrt()
                         } else {
                             e.powf(tone.wpow)
                         }
@@ -754,4 +776,87 @@ fn ink_light(u: &U, _: &Field, p: [f32; 2], _pix: [f32; 2], c: usize, r: usize) 
         o[2] += st * 1.05;
     }
     (o, [0.0, 0.0])
+}
+
+// ---- fluted glass (fluted.wgsl; the bands' hues from the setup, as sheen.rs puts them in front of the shader) ----
+/// how much of each band is soft edge
+const FLUTED_SOFT: [f32; 3] = [0.6, 0.6, 0.7];
+
+fn fluted_light(u: &U, _: &Field, p: [f32; 2], pix: [f32; 2], c: usize, _r: usize) -> Lit {
+    let cells = u.p[6][0];
+    let per_rib = cells as usize;
+    // which column of its rib this cell is: 0 is the groove
+    let (k, rib) = (c % per_rib, c / per_rib);
+    let w = cells * pix[0];
+    let uu = (k as f32 + 0.5) / cells - 0.5;
+    let xc = (rib as f32 + 0.5) * w;
+    let own = hash3(rib as i32, 0, 61);
+    let wav = 0.004 * (p[1] * 6.0 + rib as f32 * 1.7).sin() + 0.002 * (p[1] * 17.0 - rib as f32 * 2.9).sin();
+    let edge = k == 1 || k == per_rib - 1;
+    let lens = if edge { uu.signum() * 1.05 } else { uu + 1.5 * uu * uu * uu };
+    let bend = w * lens * (0.88 + 0.24 * own);
+    let mut o = [0.0f32; 3];
+    for i in 0..3 {
+        let (at, b) = (u.p[i], u.p[i + 3]);
+        let far = b[2];
+        let qy = p[1] - at[1];
+        // the three colours' own views: glass bends blue a little more than red
+        let qx = [0.9, 1.0, 1.1].map(|split| xc + wav * far - at[0] - far * bend * split);
+        let along = qx.map(|x| qy * b[0] - x * b[1]);
+        let fi = i as f32;
+        let ripple = u.p[6][1] * at[2] * ((along[1] * 8.0 - u.p[6][2] + fi * 2.0).sin() + 0.3 * (along[1] * 17.0 + u.p[6][3] + fi).sin());
+        let soft = FLUTED_SOFT[i];
+        let tint = hue(u.setup.colours[i]).0;
+        for j in 0..3 {
+            let across = qx[j] * b[0] + qy * b[1] + ripple;
+            let d2 = across * across / (at[2] * at[2]) + along[j] * along[j] / (at[3] * at[3]);
+            let f = if edge {
+                0.5 * gauss(d2 * 1.6)
+            } else if d2 >= 1.0 {
+                0.0 // outside the band
+            } else {
+                (1.0 - smooth(1.0 - soft, 1.0, d2.sqrt())).powf(1.4)
+            };
+            o[j] += (tint[j] + 0.05) * b[3] * f;
+        }
+    }
+    for (at, cc) in u.at.iter().zip(u.c) {
+        let far = at[3];
+        let qx = (xc + wav * far - far * bend - at[0]) / at[2];
+        let qy = (p[1] - at[1]) / 1.1 / at[2];
+        let r2 = qx * qx + qy * qy;
+        if r2 > 27.0 {
+            continue; // too far from this light to show any of it
+        }
+        let r = r2.sqrt();
+        let (body, hides) = if edge {
+            let body = 0.5 * gauss(r2 * 1.4);
+            (body, body)
+        } else {
+            ((1.0 - smooth(0.82, 1.0, r)) * (0.22 + 0.78 * (1.0 - r2).max(0.0).powf(1.2)), 1.0 - smooth(0.7, 1.0, r))
+        };
+        let glow = body + 0.12 * gauss(r2 / 1.5);
+        let hide = 1.0 - 0.9 * cc[3].min(1.0) * hides;
+        for j in 0..3 {
+            o[j] = o[j] * hide + (cc[j] + 0.1) * cc[3] * glow;
+        }
+    }
+    if o == [0.0; 3] {
+        return (o, [0.0, 1.0]); // dark: no light reaches this cell
+    }
+    let through = if k == 0 {
+        0.03
+    } else if edge {
+        0.5
+    } else {
+        let x = (3.0 * (uu + 0.03)).cos().max(0.0);
+        0.07 + 0.93 * x * x.sqrt()
+    };
+    let m0 = through * (0.86 + 0.28 * own);
+    o = o.map(|v| v * m0);
+    // where the light is strong it burns white
+    let m = o[0].max(o[1]).max(o[2]);
+    let white = 0.6 * smooth(0.9, 1.8, m);
+    let fl = 1.0 + 0.8 * u.flash;
+    (o.map(|v| (v + (m - v) * white) * fl), [0.0, 1.0])
 }

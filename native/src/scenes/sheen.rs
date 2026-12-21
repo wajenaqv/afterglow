@@ -1,5 +1,5 @@
 //! The sheen renderer (src/wallpapers/sheen.js) and its wallpapers: satin,
-//! marble, planet, ink. Three passes over character cells (sheen.wgsl); each
+//! marble, planet, ink, fluted glass. Three passes over character cells (sheen.wgsl); each
 //! wallpaper is a WGSL file (one cell's light, and the look) plus a `frame`
 //! function: what the web version's `frame` and `bind` do. It works out the
 //! numbers the shader reads this frame and which waiting app the cursor is on.
@@ -8,6 +8,7 @@ use super::{Look, Opts, Painter, Target};
 use crate::gpu::{CELLS, Dims, FontSize, Gpu, Layers, PassSpec};
 use crate::noise::{hash3, smooth, vnq};
 use std::f32::consts::TAU;
+use std::f64::consts::TAU as TAU64;
 
 mod cpu;
 
@@ -37,7 +38,7 @@ impl Out {
 /// What a wallpaper's options chose, for its `frame`
 #[derive(Clone, Copy, Default)]
 struct Setup {
-    /// the palette: line, highlight, shade (planet: its two colours)
+    /// the palette: line, highlight, shade (planet: its two colours; fluted glass: its three bands)
     colours: [[f32; 3]; 3],
     /// planet: how it is lit (0 rim, 1 lantern, 2 crescent), with rings, and how a waiting app shows;
     /// marble: 1 for the hairline look
@@ -216,6 +217,41 @@ pub fn ink(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 }
 pub fn ink_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     make_cpu(to, PLANET_RAMP, ink_frame, ink_setup(opts), cpu::INK_SCENE)
+}
+
+/// Fluted glass's palettes (palettes.js FLUTED): the main band of light, the second, the faint third
+fn glass(opts: &Opts) -> [[f32; 3]; 3] {
+    match opts.get("tint").map_or("natural", String::as_str) {
+        "cool" => [[0.16, 0.36, 1.0], [0.3, 0.92, 1.0], [0.6, 0.42, 1.0]],
+        "warm" => [[0.95, 0.16, 0.24], [1.0, 0.72, 0.3], [1.0, 0.42, 0.18]],
+        "grey" => [[0.66, 0.7, 0.8], [0.96, 0.97, 1.0], [0.6, 0.58, 0.56]],
+        "green" => [[0.2, 1.0, 0.6], [0.82, 1.0, 0.9], [0.05, 0.6, 0.55]],
+        // blue, gold, silver
+        _ => [[0.12, 0.1, 1.0], [1.0, 0.74, 0.36], [0.76, 0.81, 0.92]],
+    }
+}
+
+/// A colour as a light: its hue (brightest channel 1) and how strong it is.
+/// A dim colour is a dim light, not a dark one.
+fn hue(c: [f32; 3]) -> ([f32; 3], f32) {
+    let m = c[0].max(c[1]).max(c[2]).max(1e-3);
+    ([c[0] / m, c[1] / m, c[2] / m], m)
+}
+
+/// ?tint=natural|cool|warm|grey|green
+pub fn fluted(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
+    let colours = glass(opts);
+    // the bands' hues go in front of the shader
+    let mut wgsl = String::new();
+    for (i, c) in colours.iter().enumerate() {
+        let h = hue(*c).0;
+        wgsl += &format!("const HUE{i} = vec3f({:?}, {:?}, {:?});\n", h[0], h[1], h[2]);
+    }
+    wgsl += include_str!("fluted.wgsl");
+    make(gpu, to, "fluted", &wgsl, STROKES, fluted_frame, Setup { colours, ..Default::default() })
+}
+pub fn fluted_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
+    make_cpu(to, STROKES, fluted_frame, Setup { colours: glass(opts), ..Default::default() }, cpu::FLUTED_SCENE)
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
@@ -438,6 +474,98 @@ fn ink_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
         o.over = apps.waiting.iter().find(|w| {
             let s = spot(w.i);
             (x - s[0]).hypot(y - s[1]) < 0.05
+        }).map(|w| w.source.clone());
+    }
+    o
+}
+
+// ---- fluted glass ----
+/// One of the long soft bands of light behind the glass. x, y: where its middle
+/// rests (shares of the screen); ax, ay: how far it wanders; a, b: half its
+/// width and half its length (screen heights); lean: how far its top leans to
+/// the right (radians), swing: how much that changes; far: how far behind the
+/// glass it is (how many ribs one rib's view of it covers); k: its strength.
+struct Band {
+    x: f64,
+    y: f64,
+    ax: f64,
+    ay: f64,
+    a: f64,
+    b: f64,
+    lean: f64,
+    swing: f64,
+    far: f64,
+    k: f64,
+}
+/// The main band, the second, the faint third (the palette's colours in that order)
+const BANDS: [Band; 3] = [
+    Band { x: 0.6, y: 0.64, ax: 0.1, ay: 0.1, a: 0.26, b: 0.8, lean: 0.5, swing: 0.22, far: 7.0, k: 1.75 },
+    Band { x: 0.83, y: 0.2, ax: 0.09, ay: 0.1, a: 0.24, b: 0.7, lean: 0.75, swing: 0.2, far: 5.0, k: 1.25 },
+    Band { x: 0.46, y: 0.28, ax: 0.1, ay: 0.12, a: 0.15, b: 0.55, lean: -0.3, swing: 0.25, far: 9.0, k: 0.7 },
+];
+/// Where the waiting apps' lights rest behind the glass: shares of the width
+/// and height, clear of the icons on the left. Returns screen heights.
+const GLASS_SPOTS: [[f32; 2]; 8] = [[0.33, 0.3], [0.3, 0.68], [0.93, 0.54], [0.42, 0.86], [0.44, 0.13], [0.24, 0.48], [0.92, 0.85], [0.6, 0.9]];
+fn glass_spot(i: usize, aspect: f32) -> [f32; 2] {
+    match GLASS_SPOTS.get(i) {
+        Some(s) => [s[0] * aspect, s[1]],
+        None => [(0.3 + 0.62 * hash3(i as i32, 1, 77)) * aspect, 0.15 + 0.7 * hash3(i as i32, 2, 77)],
+    }
+}
+
+fn fluted_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
+    const MAX: usize = 12;
+    const RIPPLE: f32 = 0.45; // how far the ripple bends a band: a share of half its width
+    let (apps, now, t) = (look.apps, look.now, look.t);
+    let aspect = d.w / d.h;
+    let mut o = Out { flash: apps.flash(now), ..Default::default() };
+    // each band wanders on a path that takes a minute or two and never quite repeats
+    let s = t * 0.07;
+    // on a tall screen the bands are narrower, to fit its width, and nearly as long
+    let z = (aspect as f64 / 1.3).min(1.0);
+    for (i, band) in BANDS.iter().enumerate() {
+        let n = i as f64;
+        let x = (0.5 + (band.x - 0.5) * (0.4 + 0.6 * z) + band.ax * (0.8 * (s + n * 2.1).sin() + 0.2 * (s * 2.3 + n).sin())) * aspect as f64;
+        let y = band.y + band.ay * (0.8 * (s * 0.77 + n * 1.3 + 1.0).sin() + 0.2 * (s * 1.9 + n * 0.7).sin());
+        // it leans one way and back, so the blades in the ribs slide and turn,
+        let lean = band.lean + band.swing * (s * 0.6 + n * 1.7).sin();
+        // comes nearer to the glass and goes back (its blades gather and spread), and breathes
+        let far = band.far * (0.3 + 0.7 * z) * (1.0 + 0.25 * (s * 0.61 + n * 2.6).sin());
+        let k = band.k * (0.88 + 0.12 * (s * 1.3 + n * 1.7).sin()) * hue(set.colours[i]).1 as f64;
+        o.p[i] = [x, y, band.a * (0.3 + 0.7 * z), band.b * (0.75 + 0.25 * z)].map(|v| v as f32);
+        o.p[i + 3] = [lean.cos(), lean.sin(), far, k].map(|v| v as f32);
+    }
+    // a rib is a whole number of cells wide (so a groove is one clean column), about a nineteenth of the screen's height.
+    // The ripple's longer wave travels along a band at about 25 px a second (on a 900 px screen), the shorter back at 14
+    let rib = (0.0533 * d.h / d.cw).round().max(4.0);
+    o.p[6] = [rib, RIPPLE, ((t * 0.22) % TAU64) as f32, ((t * 0.27) % TAU64) as f32];
+    // an app's light: x, y, its radius, how far behind the glass; its hue and strength
+    let mut add = |at: [f32; 4], colour: [f32; 3], strength: f32| {
+        let (h, m) = hue(colour);
+        o.add(MAX, at, h, strength * m);
+    };
+    // a waiting app: a small round light close behind the glass, so it stays nearly whole
+    for w in &apps.waiting {
+        let p = glass_spot(w.i, aspect);
+        add([p[0], p[1], 0.12, 1.5], w.colour, 1.25 * apps.lit(w, now));
+    }
+    // seen: it drifts off behind the glass and fades
+    for l in &apps.leaving {
+        let (p, left) = (glass_spot(l.i, aspect), apps.left(l, now));
+        let gone = 1.0 - left;
+        add([p[0] + 0.25 * gone * gone, p[1] - 0.06 * gone, 0.12 + 0.05 * gone, 1.5 + 2.5 * gone], l.colour, left * left);
+    }
+    // a message: a round light crossing behind the glass, from the left
+    for m in &apps.messages {
+        let age = (now - m.t0) as f32;
+        let y = 0.28 + 0.44 * hash3((m.t0 * 10.0).round() as i32, 3, 5);
+        add([(0.12 + 0.11 * age) * aspect, y, 0.2, 2.6], m.colour, 1.3 * apps.glow(m, now));
+    }
+    if let Some((x, y)) = look.cursor {
+        let (x, y) = (x / d.h, y / d.h);
+        o.over = apps.waiting.iter().find(|w| {
+            let p = glass_spot(w.i, aspect);
+            (x - p[0]).hypot(y - p[1]) < 0.1
         }).map(|w| w.source.clone());
     }
     o

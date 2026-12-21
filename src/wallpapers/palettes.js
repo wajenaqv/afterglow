@@ -135,6 +135,18 @@ export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
 
 delete SATIN.emerald; // it's satin's natural
 
+// Fluted glass (id fluted, docs/ideas/web/src/wallpapers/fluted.js): the three
+// bands of light behind the glass: the main one, the second, the faint third.
+// A dim colour is a dim light. natural = blue, gold and silver (the owner's
+// choice, 2026-12-21); green is the brand's
+export const FLUTED = {
+  natural: { main: [0.12, 0.1, 1.0], second: [1.0, 0.74, 0.36], third: [0.76, 0.81, 0.92] },
+  cool: { main: [0.16, 0.36, 1.0], second: [0.3, 0.92, 1.0], third: [0.6, 0.42, 1.0] },
+  warm: { main: [0.95, 0.16, 0.24], second: [1.0, 0.72, 0.3], third: [1.0, 0.42, 0.18] },
+  grey: { main: [0.66, 0.7, 0.8], second: [0.96, 0.97, 1.0], third: [0.6, 0.58, 0.56] },
+  green: { main: [0.2, 1.0, 0.6], second: [0.82, 1.0, 0.9], third: [0.05, 0.6, 0.55] },
+};
+
 // Cat (id blackcat): its rim light at the top of the cat (a) and at its feet (b), and
 // its eyes. Named after real cats (the owner's and friends'); lucky is the
 // default; green is the brand's

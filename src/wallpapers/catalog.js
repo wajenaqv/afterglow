@@ -143,6 +143,13 @@ export const DETAILS = {
     flash: "The whole cloth brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  fluted: {
+    about: "A wall of ribbed glass with wide, soft bands of light drifting slowly behind it. Every rib bends the light into a long leaning blade, white-hot down its middle, and thin lines of light carry on into the dark. A slow ripple runs along the bands, so the blades rise and fall.",
+    message: "A round light in the app's colour crosses behind the glass and fades.",
+    waiting: "Each app keeps a round light in its colour resting close behind the glass, breathing slowly. Rest your cursor on it for a moment to mark it seen.",
+    flash: "Every light behind the glass brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   startrails: {
     about: "A long exposure of the night sky: the stars turn slowly round the pole star, each leaving a thin arc of light, above dark mountains.",
     message: "One star's trail lights up in the app's colour, then fades.",
@@ -349,6 +356,14 @@ export const WALLPAPERS = [
     about: "Soft folds of satin catching the light.",
     tag: "abstract",
     options: [{ key: "tint", label: "palette", choices: [["", "emerald"], ["wine", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "fluted",
+    name: "fluted glass",
+    about: "Soft bands of light behind ribbed glass.",
+    tag: "abstract",
+    options: [{ key: "tint", label: "palette", choices: [["", "blue, gold & silver"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
