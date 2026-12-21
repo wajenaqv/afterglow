@@ -579,12 +579,19 @@ pub fn apply_pause(app: &AppHandle) {
         // Sent every time (not only on change): a window that just loaded
         // learns the current state within one tick
         let flags: Vec<bool> = hidden.iter().map(|h| all || h.is_some()).collect();
-        let reasons = hidden.iter().map(|h| if all { why } else { h.unwrap_or("") }).collect();
-        host.reasons.lock().unwrap().insert(wall.label.clone(), reasons);
+        let reasons: Vec<&'static str> = hidden.iter().map(|h| if all { why } else { h.unwrap_or("") }).collect();
+        host.reasons.lock().unwrap().insert(wall.label.clone(), reasons.clone());
         {
             let mut last = host.last_paused.lock().unwrap();
             if last.get(&wall.label) != Some(&flags) {
-                crate::alog!("afterglow: {} paused per monitor: {:?}", wall.label, flags);
+                // why, per monitor ("" = drawing); on Windows also what its
+                // fullscreen signal and the covered check saw (programs and
+                // window classes, never titles)
+                #[cfg(windows)]
+                let detail = format!(" ({})", platform::pause_detail(&rects, &covered_now));
+                #[cfg(not(windows))]
+                let detail = String::new();
+                crate::alog!("afterglow: {} paused per monitor: {:?} {:?}{detail}", wall.label, flags, reasons);
                 last.insert(wall.label.clone(), flags.clone());
             }
         }

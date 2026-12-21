@@ -384,13 +384,113 @@ fn repaint_desktop() {
     }
 }
 
-/// Windows' own "do not disturb" signal: a fullscreen app, a DirectX game or
-/// presentation mode is running.
+/// A fullscreen app, a DirectX game or presentation mode is running.
+///
+/// Windows' own "do not disturb" signal says so, but its "busy" (a fullscreen
+/// app) is only a guess, and an overlay nobody can see that spans the screen
+/// (NVIDIA's, for one) can keep it on with nothing open: the wallpaper then
+/// never moved. So "busy" counts only when the window in front really fills
+/// its monitor; a DirectX game and presentation mode count as Windows says.
 pub fn fullscreen_app_in_front() -> bool {
     match unsafe { SHQueryUserNotificationState() } {
-        Ok(state) => state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE,
-        Err(_) => false,
+        Ok(state) if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE => true,
+        Ok(state) if state == QUNS_BUSY => front_fills_its_monitor(),
+        _ => false,
     }
+}
+
+/// Does the window in front fill its whole monitor? Not when it's the desktop,
+/// the taskbar, one of ours or a window nobody can see.
+fn front_fills_its_monitor() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    unsafe {
+        let front = GetForegroundWindow();
+        if front.is_invalid() || !counts_as_app_window(front) {
+            return false;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(front, &mut r).is_ok() && monitor_of(front).is_some_and(|m| fills(&r, &m))
+    }
+}
+
+/// The whole of the monitor `hwnd` is on (physical px)
+fn monitor_of(hwnd: HWND) -> Option<RECT> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: info is sized as Windows expects
+    unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool().then_some(info.rcMonitor) }
+}
+
+/// Does window rect `r` cover all of monitor `m`?
+fn fills(r: &RECT, m: &RECT) -> bool {
+    r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+}
+
+/// For the log, when the wallpaper's pause changes: what Windows' fullscreen
+/// signal says, the window in front, and the windows over each monitor the
+/// covered check counts (`covered`: its answer per monitor). Windows are named
+/// by program and class only, never their titles.
+pub fn pause_detail(screens: &[(i32, i32, u32, u32, f64)], covered: &[bool]) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let signal = match unsafe { SHQueryUserNotificationState() } {
+        Ok(s) if s == QUNS_BUSY => "busy (a fullscreen app)",
+        Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN => "a DirectX game",
+        Ok(s) if s == QUNS_PRESENTATION_MODE => "presentation mode",
+        Ok(_) => "not fullscreen",
+        Err(_) => "unknown",
+    };
+    let front = unsafe { GetForegroundWindow() };
+    let front = if front.is_invalid() {
+        "none".to_string()
+    } else {
+        format!("{}{}", window_name(front), if front_fills_its_monitor() { ", fills its monitor" } else { "" })
+    };
+    let mut text = format!("Windows says {signal}; in front: {front}");
+    if covered.iter().any(|&c| c) {
+        let windows = app_windows();
+        for (i, (&(x, y, w, h, _), _)) in screens.iter().zip(covered).enumerate().filter(|(_, (_, c))| **c) {
+            // the windows over at least a quarter of the monitor
+            let over: Vec<String> = windows.iter().filter(|(r, _)| share_of(r, (x, y, w, h)) >= 0.25).map(|(_, hwnd)| window_name(*hwnd)).collect();
+            text += &format!("; monitor {} hidden by: {}", i + 1, over.join(", "));
+        }
+    }
+    text
+}
+
+/// A window as the log names it: its program's file name and its class
+/// ("nvcontainer.exe, CEF-OSC-WIDGET"). Never its title.
+fn window_name(hwnd: HWND) -> String {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let program = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().and_then(|process| {
+            let mut path = [0u16; 512];
+            let mut len = path.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok();
+            let _ = CloseHandle(process);
+            ok.then(|| String::from_utf16_lossy(&path[..len as usize]).rsplit('\\').next().unwrap_or_default().to_string())
+        });
+        format!("{}, {}", program.unwrap_or_else(|| format!("process {pid}")), class_of(hwnd))
+    }
+}
+
+/// A window's class name
+fn class_of(hwnd: HWND) -> String {
+    let mut class = [0u16; 64];
+    // SAFETY: GetClassNameW writes at most class.len() characters
+    let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..n])
+}
+
+/// The part of monitor (x, y, w, h) that rect `r` covers, 0 to 1
+fn share_of(r: &RECT, (x, y, w, h): (i32, i32, u32, u32)) -> f64 {
+    let (right, bottom) = (x + w as i32, y + h as i32);
+    let across = (r.right.min(right) - r.left.max(x)).max(0) as f64;
+    let down = (r.bottom.min(bottom) - r.top.max(y)).max(0) as f64;
+    across * down / (w.max(1) as f64 * h.max(1) as f64)
 }
 
 pub fn on_battery() -> bool {
@@ -464,14 +564,10 @@ pub fn cpu_seconds() -> Option<f64> {
 // window does it, and so do two windows snapped side by side.
 // Ignored: minimized and cloaked windows (other virtual desktops, suspended
 // UWP apps), our own windows, the desktop and taskbars, tool windows and
-// click-through overlays (game and recording overlays span the screen but
-// are see-through).
+// overlays nobody can see (counts_as_app_window).
 
 pub fn covered(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
-    let mut rects: Vec<RECT> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(collect_window), LPARAM(&mut rects as *mut Vec<RECT> as isize));
-    }
+    let rects: Vec<RECT> = app_windows().into_iter().map(|(r, _)| r).collect();
     screens
         .iter()
         .map(|&(x, y, w, h, _scale)| {
@@ -491,29 +587,19 @@ pub fn covered(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
         .collect()
 }
 
+/// The app windows that can hide the desktop, with their visible frames
+fn app_windows() -> Vec<(RECT, HWND)> {
+    let mut found: Vec<(RECT, HWND)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect_window), LPARAM(&mut found as *mut Vec<(RECT, HWND)> as isize));
+    }
+    found
+}
+
 unsafe extern "system" fn collect_window(hwnd: HWND, out: LPARAM) -> BOOL {
     unsafe {
-        let rects = &mut *(out.0 as *mut Vec<RECT>);
-        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
-            return true.into();
-        }
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
-            return true.into();
-        }
-        let mut cloaked: u32 = 0;
-        if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4).is_ok() && cloaked != 0 {
-            return true.into();
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == GetCurrentProcessId() {
-            return true.into();
-        }
-        let mut class = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut class) as usize;
-        let class = String::from_utf16_lossy(&class[..n]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        let found = &mut *(out.0 as *mut Vec<(RECT, HWND)>);
+        if !counts_as_app_window(hwnd) {
             return true.into();
         }
         // the visible frame (without the invisible resize borders)
@@ -522,10 +608,51 @@ unsafe extern "system" fn collect_window(hwnd: HWND, out: LPARAM) -> BOOL {
             && r.right > r.left
             && r.bottom > r.top
         {
-            rects.push(r);
+            found.push((r, hwnd));
         }
     }
     true.into()
+}
+
+/// Is `hwnd` a window someone can see and work in? Not when it's minimized,
+/// hidden, cloaked (another virtual desktop, a suspended UWP app), ours, the
+/// desktop or a taskbar, a tool window, or an overlay nobody can see. Game
+/// and recording overlays span the whole screen but are see-through: a
+/// click-through window, a layered one made fully transparent, a layered one
+/// that stays on top but can't be activated, and NVIDIA's overlay
+/// (CEF-OSC-WIDGET). Counted as one, such a window kept the wallpaper paused
+/// with nothing open.
+fn counts_as_app_window(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST};
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return false;
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
+            return false;
+        }
+        if ex & WS_EX_LAYERED.0 != 0 {
+            // on top, but never the window you work in: an overlay
+            if ex & WS_EX_TOPMOST.0 != 0 && ex & WS_EX_NOACTIVATE.0 != 0 {
+                return false;
+            }
+            let (mut alpha, mut flags) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+            if GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)).is_ok() && flags.contains(LWA_ALPHA) && alpha == 0 {
+                return false;
+            }
+        }
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4).is_ok() && cloaked != 0 {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == GetCurrentProcessId() {
+            return false;
+        }
+    }
+    !matches!(class_of(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "CEF-OSC-WIDGET")
 }
 
 // ---- Do Not Disturb ----
@@ -756,6 +883,23 @@ unsafe extern "system" fn collect_window_pid(hwnd: HWND, out: LPARAM) -> BOOL {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_fills_a_monitor_only_when_it_covers_all_of_it() {
+        use super::{fills, RECT};
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        assert!(fills(&RECT { left: 0, top: 0, right: 2560, bottom: 1440 }, &monitor));
+        assert!(fills(&RECT { left: -8, top: -8, right: 2568, bottom: 1448 }, &monitor)); // borders past the edge
+        assert!(!fills(&RECT { left: 0, top: 0, right: 2560, bottom: 1392 }, &monitor)); // maximized, above the taskbar
+    }
+
+    #[test]
+    fn share_of_a_monitor() {
+        use super::{share_of, RECT};
+        assert_eq!(share_of(&RECT { left: 0, top: 0, right: 1280, bottom: 1440 }, (0, 0, 2560, 1440)), 0.5);
+        assert_eq!(share_of(&RECT { left: 2560, top: 0, right: 5120, bottom: 1440 }, (0, 0, 2560, 1440)), 0.0);
+        assert_eq!(share_of(&RECT { left: -100, top: -100, right: 3000, bottom: 2000 }, (0, 0, 2560, 1440)), 1.0);
+    }
+
     use super::*;
 
     /// What Windows itself says is being kept awake (ES_* bits): (system, screen)
