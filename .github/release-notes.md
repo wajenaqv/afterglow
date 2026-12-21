@@ -1,3 +1,16 @@
+### New in 0.3.7
+
+- **Three new wallpapers:**
+  - **Fluted glass:** soft bands of light drifting behind ribbed glass, every rib bending them into a long leaning blade, white-hot down its middle. Palettes: blue, gold & silver, cool, warm, grey and AfterGlow green.
+  - **Rings:** four glowing rings in a row, with a band of light passing slowly over them. Red or white.
+  - **Tail light:** a car's rear light at night, mirrored in a wet road. A message runs along it like a turn signal.
+- **A new cat, Mia:** cream light on top, wine red at her paws, amber eyes. Settings → wallpaper → cat → palette → Mia. And Mishka now wears a faint golden halo.
+- **Held still, and why.** With Windows' Animation effects off (on a Mac, Reduce motion), AfterGlow holds every wallpaper on one picture, which looked just like a wallpaper stuck on pause. Settings → performance now says "Held still by the system", and where to turn motion back on.
+- **Windows:**
+  - **A wallpaper that kept pausing with nothing open now keeps moving.** Overlays nobody can see (NVIDIA's, for one) counted as windows covering the screen, or as an app in full screen.
+  - **The screensaver is no longer held back by "the microphone or camera is in use" when nothing is.** An app that crashed or updated itself in the middle of a call left Windows' record saying it was still using them.
+- Trying the screensaver no longer makes Copy details say the wallpaper isn't drawing.
+
 ### New in 0.3.6
 
 - **Smoother on two different screens.** With monitors running at different refresh rates (say 60 Hz beside 144 Hz), the second one's wallpaper moved in uneven steps, because every frame was timed to the main screen. Each monitor is now timed to its own screen.
@@ -58,9 +71,9 @@ A round of polish.
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.6. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.7. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.6 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.7 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 
