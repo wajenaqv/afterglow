@@ -474,7 +474,7 @@ export const WALLPAPERS = [
     name: "cat",
     about: "A cat, seen only by the light on its fur and its glowing eyes.",
     tag: "creatures",
-    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
+    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["mia", "Mia"], ["green", "AfterGlow green"]] },
       { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },

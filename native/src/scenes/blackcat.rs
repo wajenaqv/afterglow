@@ -10,11 +10,14 @@
 //! which the eyes follow; rest the cursor on it 0.8 s and it flies off. A
 //! flash brightens the rim.
 //!
+//! Mishka wears a halo: a thin ring of golden light floating over her ears,
+//! a soft glint going slowly round it. It follows her from pose to pose.
+//!
 //! Drawn the world map's way: every character cell worked out on the CPU each
 //! frame, then the graphics card (worldmap.wgsl) or the CPU (worldmap/cpu.rs)
 //! turns the same cells into pixels, over a soft glow (worldmap/glow.rs).
 //!
-//!   ?tint=nooshie|sylvester|mishka|green (lucky is the default; named after real cats)    ?pose=sitting|loaf|asleep|stretch (only that pose; none = all of them in turn)
+//!   ?tint=nooshie|sylvester|mishka|mia|green (lucky is the default; named after real cats)    ?pose=sitting|loaf|asleep|stretch (only that pose; none = all of them in turn)
 
 mod poses;
 
@@ -53,21 +56,27 @@ const FAINT: f32 = 0.18;
 /// How much of the light's colour the glow behind the characters carries
 const WASH: f32 = 0.34;
 
-/// palettes.js BLACKCAT: the rim's colour at the top of the cat and at its feet, and the eyes'
+/// How tall a halo is for its width: a ring seen from a little above
+const HALO_FLAT: f32 = 0.34;
+
+/// palettes.js BLACKCAT: the rim's colour at the top of the cat and at its feet,
+/// the eyes', and the halo's for a cat that wears one
 struct Palette {
     a: Rgb,
     b: Rgb,
     eye: Rgb,
+    halo: Option<Rgb>,
 }
 
 fn palette(opts: &Opts) -> Palette {
     match opts.get("tint").map_or("", String::as_str) {
-        "green" => Palette { a: [0.85, 1.0, 0.93], b: [0.2, 1.0, 0.6], eye: [0.78, 1.0, 0.35] },
-        "nooshie" => Palette { a: [0.95, 0.96, 1.0], b: [0.56, 0.6, 0.68], eye: [1.0, 0.56, 0.2] },
-        "sylvester" => Palette { a: [1.0, 0.85, 0.55], b: [1.0, 0.42, 0.2], eye: [0.55, 1.0, 0.45] },
-        "mishka" => Palette { a: [1.0, 0.86, 0.68], b: [0.74, 0.5, 0.32], eye: [1.0, 0.84, 0.3] },
+        "green" => Palette { a: [0.85, 1.0, 0.93], b: [0.2, 1.0, 0.6], eye: [0.78, 1.0, 0.35], halo: None },
+        "nooshie" => Palette { a: [0.95, 0.96, 1.0], b: [0.56, 0.6, 0.68], eye: [1.0, 0.56, 0.2], halo: None },
+        "sylvester" => Palette { a: [1.0, 0.85, 0.55], b: [1.0, 0.42, 0.2], eye: [0.55, 1.0, 0.45], halo: None },
+        "mishka" => Palette { a: [1.0, 0.86, 0.68], b: [0.74, 0.5, 0.32], eye: [1.0, 0.84, 0.3], halo: Some([1.0, 0.9, 0.62]) },
+        "mia" => Palette { a: [1.0, 0.95, 0.86], b: [0.8, 0.16, 0.22], eye: [1.0, 0.72, 0.22], halo: None },
         // the default, after the friend's cat Lucky: warm lamp light on top, the monitors' blue lower down, amber eyes
-        _ => Palette { a: [1.0, 0.7, 0.42], b: [0.35, 0.55, 1.0], eye: [0.95, 0.6, 0.24] },
+        _ => Palette { a: [1.0, 0.7, 0.42], b: [0.35, 0.55, 1.0], eye: [0.95, 0.6, 0.24], halo: None },
     }
 }
 
@@ -469,6 +478,55 @@ impl BlackCat {
         }
     }
 
+    /// Where the halo is (its centre and half width, in the pose's units): over
+    /// the head of the pose held, gliding there with the eyes in a change of pose
+    fn halo_at(moment: Moment) -> [f32; 3] {
+        match moment {
+            Moment::Still(cur) => POSES[cur].halo,
+            Moment::Changing { from, to, s } => {
+                let s = smooth(0.0, 1.0, s);
+                let (a, b) = (POSES[from].halo, POSES[to].halo);
+                [mix(a[0], b[0], s), mix(a[1], b[1], s), mix(a[2], b[2], s)]
+            }
+        }
+    }
+
+    /// A halo over the head: a thin ring of light seen from a little above, its
+    /// near side the brighter, a soft glint going slowly round it
+    fn light_halo(&mut self, moment: Moment, t: f64, colour: Rgb, bright: f32) {
+        let (cw, ch, at) = (self.g.cw, self.g.ch, self.at);
+        let [hx, hy, half] = Self::halo_at(moment);
+        let (x, y, a) = (at.x + hx * at.s, at.y + hy * at.s, half * at.s);
+        let b = a * HALO_FLAT;
+        // the ring is about a character thick
+        let thick = 0.5 * ch;
+        let reach = 3.0 * thick;
+        let (c0, c1) = (((x - a - reach) / cw).floor() as i32, ((x + a + reach) / cw).ceil() as i32);
+        let (r0, r1) = (((y - b - reach) / ch).floor() as i32, ((y + b + reach) / ch).ceil() as i32);
+        let breath = 0.92 + 0.08 * (t * 0.5).sin() as f32;
+        for r in r0..=r1 {
+            for c in c0..=c1 {
+                if c < 0 || r < 0 || c as usize >= self.g.cols || r as usize >= self.g.rows {
+                    continue;
+                }
+                let (u, v) = (((c as f32 + 0.5) * cw - x) / a, ((r as f32 + 0.5) * ch - y) / b);
+                let rho = u.hypot(v);
+                if rho < 1e-3 {
+                    continue;
+                }
+                // how far the cell is from the ring, CSS px
+                let d = (rho - 1.0) * rho / (u / a).hypot(v / b);
+                let ring = (-(d / thick).powi(2)).exp();
+                if ring < 0.01 {
+                    continue;
+                }
+                let glint = 0.5 + 0.5 * (v.atan2(u) as f64 - t * 0.25).cos() as f32;
+                let w = 0.9 * ring * (0.75 + 0.25 * v.clamp(-1.0, 1.0)) * (0.7 + 0.3 * glint) * breath * bright;
+                self.add(r as usize * self.g.cols + c as usize, w, colour);
+            }
+        }
+    }
+
     /// Where a waiting app's firefly is at scene time t: drifting slowly across
     /// the screen at about the height of the cat's head (in the pose's units,
     /// so on a tall screen it stays near the cat)
@@ -606,6 +664,9 @@ impl BlackCat {
         // the eyes follow the newest firefly
         let look_at = newest(apps).map_or(0.0, |i| ((self.firefly_at(i, t).0 - self.g.w / 2.0) / (self.g.w * 0.3)).clamp(-0.45, 0.45));
         self.light_eyes(moment, t, mix3(self.pal.eye, colour, glow), (1.5 + 0.8 * glow) * (1.0 + 0.5 * flash), glow, look_at);
+        if let Some(halo) = self.pal.halo {
+            self.light_halo(moment, t, halo, 1.0 + 0.9 * flash);
+        }
         self.light_ground(t, 1.0 + 0.9 * flash);
         self.light_fireflies(look);
         self.characters_and_glow(t);

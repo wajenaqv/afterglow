@@ -161,8 +161,8 @@ export const RINGS = {
 export const TAILLIGHT = { ink: [1.0, 0.149, 0.18], hot: [1.0, 0.804, 0.765] };
 
 // Cat (id blackcat): its rim light at the top of the cat (a) and at its feet (b), and
-// its eyes. Named after real cats (the owner's and friends'); lucky is the
-// default; green is the brand's
+// its eyes (and the halo of a cat that wears one). Named after real cats (the
+// owner's and friends'); lucky is the default; green is the brand's
 export const BLACKCAT = {
   // the default, after Lucky: warm lamp light on top, the monitors' blue lower down, amber eyes
   lucky: { a: [1, 0.7, 0.42], b: [0.35, 0.55, 1], eye: [0.95, 0.6, 0.24] },
@@ -170,8 +170,10 @@ export const BLACKCAT = {
   nooshie: { a: [0.95, 0.96, 1], b: [0.56, 0.6, 0.68], eye: [1, 0.56, 0.2] },
   // Sylvester: pale gold into orange, green eyes
   sylvester: { a: [1, 0.85, 0.55], b: [1, 0.42, 0.2], eye: [0.55, 1, 0.45] },
-  // Mishka: light brown, golden eyes
-  mishka: { a: [1, 0.86, 0.68], b: [0.74, 0.5, 0.32], eye: [1, 0.84, 0.3] },
+  // Mishka: light brown, golden eyes, and a halo of golden light over her ears
+  mishka: { a: [1, 0.86, 0.68], b: [0.74, 0.5, 0.32], eye: [1, 0.84, 0.3], halo: [1, 0.9, 0.62] },
+  // Mia: her cream bib on top, the wine red she was photographed against lower down, amber eyes
+  mia: { a: [1, 0.95, 0.86], b: [0.8, 0.16, 0.22], eye: [1, 0.72, 0.22] },
   green: { a: [0.85, 1, 0.93], b: [0.2, 1, 0.6], eye: [0.78, 1, 0.35] },
 };
 

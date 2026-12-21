@@ -131,6 +131,9 @@ pub struct Pose {
     pub shapes: fn(bool, f32) -> Vec<Shape>,
     /// how far its tail swings either way, radians at the tip (0: it doesn't)
     pub swing: f32,
+    /// where a halo floats, just over the ears: its centre and half width
+    /// (only a cat whose palette has one wears it)
+    pub halo: [f32; 3],
 }
 
 const fn eye(x: f32, y: f32, a: f32, b: f32, open: f32) -> Eye {
@@ -138,10 +141,10 @@ const fn eye(x: f32, y: f32, a: f32, b: f32, open: f32) -> Eye {
 }
 
 pub const POSES: [Pose; 4] = [
-    Pose { name: "sitting", eyes: [eye(432.0, 482.0, 50.0, 46.0, 1.0), eye(568.0, 482.0, 50.0, 46.0, 1.0)], shapes: sitting, swing: 0.16 },
-    Pose { name: "loaf", eyes: [eye(278.0, 728.0, 40.0, 36.0, 0.68), eye(278.0, 728.0, 40.0, 36.0, 0.0)], shapes: loaf, swing: 0.3 },
-    Pose { name: "asleep", eyes: [eye(296.0, 866.0, 36.0, 32.0, 0.0), eye(296.0, 866.0, 36.0, 32.0, 0.0)], shapes: asleep, swing: 0.22 },
-    Pose { name: "stretch", eyes: [eye(248.0, 758.0, 40.0, 34.0, 0.9), eye(248.0, 758.0, 40.0, 34.0, 0.0)], shapes: stretch, swing: 0.22 },
+    Pose { name: "sitting", eyes: [eye(432.0, 482.0, 50.0, 46.0, 1.0), eye(568.0, 482.0, 50.0, 46.0, 1.0)], shapes: sitting, swing: 0.16, halo: [500.0, 175.0, 120.0] },
+    Pose { name: "loaf", eyes: [eye(278.0, 728.0, 40.0, 36.0, 0.68), eye(278.0, 728.0, 40.0, 36.0, 0.0)], shapes: loaf, swing: 0.3, halo: [335.0, 450.0, 88.0] },
+    Pose { name: "asleep", eyes: [eye(296.0, 866.0, 36.0, 32.0, 0.0), eye(296.0, 866.0, 36.0, 32.0, 0.0)], shapes: asleep, swing: 0.22, halo: [320.0, 617.0, 82.0] },
+    Pose { name: "stretch", eyes: [eye(248.0, 758.0, 40.0, 34.0, 0.9), eye(248.0, 758.0, 40.0, 34.0, 0.0)], shapes: stretch, swing: 0.22, halo: [298.0, 510.0, 76.0] },
 ];
 
 /// Sitting, seen from the front
