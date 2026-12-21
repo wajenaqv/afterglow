@@ -133,15 +133,6 @@ export const MARBLE = {
 // (docs/ideas/satin-colours-mockup.html); wine is a choice
 export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
 
-// Black lacquer (id lacquer, docs/ideas/materials-mockup.html): the gold (and its
-// dim edge), the light's gloss, the lacquer's own faint colour (none: all three are
-// black) and the strokes' colour. Black & gold is the default (owner: only black &
-// gold, black & silver and AfterGlow green); green is the brand's
-export const LACQUER = {
-  natural: { gold: [1, 0.77, 0.36], deep: [0.55, 0.35, 0.086], refl: [1, 0.93, 0.84], base: [0, 0, 0], lac: [0.59, 0.46, 0.36] },
-  silver: { gold: [0.82, 0.88, 1], deep: [0.33, 0.37, 0.49], refl: [0.91, 0.93, 1], base: [0, 0, 0], lac: [0.47, 0.5, 0.59] },
-  green: { gold: [0.2, 1, 0.6], deep: [0.08, 0.43, 0.27], refl: [0.8, 1, 0.89], base: [0, 0, 0], lac: [0.24, 0.51, 0.39] },
-};
 delete SATIN.emerald; // it's satin's natural
 
 // Cat (id blackcat): its rim light at the top of the cat (a) and at its feet (b), and
