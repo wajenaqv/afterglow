@@ -51,14 +51,74 @@ pub fn lock_screen() -> bool {
 /// Windows keeps, per app, when it last started and stopped using the
 /// microphone and the camera (Settings → Privacy shows "in use" from it). An
 /// app using one now has a start time and no stop time.
+///
+/// That record can outlive the app: one that crashed or updated itself mid
+/// call keeps "no stop time" for good (an old Discord build, deleted months
+/// ago, held the screensaver back forever). So a desktop app counts only
+/// while a process of that exe is running.
 pub fn mic_or_camera_in_use() -> bool {
     const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+    let mut running: Option<Running> = None; // looked up once, and only if needed
     ["microphone", "webcam"].iter().any(|what| {
         let key = format!(r"{BASE}\{what}");
         // Store apps are listed straight under it, desktop apps under NonPackaged
         subkeys(&key).iter().any(|app| app != "NonPackaged" && in_use(&format!(r"{key}\{app}")))
-            || subkeys(&format!(r"{key}\NonPackaged")).iter().any(|app| in_use(&format!(r"{key}\NonPackaged\{app}")))
+            || subkeys(&format!(r"{key}\NonPackaged")).iter().any(|app| {
+                in_use(&format!(r"{key}\NonPackaged\{app}")) && running.get_or_insert_with(Running::now).has(&app.replace('#', r"\"))
+            })
     })
+}
+
+/// The exes running now: full paths (lowercase), and the bare file names of
+/// those whose path we may not read (an elevated or another user's process),
+/// which match by name so a real call there still counts.
+struct Running {
+    paths: Vec<String>,
+    unreadable: Vec<String>,
+}
+
+impl Running {
+    fn now() -> Running {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+        use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+        let mut out = Running { paths: Vec::new(), unreadable: Vec::new() };
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                // can't tell: trust the record, as before
+                out.unreadable.push("*".into());
+                return out;
+            };
+            let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+            while more {
+                let path = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID).ok().and_then(|process| {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+                    let _ = CloseHandle(process);
+                    ok.then(|| String::from_utf16_lossy(&buf[..len as usize]).to_lowercase())
+                });
+                match path {
+                    Some(p) => out.paths.push(p),
+                    None => {
+                        let n = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                        out.unreadable.push(String::from_utf16_lossy(&entry.szExeFile[..n]).to_lowercase());
+                    }
+                }
+                more = Process32NextW(snapshot, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+        }
+        out
+    }
+
+    /// A process of this exe (a full path) is running
+    fn has(&self, exe: &str) -> bool {
+        let exe = exe.to_lowercase();
+        let name = exe.rsplit('\\').next().unwrap_or(&exe);
+        self.paths.iter().any(|p| *p == exe) || self.unreadable.iter().any(|n| n == "*" || n == name)
+    }
 }
 
 fn in_use(key: &str) -> bool {
@@ -427,5 +487,25 @@ mod tests {
         println!("setting: {:?}", saver_setting());
         println!("policy sets it: {}", policy_sets_saver());
         println!("mic or camera in use: {}", mic_or_camera_in_use());
+    }
+
+    /// A record left by an exe that isn't running (deleted, crashed mid call)
+    /// doesn't count; a running one does, by path or, unreadable, by name
+    #[test]
+    fn running_exe_only() {
+        let running = Running { paths: vec![r"c:\apps\discord\app-2\discord.exe".into()], unreadable: vec!["zoom.exe".into()] };
+        assert!(running.has(r"C:\Apps\Discord\app-2\Discord.exe"));
+        assert!(!running.has(r"C:\Apps\Discord\app-1\Discord.exe"));
+        assert!(running.has(r"C:\Program Files\Zoom\Zoom.exe"));
+        assert!(!running.has(r"C:\Program Files\Teams\Teams.exe"));
+        let unsure = Running { paths: vec![], unreadable: vec!["*".into()] };
+        assert!(unsure.has(r"C:\Anything\app.exe"));
+    }
+
+    /// Running now, by this check: this test's own exe is
+    #[test]
+    fn running_now_has_this_test() {
+        let me = std::env::current_exe().unwrap();
+        assert!(Running::now().has(&me.to_string_lossy()));
     }
 }
