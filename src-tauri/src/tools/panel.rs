@@ -31,8 +31,8 @@ pub struct State {
     /// The tray icon was clicked here (None: opened by its key)
     at: Mutex<Option<(f64, f64)>>,
     closed: Mutex<Option<Instant>>,
-    /// It has had the focus, so losing it means a click elsewhere
-    focused: AtomicBool,
+    /// It's on the screen: losing the focus now means a click elsewhere
+    shown: AtomicBool,
 }
 
 pub fn toggle(app: &AppHandle, at: Option<(f64, f64)>) {
@@ -70,11 +70,13 @@ fn build(app: &AppHandle) {
         return open(app, *app.state::<Tools>().panel.at.lock().unwrap());
     }
     let theme = app.state::<crate::host::Host>().settings.lock().unwrap().theme.clone();
-    app.state::<Tools>().panel.focused.store(false, Ordering::SeqCst);
+    app.state::<Tools>().panel.shown.store(false, Ordering::SeqCst);
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("panel.html".into()))
         .title("AfterGlow tools")
         .inner_size(WIDTH, 420.0)
         .decorations(false)
+        // (it draws its own edge; Windows' shadow would count in its size)
+        .shadow(false)
         .resizable(false)
         .skip_taskbar(true)
         .always_on_top(true)
@@ -87,16 +89,32 @@ fn build(app: &AppHandle) {
     tray::BUILDING.store(false, Ordering::SeqCst);
     match built {
         Ok(window) => {
+            crate::webviews::ends_with_us(&window);
             let app = app.clone();
             window.on_window_event(move |event| match event {
-                tauri::WindowEvent::Focused(true) => app.state::<Tools>().panel.focused.store(true, Ordering::SeqCst),
-                tauri::WindowEvent::Focused(false) if app.state::<Tools>().panel.focused.load(Ordering::SeqCst) => close(&app),
+                tauri::WindowEvent::Focused(false) if app.state::<Tools>().panel.shown.load(Ordering::SeqCst) => left(&app),
                 tauri::WindowEvent::Destroyed => colour::forget(&app),
                 _ => {}
             });
         }
-        Err(e) => crate::alog!("afterglow: could not open the tools panel: {e}"),
+        Err(e) => {
+            crate::alog!("afterglow: could not open the tools panel: {e}");
+            // (a click should never do nothing)
+            tray::show_settings_soon(app, "tools");
+        }
     }
+}
+
+/// It lost the focus: shut it, unless the focus only went from the window to
+/// the page inside it
+fn left(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(80));
+        if app.get_webview_window(LABEL).is_some_and(|w| !w.is_focused().unwrap_or(false)) {
+            close(&app);
+        }
+    });
 }
 
 pub fn close(app: &AppHandle) {
@@ -133,6 +151,8 @@ pub fn panel_fit(app: AppHandle, height: f64) {
     if !window.is_visible().unwrap_or(true) {
         let _ = window.show();
         let _ = window.set_focus();
+        // (from here on: while it's made it gets the focus and loses it again)
+        app.state::<Tools>().panel.shown.store(true, Ordering::SeqCst);
     }
 }
 

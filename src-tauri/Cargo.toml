@@ -37,6 +37,8 @@ tauri-plugin-global-shortcut = "2"
 [target.'cfg(windows)'.dependencies]
 # wallpapers drawn natively (wgpu) instead of in a webview: see src/nativewall.rs
 afterglow-native = { path = "../native" }
+# (the one Tauri uses: webviews.rs asks a window for its browser)
+webview2-com = "0.39"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

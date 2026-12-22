@@ -10,7 +10,7 @@ const DEFAULTS = {
   find: { when: "both", look: "rings", colour: "green", size: "medium", over: true },
   focus: { minutes: 25, rest: 5, long: true, shows: "edge", companion: "decode", glow: true, pet: "headphones", hold: true, awake: true, key: "Ctrl+Alt+KeyF" },
   icons: { back: "rest", rest_ms: 500, key: "Ctrl+Alt+KeyD", drag: true, again: 30 },
-  monitors: { together: false, modes: ["day", "night", "game", "reading"].map((name, i) => ({ name, level: [70, 30, 90, 50][i], kelvin: 6500, each: {} })), mode: "", night: "sun", from: 22, to: 7, night_level: 30, warm: true, fade: 60, line: true, veil: false, brighter: "Ctrl+Alt+ArrowUp", dimmer: "Ctrl+Alt+ArrowDown" },
+  monitors: { together: false, modes: ["day", "night", "game", "reading"].map((name, i) => ({ name, level: [70, 30, 90, 50][i], kelvin: 6500, each: {} })), mode: "", night: "off", from: 22, to: 7, night_level: 30, warm: true, fade: 60, line: true, veil: false, brighter: "Ctrl+Alt+ArrowUp", dimmer: "Ctrl+Alt+ArrowDown" },
   tests: { on: "all" },
   sound: {
     outs: [["phones", "Headphones (USB Audio Device)", "headphones"], ["desk", "Speakers (Realtek Audio)", "desk speakers"], ["tv", "LG TV (NVIDIA High Definition Audio)", "lg tv"]].map(([id, system, name]) => ({ id, system, name, hidden: false })),
@@ -62,7 +62,7 @@ export function toolsStandIn(cmd, a, s, save) {
   switch (cmd) {
     case "tools_state": {
       const bar = [live.round && `focus ${left(live.round)}`, live.timer && `${live.timer.name || "timer"} ${focus().timer.left}`].filter(Boolean).join(" · ");
-      return { list: IDS.map((id) => ({ id, on: isOn(id), changes: CHANGES.includes(id), cannot: null, text: isOn(id) ? word(id)[0] : "", live: isOn(id) && word(id)[1] })), bar, panel_key: t.panel_key ?? "Ctrl+Alt+Space", mac: false };
+      return { list: IDS.map((id) => ({ id, on: isOn(id), changes: CHANGES.includes(id), cannot: null, text: isOn(id) ? word(id)[0] : "", live: isOn(id) && word(id)[1] })), bar, panel_key: t.panel_key ?? "Ctrl+Alt+KeyT", mac: false };
     }
     case "tool_state":
       return structuredClone({ id: a.id, on: isOn(a.id), changes: CHANGES.includes(a.id), cannot: null, prefs: DEFAULTS[a.id] && prefs(a.id), now: state[a.id]?.() ?? null, taken: [] });

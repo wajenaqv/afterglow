@@ -657,6 +657,7 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
     BUILDING.store(false, Ordering::SeqCst);
     match built {
         Ok(window) => {
+            crate::webviews::ends_with_us(&window);
             // Windows: the taskbar button needs the big icon too
             #[cfg(windows)]
             crate::platform::set_taskbar_icon(&window);

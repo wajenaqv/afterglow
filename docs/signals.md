@@ -39,6 +39,8 @@ For buttons such as a Stream Deck's: POST to `/command` instead.
 | `{"do":"pause"}`, `{"do":"resume"}`, `{"do":"toggle-pause"}` | the Pause switch |
 | `{"do":"next"}`, `{"do":"previous"}` | another wallpaper, from the rotation's list (all of them when none are picked) |
 | `{"do":"wallpaper","id":"sakura"}` | one wallpaper |
+| `{"do":"panel"}` | the tools panel, open or shut |
+| `{"do":"tool","id":"focus 25"}` | anything you can type in the tools panel: `timer 4 tea`, `stop`, `dim 40`, `sound headphones`, `awake 1 hour`, `icons`, … Only for tools that are on |
 
 ## Jobs
 

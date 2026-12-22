@@ -277,11 +277,17 @@ pub fn tool(app: &AppHandle, on: bool) {
     tray::sync(app);
 }
 
-/// The sidebar's word: how long it has been awake ("12 min", "1 h 05")
+/// The sidebar's word: how long it has been awake ("on" at first, "12 min", "1 h 05")
 pub fn word(app: &AppHandle) -> String {
     let now = app.state::<Keeper>().now.lock().unwrap().clone();
     let Some(m) = now.since.and_then(|t| SystemTime::now().duration_since(t).ok()).map(|d| d.as_secs() / 60) else { return String::new() };
-    if m < 60 { format!("{m} min") } else { format!("{} h {:02}", m / 60, m % 60) }
+    if m == 0 {
+        "on".into()
+    } else if m < 60 {
+        format!("{m} min")
+    } else {
+        format!("{} h {:02}", m / 60, m % 60)
+    }
 }
 
 // ---- Settings → awake ----

@@ -90,7 +90,7 @@ export function startTools({ invoke, inApp }) {
     });
     paint(
       $("#tools-list"),
-      `<ul class="t-tools">${rows.join("")}</ul><div class="t-group"><h3 class="sub">the tools panel</h3><div class="t-row"><div class="t-l">open it anywhere<small>or click AfterGlow's icon ${list.mac ? "in the menu bar and choose Tools" : "by the clock"}. Only the tools that are on are in it, with a timer${list.mac ? "" : " and a colour picker"}</small></div><div class="t-c">${keyField("panel", list.panel_key, keys.now)}</div></div></div><p class="hint t-note" role="status">${esc(note)}</p>`,
+      `<ul class="t-tools">${rows.join("")}</ul><div class="t-group"><h3 class="sub">the tools panel</h3><div class="t-row"><div class="t-l">open it anywhere<small>or click AfterGlow's icon ${list.mac ? "in the menu bar and choose Tools" : "by the clock"}. Only the tools that are on are in it, with a timer${list.mac ? "" : " and a colour picker"}</small></div><div class="t-c">${keyField("panel", list.panel_key, keys.now, list.panel_taken)}</div></div></div><p class="hint t-note" role="status">${esc(note)}</p>`,
     );
   }
 

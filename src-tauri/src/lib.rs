@@ -61,6 +61,7 @@ mod syswall;
 mod signals;
 mod tools;
 mod tray;
+mod webviews;
 mod updates;
 mod winstate;
 

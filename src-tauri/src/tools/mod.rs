@@ -83,7 +83,7 @@ pub const IDS: &[&str] = &["align", "awake", "find", "focus", "icons", "monitors
 /// The ones that change something on the computer itself
 const CHANGES: &[&str] = &["align", "awake", "icons", "monitors", "sound"];
 /// The key that opens the panel, unless another is chosen
-const PANEL_KEY: &str = "Ctrl+Alt+Space";
+const PANEL_KEY: &str = "Ctrl+Alt+KeyT";
 
 /// Saved in settings.json (`tools`)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -292,7 +292,7 @@ pub fn tools_state(app: AppHandle) -> Value {
             json!({ "id": id, "on": p.is_on(id), "changes": CHANGES.contains(id), "cannot": why_not(id), "text": text, "live": live })
         })
         .collect();
-    json!({ "list": list, "bar": focus::bar(&app), "panel_key": p.panel_key, "mac": cfg!(target_os = "macos") })
+    json!({ "list": list, "bar": focus::bar(&app), "panel_key": p.panel_key, "panel_taken": crate::shortcuts::taken(&app).contains(&"panel"), "mac": cfg!(target_os = "macos") })
 }
 
 /// One tool's page: its settings, and how it is now

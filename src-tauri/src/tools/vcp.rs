@@ -7,6 +7,7 @@ pub const CONTRAST: u8 = 0x12;
 pub const COLOUR: u8 = 0x14;
 pub const VOLUME: u8 = 0x62;
 pub const INPUT: u8 = 0x60;
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const SETTABLE: &[u8] = &[BRIGHTNESS, CONTRAST, COLOUR, VOLUME, INPUT];
 
 /// One of Windows' monitors, before talking to it

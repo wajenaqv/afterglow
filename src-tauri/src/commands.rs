@@ -4,6 +4,7 @@
 //   {"do":"pause"}   {"do":"resume"}   {"do":"toggle-pause"}
 //   {"do":"next"}    {"do":"previous"} {"do":"wallpaper","id":"sakura"}
 //   {"do":"screensaver"}
+//   {"do":"panel"}   the tools panel, open or shut
 //   {"do":"tool","id":"focus 25"}   anything the tools panel takes (tools/line.rs)
 //
 // next and previous go through the rotation's list (every wallpaper when it
@@ -41,10 +42,11 @@ pub fn handle(app: &AppHandle, cmd: Command) -> Result<(), String> {
         "screensaver" => {
             crate::screensaver::start(app, crate::screensaver::By::Hand)?
         }
+        "panel" => crate::tools::panel::toggle(app, None),
         "tool" => {
             crate::tools::line::run(app, &cmd.id.unwrap_or_default())?;
         }
-        _ => return Err("do: pause, resume, toggle-pause, next, previous, wallpaper (with id), screensaver or tool (with id)".into()),
+        _ => return Err("do: pause, resume, toggle-pause, next, previous, wallpaper (with id), screensaver, panel or tool (with id)".into()),
     }
     crate::alog!("afterglow: command {}", cmd.action);
     Ok(())

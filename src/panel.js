@@ -53,7 +53,7 @@ function tools() {
     const moved = s.sound.rules.filter((r) => r.running && r.plugged && r.out !== s.sound.main);
     if (moved.length) out.push(line("", moved.slice(0, 3).map((r) => `<small>${esc(r.name)} → ${esc(name(r.out))}</small>`).join("")));
   }
-  if (s.awake) out.push(line("awake", [["off", "awake off", "off"], ["1 hour", "awake 1 hour", "60"], ["until off", "awake", "on"]].map(([w, l, v]) => run(w, l, s.awake.choice === v)).join("") + (s.awake.word ? `<small>${esc(s.awake.word)} so far</small>` : "")));
+  if (s.awake) out.push(line("awake", [["off", "awake off", "off"], ["1 hour", "awake 1 hour", "60"], ["until off", "awake", "on"]].map(([w, l, v]) => run(w, l, s.awake.choice === v)).join("") + (s.awake.word ? `<small>${s.awake.word === "on" ? "on now" : `${esc(s.awake.word)} so far`}</small>` : "")));
   if (s.icons !== null) out.push(line("icons", run(`[${s.icons ? "x" : " "}] showing`, "icons", s.icons)));
   if (s.colours) {
     out.push(line("colour", run("pick from screen", "pick") + s.colours.map((c) => `<button type="button" class="dot" data-take="${esc(c)}" style="background:${esc(c)}" aria-label="copy ${esc(c)}" title="${esc(c)}"></button>`).join("")));

@@ -38,7 +38,8 @@ export default {
         {
           l: "add an app",
           s: "from what's playing now, or by name (as Task Manager has it: chrome.exe)",
-          c: free.slice(0, 4).map((a) => `<button type="button" data-add="${esc(a.app)}" data-cmd="add-app">+ ${esc(a.name)}</button>`).join("") + `<input type="text" class="t-type" data-addname placeholder="name" maxlength="60" spellcheck="false" autocomplete="off" aria-label="an app's name" /><button type="button" data-addtyped data-cmd="add-app">+ add</button>`,
+          c: free.slice(0, 5).map((a) => `<button type="button" data-add="${esc(a.app)}" data-cmd="add-app">+ ${esc(a.name)}</button>`).join("") + `<input type="text" class="t-type" data-addname placeholder="name" maxlength="60" spellcheck="false" autocomplete="off" aria-label="an app's name" /><button type="button" data-addtyped data-cmd="add-app">+ add</button>`,
+          wide: true,
           off: !p.outs.length,
         },
       ]) +

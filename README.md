@@ -99,6 +99,7 @@ Switch it on in **Settings → screensaver**. It shows your own screens through 
 - **Stills**: save any wallpaper as a PNG at your screen's size
 - **Frame rate** and rendering, to suit your machine
 - **OLED care**: an option that lowers the risk of burn-in
+- **Tools**, each switched on by itself: focus rounds and a timer, your monitors' brightness, where sound plays, a cursor you can't lose, hidden desktop icons, screen tests and more. Click AfterGlow's icon by the clock (on a Mac: Tools in its menu)
 
 <p align="center"><img src="assets/readme/settings-0.3-wide.png" alt="AfterGlow Settings on the wallpaper page: favourites first, every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clock; the sidebar lists wallpaper, screensaver, corners, edge, apps, agents, awake and jobs" width="100%"></p>
 

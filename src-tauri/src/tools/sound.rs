@@ -93,6 +93,7 @@ impl Prefs {
     fn out(&self, id: &str) -> Option<&Out> {
         self.outs.iter().find(|o| o.id == id)
     }
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn rule(&self, program: &str) -> Option<&Rule> {
         self.rules.iter().find(|r| r.app.eq_ignore_ascii_case(program))
     }
@@ -286,6 +287,7 @@ fn rules(app: &AppHandle, on: bool) {
 #[cfg(not(windows))]
 fn rules(_app: &AppHandle, _on: bool) {}
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn say_trouble(app: &AppHandle, trouble: Option<String>) {
     let tools = tool(app);
     let mut seen = tools.sound.seen.lock().unwrap();

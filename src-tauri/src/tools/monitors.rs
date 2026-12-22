@@ -17,7 +17,7 @@
 // switched on; when AfterGlow quits at night, its day level.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Receiver, Sender, channel};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -100,7 +100,7 @@ impl Default for Prefs {
             together: false,
             modes: vec![mode("day", 70, 6500), mode("night", 30, 4000), mode("game", 90, 6500), mode("reading", 50, 5000)],
             mode: String::new(),
-            night: "sun".into(),
+            night: "off".into(),
             from: 22,
             to: 7,
             night_level: 30,
@@ -378,6 +378,9 @@ fn look(app: &AppHandle) {
     super::changed(app);
 }
 
+/// How often a monitor that didn't answer is asked again
+const ASK_AGAIN: Duration = Duration::from_secs(20);
+
 /// One monitor's own thread. Ends when its orders do (the monitor is gone or
 /// the tool is off).
 fn worker(app: &AppHandle, found: &Found, orders: Receiver<Order>) {
@@ -385,6 +388,18 @@ fn worker(app: &AppHandle, found: &Found, orders: Receiver<Order>) {
     let read = |codes: &[u8]| -> BTreeMap<u8, vcp::Value> {
         let Some(line) = &line else { return BTreeMap::new() };
         codes.iter().filter_map(|c| Some((*c, line.get(*c, 3)?))).collect()
+    };
+    // what it is and has, once it answers
+    let meet = |mut values: BTreeMap<u8, vcp::Value>| {
+        values.append(&mut read(&[CONTRAST, COLOUR, VOLUME, INPUT]));
+        first_answer(app, found, true, values);
+        let caps = line.as_ref().and_then(Line::capabilities);
+        with_mon(app, &found.key, |m| {
+            m.colours = if m.values.contains_key(&COLOUR) { vcp::colours(found.model(), caps.as_deref()) } else { vec![] };
+            m.inputs = vcp::inputs(found.model(), caps.as_deref());
+        });
+        nudge(app);
+        super::changed(app);
     };
     // does it answer at all? (a sleeping one may need a moment)
     let mut values = read(&[BRIGHTNESS]);
@@ -395,26 +410,39 @@ fn worker(app: &AppHandle, found: &Found, orders: Receiver<Order>) {
         std::thread::sleep(Duration::from_millis(400));
         values = read(&[BRIGHTNESS]);
     }
-    let answers = !values.is_empty();
+    let mut answers = !values.is_empty();
     if answers {
-        values.append(&mut read(&[CONTRAST, COLOUR, VOLUME, INPUT]));
-    }
-    first_answer(app, found, answers, values);
-    if !answers {
+        meet(values);
+    } else {
+        first_answer(app, found, false, values);
         crate::alog!("afterglow: monitors: {} doesn't answer: only the veil", found.model());
+        nudge(app);
+        super::changed(app);
     }
-    let caps = if answers { line.as_ref().and_then(Line::capabilities) } else { None };
-    with_mon(app, &found.key, |m| {
-        if answers {
-            m.colours = if m.values.contains_key(&COLOUR) { vcp::colours(found.model(), caps.as_deref()) } else { vec![] };
-            m.inputs = vcp::inputs(found.model(), caps.as_deref());
-        }
-    });
-    nudge(app);
-    super::changed(app);
 
     let mut next: Option<Order> = None;
-    while let Some(order) = next.take().or_else(|| orders.recv().ok()) {
+    loop {
+        let order = match next.take() {
+            Some(order) => order,
+            None if answers => match orders.recv() {
+                Ok(order) => order,
+                Err(_) => return,
+            },
+            // it may only be asleep, or just switched on: ask again now and then
+            None => match orders.recv_timeout(ASK_AGAIN) {
+                Ok(order) => order,
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    let values = read(&[BRIGHTNESS]);
+                    if !values.is_empty() {
+                        crate::alog!("afterglow: monitors: {} answers now", found.model());
+                        answers = true;
+                        meet(values);
+                    }
+                    continue;
+                }
+            },
+        };
         match order {
             Order::Set(code, value) => {
                 // a slider being dragged sends many: only the last of a run counts

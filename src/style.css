@@ -2938,6 +2938,10 @@ button.t-switch:hover:not(:disabled) {
 .t-row.wide {
   grid-template-columns: minmax(0, 1fr);
 }
+.t-row.wide .t-c {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
 .t-row.t-sub {
   min-height: 38px;
   margin-left: 2ch;
@@ -3016,6 +3020,7 @@ input.t-name {
   font: inherit;
 }
 input.t-name {
+  width: 25ch;
   padding: 0;
   border: 0;
   border-bottom: 1px dashed color-mix(in srgb, var(--dim) 60%, var(--bg));

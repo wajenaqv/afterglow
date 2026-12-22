@@ -31,6 +31,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tiny_http",
  "ureq",
+ "webview2-com",
  "windows 0.61.3",
 ]
 
