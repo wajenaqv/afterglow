@@ -265,6 +265,33 @@ export const FLOCK = {
   green: { shade: C(14, 92, 66), sun: C(51, 255, 153), hot: C(214, 255, 234), dusk: C(40, 200, 120), sky: C(16, 84, 62) },
 };
 
+// Manta: its body, its wingtips, and the light that runs along its wings
+export const MANTA = {
+  natural: { body: C(120, 100, 255), tip: C(80, 215, 255), run: C(190, 240, 255) },
+  cool: { body: C(50, 110, 255), tip: C(90, 235, 255), run: C(210, 245, 255) },
+  warm: { body: C(255, 90, 110), tip: C(255, 180, 90), run: C(255, 230, 180) },
+  grey: { body: C(130, 136, 152), tip: C(205, 210, 222), run: C(250, 250, 255) },
+  green: { body: C(0, 150, 110), tip: C(51, 255, 153), run: C(205, 255, 230) },
+};
+
+// Galaxy: its core, the warm light round it, the arms, their far ends, and the clusters of new stars
+export const GALAXY = {
+  natural: { core: C(255, 214, 160), warm: C(255, 128, 120), arm: C(150, 120, 255), far: C(76, 130, 255), knot: C(255, 105, 180) },
+  cool: { core: C(235, 246, 255), warm: C(130, 190, 255), arm: C(70, 130, 255), far: C(40, 190, 235), knot: C(150, 245, 255) },
+  warm: { core: C(255, 236, 184), warm: C(255, 172, 80), arm: C(255, 104, 60), far: C(205, 50, 80), knot: C(255, 205, 120) },
+  grey: { core: C(252, 252, 255), warm: C(205, 209, 220), arm: C(160, 166, 182), far: C(112, 120, 140), knot: C(245, 247, 255) },
+  green: { core: C(230, 255, 242), warm: C(120, 255, 190), arm: C(40, 215, 135), far: C(0, 140, 110), knot: C(190, 255, 224) },
+};
+
+// Star: the smouldering depths of its face, its edge, the hottest light, and its own arches
+export const STAR = {
+  natural: { deep: C(205, 28, 40), edge: C(255, 108, 34), hot: C(255, 208, 124), loop: C(255, 84, 58) },
+  cool: { deep: C(30, 60, 190), edge: C(80, 160, 255), hot: C(215, 240, 255), loop: C(120, 130, 255) },
+  warm: { deep: C(170, 70, 10), edge: C(255, 180, 60), hot: C(255, 238, 190), loop: C(255, 150, 50) },
+  grey: { deep: C(90, 94, 106), edge: C(190, 195, 208), hot: C(250, 250, 255), loop: C(170, 176, 192) },
+  green: { deep: C(0, 100, 66), edge: C(51, 230, 145), hot: C(210, 255, 232), loop: C(30, 200, 140) },
+};
+
 // Attractor and silk: two hues each runs between (and silk's light from behind)
 export const ATTRACTOR = {
   natural: { a: C(70, 115, 255), b: C(255, 75, 165) },

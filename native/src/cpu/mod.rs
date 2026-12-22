@@ -10,12 +10,14 @@
 //!   wash     the blurred colour wash behind characters, at cell size, scaled up
 //!   points   additive points of light: into cells, or as soft round blooms
 //!   lines    additive anti-aliased line segments
+//!   air      soft light behind characters, and the two put together
 //!   blit     pictures (the overlay's) laid over a frame
 //!
 //! The work on whole pictures is split into bands of rows, one per thread
 //! (`in_bands`): plain std threads, kept alive between frames by the thread
 //! that draws and ended with it (`pool`).
 
+pub mod air;
 pub mod blit;
 pub mod pool;
 pub mod cells;

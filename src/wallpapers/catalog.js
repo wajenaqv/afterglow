@@ -73,6 +73,13 @@ export const DETAILS = {
     flash: "The rings brighten.",
     hover: "None.",
   },
+  manta: {
+    about: "One manta ray gliding through dark water, see-through and glowing like the jellyfish. Its wide wings beat very slowly, light running out along them with each beat, and the wingtips leave a trail of sparks.",
+    message: "The app's colour spreads from its heart out along both wings, then fades.",
+    waiting: "Each app lights a stretch of a wing's front edge in its colour, moving with the beat. Rest your cursor on it for a moment to mark it seen: the wing goes back to its own light.",
+    flash: "The whole manta brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   undersea: {
     about: "Looking up at the sea's surface from just under it: sky through the ripples, the sun broken into glitter, a net of light dancing overhead and shafts of light reaching down into the dark.",
     message: "A ring of ripples spreads on the surface, lit in the app's colour.",
@@ -192,6 +199,20 @@ export const DETAILS = {
     flash: "The whole planet brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  galaxy: {
+    about: "One spiral galaxy made of specks of light, tilted and turning slowly. Its arms wind out from a warm core, combed into fine threads, with dark dust along their inner edges and clusters of new stars strung along them. Stars nearer the middle go round faster, lighting up as they pass through an arm.",
+    message: "The app's colour runs outward from the core through the arms, then fades.",
+    waiting: "Each app lights a stretch of one arm in its colour, turning with the galaxy. Rest your cursor on it for a moment to mark it seen: the arm goes back to its own light.",
+    flash: "The whole galaxy brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
+  star: {
+    about: "One star up close, so large that only its curve shows, rising from the bottom of the screen into the black. Its edge burns, its face smoulders in fine threads, thin rays stream off it, and now and then a row of fine arches rises from the edge, glows and sinks back.",
+    message: "Arches in the app's colour rise from the edge, and the colour spreads along it from their feet, then they sink.",
+    waiting: "Each app raises a row of arches in its colour, which after a minute settles into a glow on the edge. Rest your cursor on it for a moment to mark it seen, and it fades.",
+    flash: "The whole star brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   worldmap: {
     about: "The world at night, drawn from NASA's pictures of the Earth's lights: every lit place a character, the big cities points of white. The lights follow each place's own evening, coming on as its night falls and thinning to specks by day, or they can all stay on. A wide screen shows the whole world; a tall one, the part of it round your time zone.",
     message: "The app's colour spreads out from a big city through the lights round it, then goes out light by light.",
@@ -290,6 +311,14 @@ export const WALLPAPERS = [
     about: "One big jellyfish, pulsing where it floats.",
     tag: "creatures",
     options: [PALETTE, { key: "hue", label: "colour", choices: [["", "random"], ...Array.from({ length: 6 }, (_, i) => [String(i + 1), String(i + 1)])], hues: true }, SPECKS, SCRAMBLE],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "manta",
+    name: "manta",
+    about: "A glowing manta ray, its wings beating slowly.",
+    tag: "creatures",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -397,6 +426,22 @@ export const WALLPAPERS = [
       { key: "rings", label: "rings", choices: [["", "rings"], ["0", "no rings"]] },
       { key: "tint", label: "palette", choices: [["", "natural"], ["cool", "ice"], ["warm", "ember"], ["grey", "grey"], ["green", "AfterGlow green"]] },
     ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "galaxy",
+    name: "galaxy",
+    about: "A spiral galaxy of glowing specks, slowly turning.",
+    tag: "sky",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "star",
+    name: "star",
+    about: "The burning curve of a star, seen up close.",
+    tag: "sky",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
