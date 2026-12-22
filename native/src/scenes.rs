@@ -31,6 +31,7 @@ mod glow;
 mod impossible;
 mod jellyfish;
 mod magnet;
+mod murmuration;
 mod night;
 mod paws;
 mod points;
@@ -179,6 +180,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "currents", fps: 20, make: currents::currents, cpu: Some(Cpu { make: currents::currents_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "magnet", fps: 20, make: magnet::magnet, cpu: Some(Cpu { make: magnet::magnet_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "sakura", fps: 20, make: sakura::sakura, cpu: Some(Cpu { make: sakura::sakura_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "murmuration", fps: 30, make: murmuration::murmuration, cpu: Some(Cpu { make: murmuration::murmuration_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "constellation", fps: 15, make: constellation::constellation, cpu: Some(Cpu { make: constellation::constellation_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "eventhorizon", fps: 20, make: eventhorizon::eventhorizon, cpu: Some(Cpu { make: eventhorizon::eventhorizon_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15, slowed: false, by_look: Some(black_hole_cpu_rate) }) },

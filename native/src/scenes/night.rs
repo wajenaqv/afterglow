@@ -26,11 +26,11 @@ pub struct Flags {
     pub fill: bool,
 }
 
-fn consts(flags: Flags, bytes: bool) -> String {
+pub(super) fn consts(flags: Flags, bytes: bool) -> String {
     format!("const DIRECT = {};\nconst BYTES = {};\nconst SOFT = {};\nconst CRT = {};\n", flags.direct, bytes, flags.soft, flags.crt)
 }
 
-const LIGHT_PASS: &str = "
+pub(super) const LIGHT_PASS: &str = "
 @fragment
 fn fs_light(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let c = vec2i(pos.xy);

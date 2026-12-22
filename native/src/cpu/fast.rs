@@ -45,6 +45,18 @@ pub fn cos(x: f32) -> f32 {
     flip_if_odd(-sin_near(less_turns(x, k) - FRAC_PI_2), k)
 }
 
+/// e^x for many numbers at once, for x between -80 and 80 (worst error about
+/// 3 parts in a million): 2^k as a float's exponent bits, times a polynomial
+/// for what is left
+#[inline(always)]
+pub fn exp(x: f32) -> f32 {
+    let x = x.clamp(-80.0, 80.0) * std::f32::consts::LOG2_E;
+    let k = round(x);
+    let r = (x - k) * std::f32::consts::LN_2;
+    let p = 1.0 + r * (1.0 + r * (0.5 + r * (1.666_666_7e-1 + r * (4.166_666_6e-2 + r * 8.333_333e-3))));
+    p * f32::from_bits(((k as i32 + 127) as u32) << 23)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -56,5 +68,14 @@ mod tests {
             x += 0.000_37;
         }
         assert!(worst < 5e-7, "{worst}");
+    }
+
+    #[test]
+    fn matches_the_library_exp() {
+        let mut x = -30.0f32;
+        while x < 10.0 {
+            assert!((super::exp(x) / x.exp() - 1.0).abs() < 1e-5, "{x}");
+            x += 0.003;
+        }
     }
 }

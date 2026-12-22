@@ -150,6 +150,13 @@ export const DETAILS = {
     flash: "Every light behind the glass brightens.",
     hover: "None: the cursor only marks waiting apps as seen.",
   },
+  murmuration: {
+    about: "Thousands of starlings at dusk, flying as one shape that folds, stretches and pours over a low line of trees. The sun has just gone behind the trees and lights the flock from there, so each fold shades the next.",
+    message: "The app's colour ripples out through the flock from one bird, then fades.",
+    waiting: "Each app keeps a knot of birds lit in its colour. Rest your cursor on it for a moment to mark it seen, and it scatters into the flock.",
+    flash: "Every bird lights up.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   rings: {
     about: "Four overlapping rings in a row, drawn in small strokes of light lying along each line, with a soft glow round them that thins into specks. Every few seconds a leaning band of light passes slowly over them from left to right.",
     message: "A wash of the app's colour passes over the rings from left to right, then fades.",
@@ -443,6 +450,15 @@ export const WALLPAPERS = [
     reacts: ["pulse", "flash"],
   },
   {
+    id: "blackcat",
+    name: "cat",
+    about: "A cat, seen only by the light on its fur and its glowing eyes.",
+    tag: "creatures",
+    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["mia", "Mia"], ["green", "AfterGlow green"]] },
+      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
     id: "sakura",
     name: "sakura",
     about: "A cherry branch at night, petals on the wind.",
@@ -454,12 +470,11 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
-    id: "blackcat",
-    name: "cat",
-    about: "A cat, seen only by the light on its fur and its glowing eyes.",
-    tag: "creatures",
-    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["mia", "Mia"], ["green", "AfterGlow green"]] },
-      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
+    id: "murmuration",
+    name: "murmuration",
+    about: "A great flock of starlings folding across the dusk.",
+    tag: "nature",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

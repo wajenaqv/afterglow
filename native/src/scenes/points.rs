@@ -90,13 +90,19 @@ enum Draws {
     Cpu { vs: Vertex, cells: Vec<[f32; 3]>, grid: Grid, carry: Option<Carried> },
 }
 
-/// The graphics card's side: the points' pipeline and the texture their light adds up in
+/// The graphics card's side: the points' light, and the passes that turn it into characters
 struct GpuPoints {
     layers: Layers,
+    light: PointLight,
+}
+
+/// Points drawn on the graphics card: their pipeline and the texture their
+/// light adds up in, one texel a cell (the murmuration turns it into its own picture)
+pub struct PointLight {
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
     numbers: wgpu::Buffer,
-    acc: wgpu::TextureView,
+    pub acc: wgpu::TextureView,
 }
 
 impl Points {
@@ -155,6 +161,20 @@ impl Points {
 
 impl GpuPoints {
     fn new(gpu: &Gpu, to: Target, name: &str, flags: Flags, vs: &str, dims: Dims, most: usize) -> GpuPoints {
+        let light = PointLight::new(gpu, name, vs, dims, most);
+        let layers = night::lit(gpu, to, name, FINE, GLYPHS, flags, include_str!("../pointsink.wgsl"), vec![light.acc.clone()], &[(3, 1)]);
+        GpuPoints { layers, light }
+    }
+
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f32, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)], i: Ink) {
+        self.light.add(gpu, first, draws);
+        self.layers.draw(gpu, target, t, 0.0, 0.0, &[[i.w, i.k, i.e, i.g], [i.speck, i.white, 0.0, 0.0]]);
+    }
+}
+
+impl PointLight {
+    /// `vs`: the scene's vertex shader (`vs_point`); `most`: how many draws a frame at most
+    pub fn new(gpu: &Gpu, name: &str, vs: &str, dims: Dims, most: usize) -> PointLight {
         let acc = gpu
             .device
             .create_texture(&wgpu::TextureDescriptor {
@@ -168,7 +188,6 @@ impl GpuPoints {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        let layers = night::lit(gpu, to, name, FINE, GLYPHS, flags, include_str!("../pointsink.wgsl"), vec![acc.clone()], &[(3, 1)]);
         let module = shader(gpu, name, &[include_str!("../common.wgsl"), include_str!("../points.wgsl"), vs]);
         let numbers = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("points numbers"), size: (SLOT * most) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         // one block of numbers, read at a different place for each draw (a "dynamic offset")
@@ -201,10 +220,11 @@ impl GpuPoints {
             multiview_mask: None,
             cache: None,
         });
-        GpuPoints { layers, pipeline, bind, numbers, acc }
+        PointLight { pipeline, bind, numbers, acc }
     }
 
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, t: f32, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)], i: Ink) {
+    /// Every draw's points into `acc`, from black (`first`: x[0], a cell's size and the grid)
+    pub fn add(&self, gpu: &Gpu, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)]) {
         let mut block = vec![0f32; SLOT / 4 * draws.len()];
         for (k, (_, x)) in draws.iter().enumerate() {
             let at = k * SLOT / 4;
@@ -235,7 +255,6 @@ impl GpuPoints {
             }
         }
         gpu.queue.submit([encoder.finish()]);
-        self.layers.draw(gpu, target, t, 0.0, 0.0, &[[i.w, i.k, i.e, i.g], [i.speck, i.white, 0.0, 0.0]]);
     }
 }
 
@@ -323,8 +342,14 @@ fn add_up(vs: Vertex, carry: Option<&mut Carried>, cells: &mut Vec<[f32; 3]>, fi
     }
 }
 
+/// Points on the CPU for a scene that turns their light into its own picture:
+/// the first cols x rows of `cells` hold the light afterwards
+pub fn light_on_cpu(vs: Vertex, cells: &mut Vec<[f32; 3]>, first: [f32; 4], draws: &[(u32, Vec<[f32; 4]>)]) {
+    add_up(vs, None, cells, first, draws);
+}
+
 /// how much of its cell each character of GLYPHS covers (pointsink.wgsl INK)
-const COVER: [f32; 11] = [0.052, 0.092, 0.124, 0.184, 0.213, 0.234, 0.284, 0.325, 0.349, 0.363, 0.461];
+pub const COVER: [f32; 11] = [0.052, 0.092, 0.124, 0.184, 0.213, 0.234, 0.284, 0.325, 0.349, 0.363, 0.461];
 
 /// The added-up light into characters (pointsink.wgsl `sampleCell`): a light
 /// blur (and maybe an unsharp mask), a tone curve, the character whose ink

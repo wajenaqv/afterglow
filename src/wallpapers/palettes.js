@@ -255,6 +255,16 @@ export const MAGNET = {
   green: { plus: C(125, 255, 192), minus: C(51, 255, 153) },
 };
 
+// Murmuration: the flock's shadow side, its sunlit side and its brightest folds, the sunset on
+// the horizon and the sky above it. Warm is a rose dawn: natural is orange already
+export const FLOCK = {
+  natural: { shade: C(58, 72, 178), sun: C(255, 124, 56), hot: C(255, 204, 120), dusk: C(255, 98, 36), sky: C(120, 62, 140) },
+  cool: { shade: C(44, 70, 190), sun: C(92, 200, 245), hot: C(225, 248, 255), dusk: C(60, 150, 235), sky: C(50, 62, 160) },
+  warm: { shade: C(104, 58, 176), sun: C(255, 104, 150), hot: C(255, 208, 184), dusk: C(255, 104, 136), sky: C(116, 56, 134) },
+  grey: { shade: C(78, 86, 108), sun: C(205, 210, 222), hot: C(255, 255, 255), dusk: C(150, 156, 172), sky: C(74, 80, 98) },
+  green: { shade: C(14, 92, 66), sun: C(51, 255, 153), hot: C(214, 255, 234), dusk: C(40, 200, 120), sky: C(16, 84, 62) },
+};
+
 // Attractor and silk: two hues each runs between (and silk's light from behind)
 export const ATTRACTOR = {
   natural: { a: C(70, 115, 255), b: C(255, 75, 165) },
