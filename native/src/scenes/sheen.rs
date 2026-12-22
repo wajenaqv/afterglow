@@ -1,5 +1,5 @@
 //! The sheen renderer (src/wallpapers/sheen.js) and its wallpapers: satin,
-//! marble, planet, ink, fluted glass, rings. Three passes over character cells (sheen.wgsl); each
+//! marble, planet, ink, fluted glass, rings, caustics. Three passes over character cells (sheen.wgsl); each
 //! wallpaper is a WGSL file (one cell's light, and the look) plus a `frame`
 //! function: what the web version's `frame` and `bind` do. It works out the
 //! numbers the shader reads this frame and which waiting app the cursor is on.
@@ -10,7 +10,10 @@ use crate::noise::{hash3, smooth, vnq};
 use std::f32::consts::TAU;
 use std::f64::consts::TAU as TAU64;
 
+mod caustics;
 mod cpu;
+
+pub use caustics::{caustics, caustics_cpu};
 
 /// What a scene hands the shader
 #[derive(Default)]
@@ -21,6 +24,8 @@ pub struct Out {
     pub at: Vec<[f32; 4]>,
     pub c: Vec<[f32; 4]>,
     pub flash: f32,
+    /// caustics: its waves (caustics.rs `waves`)
+    pub water: Vec<[f32; 4]>,
     /// the waiting app under the cursor
     pub over: Option<String>,
 }
@@ -82,31 +87,38 @@ const PASSES: &[PassSpec] = &[
 ];
 
 /// The CPU version: the same `frame`, the same character size, sheen/cpu.rs drawing
-fn make_cpu(to: Target, glyphs: &str, frame: fn(&Dims, &Look, &Setup) -> Out, setup: Setup, scene: cpu::Scene) -> Option<Box<dyn Painter>> {
-    let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
+fn make_cpu(to: Target, size: FontSize, glyphs: &str, frame: fn(&Dims, &Look, &Setup) -> Out, setup: Setup, scene: cpu::Scene) -> Option<Box<dyn Painter>> {
+    let dims = Dims::new(to.px_w, to.px_h, to.dpr, size);
     Some(Box::new(cpu::SheenCpu::new(dims, glyphs, frame, setup, scene)))
 }
 
 /// small, dense characters: about 150 rows a screen
 const SIZE: FontSize = FontSize { rows: 150.0, min: 6.0, max: 10.0, line: 1.02 };
 
+/// The parts of the look only caustics uses: faint characters thinning out, the wash dithered
+const PLAIN: &str = "const SPECKS = 0.0;\nconst DITHER = false;\n";
+
 /// `glyphs`: one atlas slot each: strokes `.-/|=`, or a ramp from faint to bright
 fn make(gpu: &Gpu, to: Target, name: &str, wgsl: &str, glyphs: &str, frame: fn(&Dims, &Look, &Setup) -> Out, setup: Setup) -> Box<dyn Painter> {
     let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
-    let parts = [include_str!("../common.wgsl"), include_str!("../sheen.wgsl"), wgsl];
+    let parts = [include_str!("../common.wgsl"), include_str!("../sheen.wgsl"), PLAIN, wgsl];
     Box::new(Sheen { layers: Layers::new(gpu, to.format, dims, name, &parts, glyphs, &[CELLS; 4], vec![], PASSES, 32), frame, setup })
+}
+
+/// The shader's block: the scene's 8 vec4, then the reactions' places and colours, 12 each
+fn block(out: &Out) -> [[f32; 4]; 32] {
+    let n = out.at.len().min(12);
+    let mut x = [[0.0f32; 4]; 32];
+    x[..8].copy_from_slice(&out.p);
+    x[8..8 + n].copy_from_slice(&out.at[..n]);
+    x[20..20 + n].copy_from_slice(&out.c[..n]);
+    x
 }
 
 impl Painter for Sheen {
     fn paint(&mut self, gpu: &Gpu, target: &wgpu::TextureView, look: &Look) -> Option<String> {
         let out = (self.frame)(&self.layers.dims, look, &self.setup);
-        // the block: the scene's 8 vec4, then the reactions' places and colours, 12 each
-        let n = out.at.len().min(12);
-        let mut x = [[0.0f32; 4]; 32];
-        x[..8].copy_from_slice(&out.p);
-        x[8..8 + n].copy_from_slice(&out.at[..n]);
-        x[20..20 + n].copy_from_slice(&out.c[..n]);
-        self.layers.draw(gpu, target, look.t as f32, out.flash, n as f32, &x);
+        self.layers.draw(gpu, target, look.t as f32, out.flash, out.at.len().min(12) as f32, &block(&out));
         out.over
     }
 }
@@ -184,17 +196,17 @@ pub fn planet(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
 const PLANET_RAMP: &str = ".:-=+*#%@";
 
 pub fn satin_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    make_cpu(to, STROKES, satin_frame, Setup { colours: cloth(opts, "emerald"), ..Default::default() }, cpu::SATIN_SCENE)
+    make_cpu(to, SIZE, STROKES, satin_frame, Setup { colours: cloth(opts, "emerald"), ..Default::default() }, cpu::SATIN_SCENE)
 }
 pub fn marble_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
     // the hairline look has no CPU version yet (cpu::MARBLE_SCENE is the sheen look's)
     if opts.get("look").is_some_and(|v| v == "lines") {
         return None;
     }
-    make_cpu(to, STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() }, cpu::MARBLE_SCENE)
+    make_cpu(to, SIZE, STROKES, marble_frame, Setup { colours: cloth(opts, "wine"), ..Default::default() }, cpu::MARBLE_SCENE)
 }
 pub fn planet_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    make_cpu(to, PLANET_RAMP, planet_frame, planet_setup(opts), cpu::PLANET_SCENE)
+    make_cpu(to, SIZE, PLANET_RAMP, planet_frame, planet_setup(opts), cpu::PLANET_SCENE)
 }
 
 /// What ink's options chose
@@ -217,7 +229,7 @@ pub fn ink(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     make(gpu, to, "ink", &wgsl, PLANET_RAMP, ink_frame, set)
 }
 pub fn ink_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    make_cpu(to, PLANET_RAMP, ink_frame, ink_setup(opts), cpu::INK_SCENE)
+    make_cpu(to, SIZE, PLANET_RAMP, ink_frame, ink_setup(opts), cpu::INK_SCENE)
 }
 
 /// Fluted glass's palettes (palettes.js FLUTED): the main band of light, the second, the faint third
@@ -252,7 +264,7 @@ pub fn fluted(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     make(gpu, to, "fluted", &wgsl, STROKES, fluted_frame, Setup { colours, ..Default::default() })
 }
 pub fn fluted_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    make_cpu(to, STROKES, fluted_frame, Setup { colours: glass(opts), ..Default::default() }, cpu::FLUTED_SCENE)
+    make_cpu(to, SIZE, STROKES, fluted_frame, Setup { colours: glass(opts), ..Default::default() }, cpu::FLUTED_SCENE)
 }
 
 /// The rings' palettes (palettes.js RINGS): their colour, and what it burns towards when lit above rest
@@ -277,7 +289,7 @@ pub fn rings(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     make(gpu, to, "rings", &wgsl, STROKES, rings_frame, Setup { colours, ..Default::default() })
 }
 pub fn rings_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
-    make_cpu(to, STROKES, rings_frame, Setup { colours: ring_colours(opts), ..Default::default() }, cpu::RINGS_SCENE)
+    make_cpu(to, SIZE, STROKES, rings_frame, Setup { colours: ring_colours(opts), ..Default::default() }, cpu::RINGS_SCENE)
 }
 
 fn rgb(c: [f32; 3]) -> [f32; 4] {
