@@ -26,7 +26,7 @@
 **AfterGlow** is a live ASCII wallpaper that notices your apps.
 
 - A message arrives → it lights up in that app's colour. *That's the afterglow.*
-- It stays lit until you've seen it → rest your cursor on it and it fades.
+- It stays lit until you've seen it → open the app, or rest your cursor on it, and it fades.
 - You start a game → it pauses.
 
 No popups. No badges. No sounds.<br>
@@ -129,7 +129,7 @@ Switch it on in **Settings → screensaver**. It shows your own screens through 
 
 ### Jobs and agents
 
-A build, a render, a coding agent: it lights up green when it's done, red when it failed and amber when it needs you. Connect Claude Code, Codex, Gemini CLI, Cursor, opencode or Aider with one click in **Settings → agents** ([what each can say](docs/agents.md)), or copy the small helper in **Settings → jobs** into your terminal and put `aglow` in front of anything long:
+A build, a render, a coding agent: it stays lit in amber when it needs you and in red when it failed, and glows green once when it's done. Connect Claude Code, Codex, Gemini CLI, Cursor, opencode or Aider with one click in **Settings → agents** ([what each can say](docs/agents.md)), or copy the small helper in **Settings → jobs** into your terminal and put `aglow` in front of anything long:
 
 ```sh
 aglow cargo build

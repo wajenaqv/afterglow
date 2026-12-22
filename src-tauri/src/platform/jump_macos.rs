@@ -63,6 +63,21 @@ fn app_of(pid: i32) -> Option<(String, String)> {
     })
 }
 
+/// What the app may be called: the name its Dock icon has, and its file's
+/// (`window` as front_window gives it: a process)
+pub fn app_names(window: isize) -> Vec<String> {
+    let shown = autoreleasepool(|_| unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: window as i32];
+        if app.is_null() {
+            return None;
+        }
+        let name: *mut AnyObject = msg_send![&*app, localizedName];
+        ns_string(name)
+    });
+    let file = app_of(window as i32).and_then(|(_, path)| Some(std::path::Path::new(&path).file_stem()?.to_string_lossy().into_owned()));
+    shown.into_iter().chain(file).collect()
+}
+
 /// A number for an app's identifier, kept beside its process: process numbers
 /// are used again, and then it would be some other app
 fn mark(id: &str) -> u32 {

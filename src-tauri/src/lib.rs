@@ -36,6 +36,7 @@ mod codex;
 mod cursor;
 mod gemini;
 mod opencode;
+mod opened;
 mod petpop;
 mod commands;
 mod deskpet;

@@ -148,7 +148,8 @@ pub fn display_name(source: &str) -> Option<String> {
     NAMES.lock().unwrap().get(source).cloned()
 }
 
-fn source_of(display: &str) -> String {
+/// source_name() without remembering the name
+pub(crate) fn source_of(display: &str) -> String {
     let lower = display.to_lowercase();
     for known in ["whatsapp", "telegram", "signal", "slack", "teams", "discord", "outlook", "gmail", "spotify", "messages", "mail"] {
         if lower.contains(known) {

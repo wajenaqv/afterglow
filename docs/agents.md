@@ -1,6 +1,6 @@
 # Coding agents as jobs
 
-A coding agent can report to AfterGlow as a [job](signals.md): running, needs you, done, failed. That lights its lantern, the edge light and the [desk pet](deskpet.md). Each agent has its own connector, because each has its own way to say what it's doing. Connect and disconnect them in **Settings → agents**.
+A coding agent can report to AfterGlow as a [job](signals.md): running, needs you, done, failed. "Needs you" and "failed" light a lantern on the wallpaper until you've seen them; "done" is one green pulse. The edge light and the [desk pet](deskpet.md) show all of them. Each agent has its own connector, because each has its own way to say what it's doing. Connect and disconnect them in **Settings → agents**.
 
 | Agent | How it's connected | Running | Needs you | Done | Failed |
 |---|---|---|---|---|---|
@@ -17,6 +17,7 @@ What every connector has in common:
 - **It only reads three things:** which session, the name of its folder, and what happened. A hook's event can carry your prompt or a tool's output; those fields are never read, and nothing is logged.
 - **It can't change what the agent does.** The hooks answer nothing, so they can't allow or block anything, and none of them is one of an agent's permission hooks.
 - **It's quiet when AfterGlow isn't running.** A hook is one `curl` to `http://127.0.0.1:47811/hook/<agent>`, which prints nothing and always ends with 0.
+- **One event, one light.** When the agent also has an app that notifies (Claude's desktop app does), a notification within ten seconds of the job's own report is left out. Its other notifications light up as usual.
 
 The code: `src-tauri/src/agents.rs` (what they share), then one file per agent.
 
@@ -56,7 +57,7 @@ Written against Gemini CLI 0.73.
 
 `aider.rs`. Aider has no hooks. It can run one command whenever it has finished answering and waits for you; connect sets that (`notifications: true` and `notifications-command`) at the end of `~/.aider.conf.yml`.
 
-- **Only "done".** There's no running state, so nothing to measure "took at least 30 seconds" by: every answer counts, and a yes/no question looks the same as a finished answer. It lights up once and stays until it's seen.
+- **Only "done".** There's no running state, so nothing to measure "took at least 30 seconds" by: every answer counts, and a yes/no question looks the same as a finished answer. It pulses once and stays in the waiting list until it's seen.
 - One job per folder (Aider has no session id).
 - Aider waits for the command: a moment each time, up to 2 s when AfterGlow isn't running.
 - If your `.aider.conf.yml` already has notification settings, it's left alone; Settings shows the command to add to yours. A config file in a project's own folder may win over the one in your home folder.
