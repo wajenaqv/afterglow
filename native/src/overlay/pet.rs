@@ -22,6 +22,10 @@
 //! looks: it never marks anything seen (people hover to check on running
 //! work).
 //!
+//! During a focus round (focus.rs) the main pet has a pose of its own
+//! (headphones, watching, asleep) unless a job wants something, and its bubble
+//! can hold the time.
+//!
 //! Frames are pure ASCII in a fixed grid: fancy Unicode renders at different
 //! widths and the grid wobbles. The whole party is one small picture made on
 //! the CPU (`draw`), redrawn only when the frame or the jobs change, and laid
@@ -67,6 +71,9 @@ enum Mood {
     Dance,
     Failed,
     Sleep,
+    /// a focus round: listening to something, or keeping an eye on you
+    Headphones,
+    Watching,
 }
 
 impl Mood {
@@ -238,6 +245,16 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
             "    z  __       \n   z <(- )___   \n      ( ._>  /  \n       `----'   ",
             "   z   __       \n     <(- )___   \n      ( ._>  /  \n       `----'   ",
         ],
+        ("duck", Mood::Headphones) => &[
+            "       ==       \n     <(-D)___   \n      ( ._>  /  \n       `----'   ",
+            "       ==       \n     <(-D)___ ~ \n      ( ._>  /  \n       `----'   ",
+        ],
+        ("duck", Mood::Watching) => &[
+            "       __       \n     <(O )___   \n      ( ._>  /  \n       `----'   ",
+            "       __       \n     <(O )___   \n      ( ._>  /  \n       `----'   ",
+            "       __       \n     <(O )___   \n      ( ._>  /  \n       `----'   ",
+            "       __       \n     <(- )___   \n      ( ._>  /  \n       `----'   ",
+        ],
         ("blob", Mood::Idle) => &[
             "   .---.      \n  ( o o )     \n  (  _  )     \n   `---'      ",
             "   .---.      \n  ( - - )     \n  (  _  )     \n   `---'      ",
@@ -266,6 +283,16 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
         ("blob", Mood::Sleep) => &[
             "   .---. z    \n  ( - - ) z   \n  (  _  )     \n   `---'      ",
             "   .---.  z   \n  ( - - )     \n  (  _  )     \n   `---'      ",
+        ],
+        ("blob", Mood::Headphones) => &[
+            "   .===.      \n d( - - )b    \n  (  _  )     \n   `---'      ",
+            "   .===.      \n d( - - )b    \n  (  u  )     \n   `---'      ",
+        ],
+        ("blob", Mood::Watching) => &[
+            "   .---.      \n  ( O O )     \n  (  _  )     \n   `---'      ",
+            "   .---.      \n  ( O O )     \n  (  _  )     \n   `---'      ",
+            "   .---.      \n  ( O O )     \n  (  _  )     \n   `---'      ",
+            "   .---.      \n  ( - - )     \n  (  _  )     \n   `---'      ",
         ],
         ("robot", Mood::Idle) => &[
             "  [o_o]     \n  /|_|\\     \n   | |      \n  _| |_     ",
@@ -296,6 +323,24 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
         ("robot", Mood::Sleep) => &[
             "  [-_-] z   \n  /|_|\\ z   \n   | |      \n  _| |_     ",
             "  [-_-]  z  \n  /|_|\\     \n   | |      \n  _| |_     ",
+        ],
+        ("robot", Mood::Headphones) => &[
+            " d[-_-]b    \n  /|_|\\     \n   | |      \n  _| |_     ",
+            " d[-_-]b    \n  /|_|\\     \n   | |      \n  _| \\_     ",
+        ],
+        ("robot", Mood::Watching) => &[
+            "  [O_O]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [O_O]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [O_O]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [-_-]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+        ],
+        ("aftey", Mood::Headphones) => &[
+            "     .===.     \n   .'     `.   \n d |  (-)  | b \n   `.     .'   \n     `---'     \n               ",
+            "     .===.     \n   .' .:. `.   \n d | :(-): | b \n   `. ':' .'   \n     `---'     \n               ",
+        ],
+        ("aftey", Mood::Watching) => &[
+            "     .---.     \n   .' .:. `.   \n . | :(O): | . \n   `. ':' .'   \n     `---'     \n               ",
+            " .   .---.   . \n   .'     `.   \n : |  (O)  | : \n   `.     .'   \n '   `---'   ' \n               ",
         ],
         // aftey, a glowing orb, six rows tall where the others are four: its light breathes between
         // the specks inside it and the halo round it, its middle says how things are (a spinner while
@@ -352,6 +397,16 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
         ],
         (_, Mood::Failed) => &[
             "  /\\_/\\     \n (=;.;=)~   \n  > ~ <     \n ( u u )    ",
+        ],
+        (_, Mood::Headphones) => &[
+            "  /\\_/\\     \nd(=-.-=)b~  \n  > w <     \n ( u u )    ",
+            "  /\\_/\\     \nd(=-.-=)b~  \n  > w <     \n ( n u )    ",
+        ],
+        (_, Mood::Watching) => &[
+            "  /\\_/\\     \n (=O.O=)~   \n  > w <     \n ( u u )    ",
+            "  /\\_/\\     \n (=O.O=)~   \n  > w <     \n ( u u )    ",
+            "  /\\_/\\     \n (=O.O=)~   \n  > w <     \n ( u u )    ",
+            "  /\\_/\\     \n (=-.-=)~   \n  > w <     \n ( u u )    ",
         ],
         (_, Mood::Sleep) => &[
             "  /\\_/\\  z  \n (=-.-=)~ z \n  > w <     \n ( u u )    ",
@@ -421,6 +476,31 @@ pub(crate) struct Party {
 }
 
 impl Party {
+    /// A focus round runs: the main pet's pose, unless its job has news, and
+    /// with "shows" on the pet its bubble holds the time
+    pub(crate) fn focused(mut self, f: &super::focus::Focus, clock: f64, paused: bool) -> Party {
+        if !f.on {
+            return self;
+        }
+        let pose = match f.pet.as_str() {
+            _ if f.rest && f.turning() => Some(Mood::Done),
+            _ if f.rest => None,
+            "headphones" => Some(Mood::Headphones),
+            "watching" => Some(Mood::Watching),
+            "asleep" => Some(Mood::Sleep),
+            _ => None,
+        };
+        let (_, mood, moves, _) = &mut self.pets[0];
+        if let (Some(pose), true, Mood::Idle | Mood::Working) = (pose, *moves, *mood) {
+            *mood = pose;
+            self.steps[0] = (clock / pose.tempo()) as usize;
+        }
+        if f.shows == "pet" {
+            self.say = vec![(Some(f.colour()), f.said(paused))];
+        }
+        self
+    }
+
     /// One pet per job, the main pet alone when there are none, `clock`
     /// seconds into their moves
     pub(crate) fn of(main: &str, jobs: &[Job], items: &[Waiting], quiet: bool, clock: f64) -> Party {
@@ -664,6 +744,9 @@ impl Pet {
         let on_pet = self.a >= 0.9 && cursor.is_some_and(|at| self.under(view, at));
 
         let mut party = Party::of(&cfg.pet, &jobs, &items, quiet, self.clock);
+        if !quiet {
+            party = party.focused(&s.focus, self.clock, paused);
+        }
         if on_pet && !items.is_empty() {
             party = party.with_list(&items);
         }
@@ -740,7 +823,7 @@ mod tests {
     #[test]
     fn every_frame_is_pure_ascii_in_a_fixed_grid() {
         for species in SPECIES {
-            for mood in [Mood::Idle, Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep] {
+            for mood in [Mood::Idle, Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep, Mood::Headphones, Mood::Watching] {
                 let sheet = frames(species, mood);
                 for frame in sheet {
                     assert!(frame.is_ascii(), "{species} {mood:?} has non-ASCII: {frame:?}");
@@ -757,7 +840,7 @@ mod tests {
             // and one width for every mood of a species, or the pet jumps
             // sideways in a right-hand corner when its job changes state
             let wide = frames(species, Mood::Idle)[0].lines().next().unwrap().len();
-            for mood in [Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep] {
+            for mood in [Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep, Mood::Headphones, Mood::Watching] {
                 for frame in frames(species, mood) {
                     assert_eq!(frame.lines().next().unwrap().len(), wide, "{species} {mood:?} is not as wide as its idle");
                 }

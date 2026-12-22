@@ -11,6 +11,10 @@
 //!   - Rest the cursor on the cover and a ring of characters fills round it in
 //!     1.5 s, then it pauses or plays.
 //!
+//!   - With the sound tool on, one more line says where it plays. Rest on it
+//!     and the outputs open beside it; rest on one and it plays there, its
+//!     name decoding in on the line.
+//!
 //! `Music` is the song and its cover, shared by every monitor; `Card` is one
 //! monitor's card.
 
@@ -36,6 +40,33 @@ const RING_WAIT: f64 = 0.25; // on the cover before the ring starts
 const RING_FILL: f32 = 1.5;
 const FRAMES: [&str; 5] = ["|.:|", ":|.|", ".||:", "|:.|", ".:|."];
 const BAR: usize = 18;
+
+/// The outputs: rest this long on their line to open the list, and this long
+/// on one to play there; its name decodes in over `NAME_IN`
+const OPEN_AFTER: f64 = 0.5;
+const CHOOSE_AFTER: f64 = 0.8;
+const NAME_IN: f64 = 0.7;
+const OUT_LINE: f32 = 16.8;
+
+/// Where it plays, and where it could (the sound tool's "sound" event)
+struct Outputs {
+    name: String,
+    /// id, name, playing there
+    list: Vec<(String, String, bool)>,
+    /// when the name last changed
+    since: f64,
+}
+
+impl Outputs {
+    /// The name, still decoding in just after it changed
+    fn said(&self, now: f64) -> String {
+        let t = ((now - self.since) / NAME_IN) as f32;
+        let n = self.name.chars().count().max(1) as f32;
+        let tick = (now * 16.0) as usize;
+        let pick = |(i, c): (usize, char)| if c == ' ' || t >= (i as f32 + 1.0) / n { c } else { SCRAMBLE[(i * 7 + tick * 5) % SCRAMBLE.len()] };
+        self.name.chars().enumerate().map(pick).collect()
+    }
+}
 
 /// The cover's size in characters: twice as many columns as rows is square on screen
 fn size_of(name: &str) -> (usize, usize) {
@@ -84,6 +115,7 @@ pub struct Music {
     /// "show when the song changes": up until then
     change_until: f64,
     seed: u32,
+    outputs: Option<Outputs>,
 }
 
 impl Music {
@@ -126,6 +158,23 @@ impl Music {
             }
         }
         self.version += 1;
+    }
+
+    /// The sound tool: where it plays ("on": false when the tool is off)
+    pub fn set_outputs(&mut self, v: &Value, now: f64) {
+        if !v["on"].as_bool().unwrap_or(false) {
+            self.outputs = None;
+            return;
+        }
+        let name = v["name"].as_str().unwrap_or("").to_string();
+        let since = match &self.outputs {
+            Some(o) if o.name == name => o.since,
+            Some(_) => now,
+            None => -10.0,
+        };
+        let text = |o: &Value, k: &str| o[k].as_str().unwrap_or("").to_string();
+        let list = v["list"].as_array().map(|l| l.iter().map(|o| (text(o, "id"), text(o, "name"), o["on"].as_bool().unwrap_or(false))).collect()).unwrap_or_default();
+        self.outputs = Some(Outputs { name, list, since });
     }
 
     /// The cover's size changed (Settings)
@@ -344,6 +393,8 @@ pub struct CardOut {
     pub changed: bool,
     /// the ring filled: pause or play
     pub toggle: bool,
+    /// play on this output from now on
+    pub choose: Option<String>,
 }
 
 #[derive(Default)]
@@ -375,6 +426,16 @@ pub struct Card {
     card: (f32, f32, f32, f32),
     cell: (f32, f32),
     stale: bool,
+    // the outputs: how long the cursor has been on their line, the open list
+    line_since: Option<f64>,
+    open: bool,
+    open_a: f32,
+    /// the output under the cursor and since when; one rest chooses once
+    on_row: Option<(usize, f64)>,
+    chose: bool,
+    list: Option<Placed>,
+    list_key: String,
+    list_at: (f32, f32),
 }
 
 impl Card {
@@ -437,7 +498,8 @@ impl Card {
             self.said = None;
         }
         let said = self.said.as_ref().map(|s| s.0.clone()).unwrap_or_default();
-        let key = format!("{eq}{}{}{}{}{glow:?}{right}{d}{said}", track.title, track.artist, bar.iter().map(|r| r.s.as_str()).collect::<String>(), track.playing);
+        let output = music.outputs.as_ref().map(|o| o.said(now)).unwrap_or_default();
+        let key = format!("{output}{bottom}{eq}{}{}{}{}{glow:?}{right}{d}{said}", track.title, track.artist, bar.iter().map(|r| r.s.as_str()).collect::<String>(), track.playing);
         if key != self.meta_key || self.meta.is_none() {
             self.meta_key = key;
             let wide = 360.0 * d;
@@ -452,6 +514,16 @@ impl Card {
             ];
             if !said.is_empty() {
                 lines.push(Line { px: 12.0 * d, h: 16.8 * d, gap: 0.0, bold: false, runs: vec![Run::new(said, glow, 0.85)] });
+            }
+            if !output.is_empty() {
+                // on the side the list opens to, so nothing moves when it does
+                let runs = vec![Run::new("on ", glow, 0.55), Run::new(output, glow, 0.9).glow(glow, 0.4)];
+                let line = Line { px: 12.0 * d, h: OUT_LINE * d, gap: if bottom { gap } else { 0.0 }, bold: false, runs };
+                if bottom {
+                    lines.insert(0, line);
+                } else {
+                    lines.push(line);
+                }
             }
             let written = t.ty.write(&lines, 3.0 * d, right);
             self.meta = Some(Placed::new(t, written));
@@ -562,7 +634,91 @@ impl Card {
                 out.changed = true;
             }
         }
+        self.outputs(t, music, view, cursor, right, bottom, now, dt, &mut out);
         out
+    }
+
+    /// Where the outputs' line is, and the open list, px (for the tests)
+    #[cfg(test)]
+    pub fn outputs_at(&self) -> ((f32, f32), Option<(f32, f32)>) {
+        let (y, h) = (self.meta_at.1, self.meta.as_ref().map_or(0.0, |m| m.h));
+        let on_top = self.meta_at.1 > 350.0;
+        ((self.meta_at.0, if on_top { y } else { y + h - OUT_LINE }), self.list.as_ref().map(|_| self.list_at))
+    }
+
+    /// The outputs' line and the list it opens
+    #[allow(clippy::too_many_arguments)]
+    fn outputs(&mut self, t: &mut Tools, music: &Music, view: View, cursor: Option<(f32, f32)>, right: bool, bottom: bool, now: f64, dt: f32, out: &mut CardOut) {
+        let d = view.d;
+        let Some(o) = music.outputs.as_ref() else {
+            (self.open, self.open_a, self.list) = (false, 0.0, None);
+            return;
+        };
+        let (meta_w, meta_h) = self.meta.as_ref().map_or((0.0, 0.0), |m| (m.w, m.h));
+        let row = OUT_LINE * d;
+        // the line's box and the list's: x, y, width, height in px
+        let line = (self.meta_at.0, if bottom { self.meta_at.1 } else { self.meta_at.1 + meta_h - row }, meta_w, row);
+        let list = self.list.as_ref().map_or((0.0, 0.0, 0.0, 0.0), |l| (self.list_at.0, self.list_at.1, l.w, l.h));
+        let at = cursor.map(|(x, y)| (x * d, y * d));
+        let within = |b: (f32, f32, f32, f32), pad: f32| at.is_some_and(|(x, y)| x >= b.0 - pad && x < b.0 + b.2 + pad && y >= b.1 - pad && y < b.1 + b.3 + pad);
+
+        if within(line, 2.0 * d) && self.a > 0.5 {
+            let since = *self.line_since.get_or_insert(now);
+            self.open |= now - since >= OPEN_AFTER;
+        } else {
+            self.line_since = None;
+            self.open &= within(list, 14.0 * d);
+        }
+        // resting on one of them
+        let mut picked = None;
+        if self.open && self.open_a > 0.5 && within(list, 0.0) {
+            let k = ((at.unwrap_or_default().1 - list.1) / row) as usize;
+            if k < o.list.len() {
+                picked = Some(k);
+                match self.on_row {
+                    Some((was, since)) if was == k => {
+                        if now - since >= CHOOSE_AFTER && !self.chose && !o.list[k].2 {
+                            (self.chose, out.choose) = (true, Some(o.list[k].0.clone()));
+                        }
+                    }
+                    _ => (self.on_row, self.chose) = (Some((k, now)), false),
+                }
+            }
+        }
+        if picked.is_none() {
+            (self.on_row, self.chose) = (None, false);
+        }
+        out.changed |= ease(&mut self.open_a, if self.open { 1.0 } else { 0.0 }, dt, 0.25);
+        if self.open_a == 0.0 {
+            self.list = None;
+            self.list_key.clear();
+            return;
+        }
+        let glow = music.glow;
+        let key = format!("{picked:?}{right}{d}{:?}{glow:?}", o.list);
+        if key == self.list_key {
+            return;
+        }
+        self.list_key = key;
+        let wide = o.list.iter().map(|o| o.1.chars().count()).max().unwrap_or(0);
+        let lines: Vec<Line> = o
+            .list
+            .iter()
+            .enumerate()
+            .map(|(i, (_, name, on))| {
+                let here = picked == Some(i);
+                let dot = Run::new(if *on { "● " } else { "○ " }, glow, if here { 1.0 } else { 0.6 });
+                let name = format!("{name:<wide$}");
+                let name = if here { Run::new(name, WHITE, 1.0).glow(glow, 0.7) } else { Run::new(name, glow, 0.7) };
+                Line { px: 12.0 * d, h: row, gap: 0.0, bold: false, runs: vec![dot, name] }
+            })
+            .collect();
+        let written = t.ty.write(&lines, 3.0 * d, right);
+        let (w, h) = (written.w, written.h);
+        self.list = Some(Placed::new(t, written));
+        let x = if right { line.0 + line.2 - w } else { line.0 };
+        self.list_at = (x, if bottom { line.1 - h - 4.0 * d } else { line.1 + row + 4.0 * d });
+        out.changed = true;
     }
 
     pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>) {
@@ -577,5 +733,8 @@ impl Card {
             items.push(Item::at(ring, self.cover_at.0 - self.cell.0 - pad, self.cover_at.1 - self.cell.1 - pad, self.a * self.ring_a));
         }
         items.push(meta.item(self.meta_at.0, self.meta_at.1, self.a));
+        if let (Some(list), true) = (&self.list, self.open_a > 0.0) {
+            items.push(list.item(self.list_at.0, self.list_at.1, self.a * self.open_a));
+        }
     }
 }

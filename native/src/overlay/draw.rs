@@ -291,6 +291,8 @@ impl Type {
             if font.lookup_glyph_index(c) != 0 || c == ' ' {
                 let (m, cover) = font.rasterize(c, px);
                 Glyph { w: m.width, h: m.height, left: m.xmin, top: -(m.ymin + m.height as i32), advance: m.advance_width, cover }
+            } else if let Some(g) = drawn(c, px, font.metrics('M', px).advance_width) {
+                g
             } else {
                 // not in the bundled font (other scripts): the system draws it
                 system_glyph(c, px, bold)
@@ -368,6 +370,34 @@ impl Type {
         out.push('…');
         out
     }
+}
+
+/// The lines, dots and boxes the tools use. The bundled font lacks them and
+/// the system's are wider or narrower than a cell, so a row of them had gaps:
+/// drawn here, each exactly a cell wide.
+fn drawn(c: char, px: f32, cell: f32) -> Option<Glyph> {
+    let (w, h) = (cell.ceil() as usize, (px * 1.3).ceil() as usize);
+    // the middle of a letter, and a stroke's thickness
+    let (cx, cy) = ((cell / 2.0).floor() + 0.5, (h as f32 - px * 0.63).floor() + 0.5);
+    let thin = (px / 13.0).max(1.0);
+    let ring = |away: f32, r: f32| (r + 0.5 - away).clamp(0.0, 1.0);
+    let cover_at = |x: f32, y: f32| -> f32 {
+        let (dx, dy) = ((x - cx).abs(), (y - cy).abs());
+        match c {
+            '─' => ring(dy, thin / 2.0),
+            '│' => ring(dx, thin / 2.0),
+            '●' => ring(dx.hypot(dy), cell * 0.4),
+            '○' => ring(dx.hypot(dy), cell * 0.4) - ring(dx.hypot(dy), cell * 0.4 - thin),
+            '■' => ring(dx.max(dy), cell * 0.4),
+            '□' => ring(dx.max(dy), cell * 0.4) - ring(dx.max(dy), cell * 0.4 - thin),
+            _ => 0.0,
+        }
+    };
+    if !"─│●○■□".contains(c) {
+        return None;
+    }
+    let cover = (0..w * h).map(|i| (cover_at((i % w) as f32 + 0.5, (i / w) as f32 + 0.5) * 255.0) as u8).collect();
+    Some(Glyph { w, h, left: 0, top: (px * 0.27) as i32 - h as i32, advance: cell, cover })
 }
 
 /// A character the bundled font lacks, drawn by Windows (which finds a font that has it)
@@ -508,6 +538,17 @@ pub fn haze(w: f32, h: f32, radius: f32, sigma: f32, alpha: f32) -> (Bitmap, f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_of_lines_is_as_long_as_a_row_of_letters() {
+        let mut t = Type::default();
+        for c in "─│●○■□".chars() {
+            let s = c.to_string().repeat(20);
+            assert!((t.width(&s, 14.0, false) - t.cell(14.0, false) * 20.0).abs() < 0.01, "{c}");
+            let g = t.glyph(c, 14.0, false);
+            assert!(g.cover.iter().any(|&v| v > 200), "{c} isn't there");
+        }
+    }
 
     /// Characters the bundled font lacks are drawn by the system (GDI on
     /// Windows, Core Text on macOS) in the same box: something covered, an

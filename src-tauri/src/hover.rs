@@ -73,7 +73,7 @@ pub struct Hover {
     pub cal_warn: String,
     pub cal_titles: String,
     /// What the corners are drawn in: wallpaper (its palette, made readable)
-    /// | white | green (the brand's). `fade`: the wallpaper's colours top to
+    /// | white | green (the brand's) | one of your own, "#rrggbb" (tools/colour.rs). `fade`: the wallpaper's colours top to
     /// bottom like the clock, instead of one. `haze`: a soft dark patch
     /// behind the text (the now-playing card's), none | soft | strong | dark.
     /// `unlit`: the not-yet-lit part of a label and the list's counts, faint |
@@ -124,7 +124,7 @@ impl Hover {
         if !CAL_TITLES.contains(&self.cal_titles.as_str()) {
             self.cal_titles = d.cal_titles;
         }
-        if !COLOURS.contains(&self.colour.as_str()) {
+        if !COLOURS.contains(&self.colour.as_str()) && !(self.colour.starts_with('#') && crate::apps::parse_colour(&self.colour).is_some()) {
             self.colour = d.colour;
         }
         if !HAZES.contains(&self.haze.as_str()) {
@@ -306,6 +306,11 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
     // DeskPet: the pet was clicked, so its job's window comes forward
     if let Some(id) = action.strip_prefix("job-open:") {
         crate::jobs::open(&app, id);
+        return Ok(String::new());
+    }
+    // the now-playing card: another output was chosen
+    if let Some(id) = action.strip_prefix("sound:") {
+        crate::tools::sound::from_card(&app, id);
         return Ok(String::new());
     }
     crate::alog!("afterglow: hover corner: {action}");

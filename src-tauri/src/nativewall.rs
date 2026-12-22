@@ -213,7 +213,12 @@ mod imp {
         let waiting = crate::signals::lanterns(app).into_iter().map(|l| (l.source, l.colour)).collect();
         walls.send(Msg::Reaction(Reaction::Lanterns(waiting)));
         walls.send(Msg::Reaction(Reaction::Count(crate::signals::total(app))));
+        // the tools' part of the picture: a round that runs, the line
+        walls.send(Msg::Event("focus".into(), crate::tools::focus::event(app)));
+        walls.send(Msg::Event("align".into(), crate::tools::align::event(app)));
         *WALLS.lock().unwrap() = Some(walls);
+        // (told through `event`, so once the walls are there)
+        crate::tools::sound::card(app);
         true
     }
 

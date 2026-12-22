@@ -5,6 +5,10 @@
 // It reads the list of running apps only when the user picked some. The
 // system drops our request by itself if AfterGlow ends, crashes included.
 //
+// It is one of the tools (tools/mod.rs): switched off there, neither the
+// switch by hand nor the chosen apps count. Jobs at work (jobs.rs) and a focus
+// round (tools/focus.rs) have choices of their own and still do.
+//
 // The commands and the tray never call the thread's work themselves: on
 // macOS reading the apps hops to the main thread, where they run, and the two
 // would wait for each other. For the same reason no lock is held while
@@ -175,7 +179,10 @@ pub fn start(app: &AppHandle) {
 
 fn tick(app: &AppHandle, seen: &mut HashMap<String, SystemTime>) {
     let keeper = app.state::<Keeper>();
-    let prefs = app.state::<Host>().settings.lock().unwrap().awake.clone();
+    let mut prefs = app.state::<Host>().settings.lock().unwrap().awake.clone();
+    if !crate::tools::is_on(app, "awake") {
+        prefs.apps.clear();
+    }
     let now = SystemTime::now();
 
     let (manual, ended) = {
@@ -188,7 +195,7 @@ fn tick(app: &AppHandle, seen: &mut HashMap<String, SystemTime>) {
     };
     let running = if prefs.apps.is_empty() { Vec::new() } else { platform::running_apps() };
     let by_app = app_reason(&prefs, &running, seen, now);
-    let reason = if manual.choice != 0 { Some("you turned it on".to_string()) } else { by_app.or_else(|| crate::jobs::awake_reason(app)) };
+    let reason = if manual.choice != 0 { Some("you turned it on".to_string()) } else { by_app.or_else(|| crate::jobs::awake_reason(app)).or_else(|| crate::tools::focus::awake_reason(app)) };
     let battery = reason.is_some() && !prefs.on_battery && platform::on_battery();
     let hold = reason.is_some() && !battery;
 
@@ -214,6 +221,7 @@ fn tick(app: &AppHandle, seen: &mut HashMap<String, SystemTime>) {
     drop(last);
     if changed || ended {
         tray::sync(app);
+        crate::tools::changed(app);
     }
 }
 
@@ -236,11 +244,44 @@ pub fn choose(app: &AppHandle, choice: &str) -> Result<(), String> {
     let index = CHOICES.iter().position(|(id, _)| *id == choice).ok_or_else(|| format!("unknown choice {choice}"))?;
     // "off" and "on" aren't numbers: no end time
     let until = choice.parse::<u64>().ok().map(|m| SystemTime::now() + Duration::from_secs(m * 60));
+    by_hand_until(app, index, until);
+    Ok(())
+}
+
+/// For any number of minutes ("awake 45" in the tools panel)
+pub fn for_minutes(app: &AppHandle, minutes: u64) {
+    // (one the tray doesn't list ticks its "until turned off")
+    let index = CHOICES.iter().position(|(id, _)| *id == minutes.to_string()).unwrap_or(CHOICES.len() - 1);
+    by_hand_until(app, index, Some(SystemTime::now() + Duration::from_secs(minutes * 60)));
+}
+
+fn by_hand_until(app: &AppHandle, choice: usize, until: Option<SystemTime>) {
     let keeper = app.state::<Keeper>();
-    *keeper.manual.lock().unwrap() = Manual { choice: index, until };
+    *keeper.manual.lock().unwrap() = Manual { choice, until };
+    // choosing it from the tray or a corner switches the tool on
+    if choice != 0 && !crate::tools::is_on(app, "awake") {
+        let _ = crate::tools::set_tool(app.clone(), "awake".into(), true);
+    }
     keeper.nudge();
     tray::sync(app);
-    Ok(())
+    crate::tools::changed(app);
+}
+
+/// Settings → tools: the tool was switched on or off
+pub fn tool(app: &AppHandle, on: bool) {
+    let keeper = app.state::<Keeper>();
+    if !on {
+        *keeper.manual.lock().unwrap() = Manual::default();
+    }
+    keeper.nudge();
+    tray::sync(app);
+}
+
+/// The sidebar's word: how long it has been awake ("12 min", "1 h 05")
+pub fn word(app: &AppHandle) -> String {
+    let now = app.state::<Keeper>().now.lock().unwrap().clone();
+    let Some(m) = now.since.and_then(|t| SystemTime::now().duration_since(t).ok()).map(|d| d.as_secs() / 60) else { return String::new() };
+    if m < 60 { format!("{m} min") } else { format!("{} h {:02}", m / 60, m % 60) }
 }
 
 // ---- Settings → awake ----

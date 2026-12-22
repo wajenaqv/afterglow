@@ -9,8 +9,10 @@
 //                      fullscreen, on battery (only with a battery)
 //   Keep awake ▸       why it's awake now, then off / 30 minutes / 1 hour /
 //                      2 hours / until turned off
-//   Settings…          the AfterGlow window
+//   Open AfterGlow     the AfterGlow window (Settings)
 //   Quit AfterGlow
+// and Tools at the top, which opens the tools' panel (tools/panel.rs), as a
+// click on the icon does on Windows.
 // Only what you'd change on the spot; what you set once (frame rate, Do Not
 // Disturb, start at login) is in Settings.
 // The tooltip names the wallpaper that's showing and who's waiting; the icon
@@ -21,7 +23,7 @@ use std::sync::Mutex;
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::ManagerExt;
@@ -247,12 +249,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         pause_menu.append(&battery)?;
     }
     let saver = MenuItem::with_id(app, "screensaver", "Start screensaver", true, None::<&str>)?;
-    let open_settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+    let tools = MenuItem::with_id(app, "tools", "Tools", true, None::<&str>)?;
+    let open_settings = MenuItem::with_id(app, "settings", "Open AfterGlow", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit AfterGlow", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", status_text(app), false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &saver, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &tools, &open_settings, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &saver, &PredefinedMenuItem::separator(app)?, &quit])?;
     if cfg!(debug_assertions) {
-        menu.insert(&try_menu, 3)?;
+        menu.insert(&try_menu, 6)?;
     }
 
     TOP.lock().unwrap_or_else(|p| p.into_inner()).menu = Some(menu.clone());
@@ -270,12 +273,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     sync(app); // Keep awake's "Off" depends on the saved apps
 
     // Windows: the usual tray manners, right click for the menu and a double
-    // click opens Settings (owner, 2026-12-03); a left click on its own does
-    // nothing. macOS: a menu bar icon opens its menu on a click.
+    // click opens Settings (owner, 2026-12-03); a left click on its own opens
+    // the tools' panel (0.4). macOS: a menu bar icon opens its menu on a click.
     let mut tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(tooltip(&saved)).menu(&menu).show_menu_on_left_click(cfg!(target_os = "macos"));
     tray = tray.on_tray_icon_event(|icon, event| {
         if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+            crate::tools::panel::close(icon.app_handle());
             show_settings(icon.app_handle());
+        } else if let (false, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. }) = (cfg!(target_os = "macos"), &event) {
+            crate::tools::panel::toggle(icon.app_handle(), Some((position.x, position.y)));
         }
     });
     // The AG logo made for small sizes (scripts/icon.js): green on a black
@@ -344,6 +350,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             crate::updates::MENU_ID => crate::updates::install(app),
             // "A problem report is waiting": Settings → general, at the reports
             crate::reports::MENU_ID => show_settings_on(app, "reports"),
+            "tools" => crate::tools::panel::open(app, None),
             "settings" => show_settings(app),
             // Cmd+Q in Settings (app_menu)
             #[cfg(target_os = "macos")]

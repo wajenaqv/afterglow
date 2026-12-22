@@ -68,6 +68,12 @@ fn inks(s: &Shared, wall: [Rgb; 2]) -> Inks {
     match s.hover.colour.as_str() {
         "green" => Inks { fg: BRAND, glow: BRAND, glow_a: 0.45, unlit, pair: None },
         "white" => Inks { fg: WHITE, glow: [220.0, 228.0, 224.0], glow_a: 0.3, unlit, pair: None },
+        // a colour of the user's own, readable whatever it is
+        c if c.starts_with('#') => {
+            let v = u32::from_str_radix(&c[1..], 16).unwrap_or(0x33ff99);
+            let own = crate::wallcolours::legible([(v >> 16) as u8, (v >> 8) as u8, v as u8]).map(|v| v as f32);
+            Inks { fg: own, glow: own, glow_a: 0.45, unlit, pair: None }
+        }
         _ => {
             let pair = wall.map(|c| crate::wallcolours::legible(c.map(|v| v.round() as u8)).map(|v| v as f32));
             Inks { fg: pair[1], glow: pair[1], glow_a: 0.45, unlit, pair: Some(pair) }

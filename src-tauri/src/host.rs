@@ -391,6 +391,7 @@ fn cursor_loop(app: AppHandle) {
         let down = platform::main_button_down();
         let clicked = down && !was_down;
         was_down = down;
+        crate::tools::cursor(&app, pos, down);
         if clicked && crate::nativewall::mode() && platform::desktop_at(pos.0, pos.1) {
             let walls = app.state::<Host>().walls.lock().unwrap().clone();
             if let Some((monitor, x, y)) = native_at(cfg!(target_os = "macos"), pos, &walls) {
