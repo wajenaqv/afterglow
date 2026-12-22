@@ -8,6 +8,8 @@
 // and the look: WASH WEXP WPOW LIFT T0 GAIN BASE WHITE DICE JSCALE, EQ (level
 // strokes: 0 always "-", 1 "=" where bright, 2 always "="), BY_TONE (characters
 // by brightness from a ramp instead of strokes) and NR (how many in the ramp).
+// SPECKS: characters fainter than this thin out by chance (0: none do). DITHER: a grain
+// under one step of brightness in the wash, so its dark shades don't show as bands.
 
 struct U {
   cell: vec2f, // one character cell, px
@@ -110,6 +112,10 @@ fn fs_screen(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let size = vec2i(textureDimensions(L0));
   // behind the characters: the cells' wash, blended smoothly
   var col = textureSampleLevel(soft, samp, css / (u.cell * vec2f(size)), 0.0).rgb;
+  if (DITHER) {
+    let p = vec2i(pos.xy) & vec2i(63);
+    col = max(col + (hash3(p.x, p.y, 21) - 0.5) / 128.0 * clamp(max(col.r, max(col.g, col.b)) / 0.03, 0.0, 1.0), vec3f(0.0));
+  }
   let c = clamp(vec2i(floor(css / u.cell)), vec2i(0), size - 1);
   let here = textureLoad(L0, c, 0);
   let rgbDice = textureLoad(L2, c, 0);
@@ -131,6 +137,9 @@ fn fs_screen(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       ge = min(g, 0.9);
     }
     slot = slotFor(ge, here.yz, here.w * JSCALE);
+    if (SPECKS > 0.0 && (rgbDice.a - 1.0 + DICE / 2.0) / DICE > smoothstep(0.0, max(SPECKS, 1e-3), g)) {
+      slot = -1.0;
+    }
     ink = rgbDice.rgb * (0.1 + 0.9 * clamp(g * 0.9, 0.0, 1.0));
     ink = mix(ink, vec3f(1.0), clamp((g - 1.2) * WHITE, 0.0, 0.85));
   }

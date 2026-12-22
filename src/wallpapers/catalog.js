@@ -80,6 +80,13 @@ export const DETAILS = {
     flash: "The light on the surface flares.",
     hover: "None.",
   },
+  caustics: {
+    about: "Sunlight on the floor of a pool, gathered by the waves above into a slow net of bright lines that stretches, folds and joins again, with a fainter net underneath. Fine ripples make it shimmer, and its crossings glint. Clouds pass over the sun, and about once a minute a breeze crosses the water and wrinkles the light.",
+    message: "A drop lands: a ripple in the app's colour runs outwards through the net, then fades.",
+    waiting: "Each app gathers the light around one place into a knot in its colour. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The whole net brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   sakura: {
     about: "A cherry branch at night, crossing the moon. The wind comes in gusts: the twigs sway, and petals tear loose and flutter down.",
     message: "A blossom opens in the app's colour, sheds a few petals, and fades back to pink.",
@@ -344,6 +351,14 @@ export const WALLPAPERS = [
     tag: "nature",
     // times of day: each also moves the sun (palettes.js UNDERSEA)
     options: [{ key: "tint", label: "palette", choices: [["", "noon"], ["morning", "morning"], ["dusk", "dusk"], ["night", "night"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "caustics",
+    name: "caustics",
+    about: "Sunlight rippling on the floor of a pool.",
+    tag: "nature",
+    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["pool", "pool"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

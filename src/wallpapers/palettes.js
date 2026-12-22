@@ -265,6 +265,17 @@ export const FLOCK = {
   green: { shade: C(14, 92, 66), sun: C(51, 255, 153), hot: C(214, 255, 234), dusk: C(40, 200, 120), sky: C(16, 84, 62) },
 };
 
+// Caustics: the light on the pool's floor where it is thin (deep), on the net's
+// lines, and at their brightest (hi). Natural is moonlit: navy and white
+export const CAUSTICS = {
+  natural: { deep: C(18, 58, 104), line: C(150, 186, 214), hi: C(250, 250, 255) },
+  pool: { deep: C(10, 92, 128), line: C(92, 214, 222), hi: C(255, 244, 214) },
+  cool: { deep: C(22, 58, 150), line: C(96, 164, 255), hi: C(226, 240, 255) },
+  warm: { deep: C(134, 48, 22), line: C(255, 158, 72), hi: C(255, 238, 200) },
+  grey: { deep: C(66, 70, 80), line: C(176, 182, 194), hi: C(248, 249, 252) },
+  green: { deep: C(8, 96, 70), line: C(51, 255, 153), hi: C(218, 255, 236) },
+};
+
 // Attractor and silk: two hues each runs between (and silk's light from behind)
 export const ATTRACTOR = {
   natural: { a: C(70, 115, 255), b: C(255, 75, 165) },
