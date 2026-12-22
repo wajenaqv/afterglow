@@ -227,6 +227,7 @@ impl Preview {
 
     /// Draw the moment `t` into `target` (the graphics card only), not its own picture
     fn paint_into(&mut self, off: &mut Offscreen, t: f64, target: &wgpu::TextureView) {
+        self.apps.tidy(t - 20.0);
         let look = Look { t, now: t - 20.0, apps: &self.apps, cursor: None };
         if let Ok(g) = off.headless() {
             self.painter.paint(&g.gpu(), target, &look);
@@ -242,6 +243,7 @@ impl Preview {
     /// Draw the moment `t` and keep it where it was drawn (the graphics card's
     /// picture, or the CPU's frame), without reading it back
     pub fn draw(&mut self, off: &mut Offscreen, t: f64) {
+        self.apps.tidy(t - 20.0);
         let look = Look { t, now: t - 20.0, apps: &self.apps, cursor: self.cursor };
         self.over = match &mut self.out {
             Out::Cpu(frame) => self.painter.paint_cpu(frame, &look),
@@ -500,6 +502,35 @@ mod tests {
                 }
             }
             assert_eq!(hit.as_deref(), Some("whatsapp"), "{render}: no spot is on the waiting app");
+        }
+    }
+
+    /// The screensaver page with "as lights" unticked: the lights fade out and
+    /// stay out (they once came back and grew until they were solid white)
+    #[test]
+    fn lights_switched_off_stay_off() {
+        use crate::apps::Reaction;
+        let mut off = Offscreen::new();
+        for render in ["cpu", "gpu"] {
+            if render == "gpu" && off.headless().is_err() {
+                continue;
+            }
+            for name in ["shimmer", "undersea", "satin"] {
+                let mut picture = |lights: bool| {
+                    let mut c = off.corners(name, &opts(&[("render", render)]), 320, 180, Box::new(|_| Ok(String::new()))).unwrap();
+                    let (mut lit, mut after) = (Vec::new(), Vec::new());
+                    if lights {
+                        c.react(Reaction::Lanterns(vec![("whatsapp".into(), [37, 211, 102]), ("gmail".into(), [234, 67, 53])]));
+                    }
+                    c.frame(&mut off, 23.0, None, false, &mut lit);
+                    c.react(Reaction::Lanterns(Vec::new()));
+                    c.frame(&mut off, 50.0, None, false, &mut after);
+                    (lit, after)
+                };
+                let (with, without) = (picture(true), picture(false));
+                assert!(with.0 != without.0, "{name}, {render}: the lights never showed");
+                assert!(with.1 == without.1, "{name}, {render}: the lights are still there");
+            }
         }
     }
 

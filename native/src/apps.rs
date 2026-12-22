@@ -216,9 +216,9 @@ impl Apps {
         ((s / 0.5).min(1.0) * (-(s / m.tau).powf(1.5)).exp()) as f32
     }
 
-    /// How much of a seen app is left
+    /// How much of a seen app is left (never below 0: some wallpapers square it)
     pub fn left(&self, l: &Leaving, now: f64) -> f32 {
-        (1.0 - (now - l.t0) / LEAVE) as f32
+        (1.0 - (now - l.t0) / LEAVE).max(0.0) as f32
     }
 }
 
@@ -321,6 +321,8 @@ mod tests {
         // gone once it has faded
         apps.tidy(3.0 + LEAVE * 0.9);
         assert_eq!(apps.leaving.len(), 1);
+        // nothing left, even in a frame drawn before it's dropped
+        assert_eq!(apps.left(&apps.leaving[0], 3.0 + LEAVE * 10.0), 0.0);
         apps.tidy(3.0 + LEAVE + 0.01);
         assert!(apps.leaving.is_empty());
     }

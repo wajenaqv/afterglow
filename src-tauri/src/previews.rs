@@ -278,7 +278,6 @@ mod imp {
                 Job::WallFrame { cursor, reply } => match live.as_mut() {
                     Some((off, Showing::Wall(p, rest), start)) => {
                         let now = start.elapsed().as_secs_f64();
-                        p.apps.tidy(now);
                         p.cursor = cursor;
                         let r = guarded(|| p.frame(off, 20.0 + now, &mut rgba));
                         // a waiting app the cursor has rested on: its name after the pixels
