@@ -11,7 +11,8 @@ import { existsSync } from "node:fs";
 import { createServer } from "vite";
 import puppeteer from "puppeteer-core";
 
-const PAGES = ["wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
+const TOOLS = ["align", "awake", "find", "focus", "icons", "monitors", "tests", "sound"];
+const PAGES = ["wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", ...TOOLS, "activity", "performance", "general", "welcome"];
 
 function findBrowser() {
   const candidates = [
@@ -132,6 +133,93 @@ async function screensaver(page, settle) {
   if (q.clock_at !== "top-left") fail(`${here}: the arrow keys left the clock at ${q.clock_at}`);
 }
 
+/** Settings → tools: the list, the sidebar's lines, a tool's switch, its keys and choices, and the panel */
+async function tools(page, settle, url) {
+  const at = (hash) => page.evaluate((h) => (location.hash = h), hash).then(() => settle(400));
+  const side = () => page.$$eval("#side-tool-list a", (all) => all.map((a) => a.dataset.page + (a.getAttribute("aria-current") === "page" ? "*" : "")).join(" "));
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("afterglow:settings") ?? "{}").tools ?? {});
+  const want = (what, got, wanted) => String(got) === String(wanted) || fail(`tools: ${what}: ${got}, not ${wanted}`);
+  // (every page's boxes were clicked twice over above: start from a new install)
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem("afterglow:settings"));
+    delete s.tools;
+    localStorage.setItem("afterglow:settings", JSON.stringify(s));
+  });
+  await at("tools");
+  await settle(1300);
+  want("a new install's lines", await side(), "find focus tools*");
+  // a tool that's off: greyed, its choices can't be clicked, "+ more tools" is lit
+  await at("sound");
+  want("an off tool's page", await page.$eval("#page-sound .t-body", (x) => x.inert), true);
+  want("the line lit for an off tool", await side(), "find focus tools*");
+  if (!(await page.$eval("#page-sound .t-touches", (x) => x.textContent)).includes("Changes your PC")) fail("tools: sound doesn't say it changes the PC");
+  await page.click("#page-sound .t-switch");
+  await settle(300);
+  want("the lines with sound on", await side(), "find focus sound* tools");
+  want("sound's page once on", await page.$eval("#page-sound .t-body", (x) => x.inert), false);
+  // an output's name, a rule, and hiding one from the lists
+  await page.$eval('[data-out="phones"]', (x) => ((x.value = "cans"), x.dispatchEvent(new Event("change", { bubbles: true }))));
+  await page.click('[data-add="Spotify.exe"]');
+  await settle(200);
+  await page.click('[data-rule="1"][data-step="1"]');
+  await page.click('[data-shown="tv"]');
+  await settle(300);
+  const sound = (await saved()).sound;
+  want("the output's name", sound.outs[0].name, "cans");
+  want("the rules", sound.rules.map((r) => `${r.app}:${r.out}`).join(), "Overwatch.exe:phones,Spotify.exe:desk");
+  want("the hidden output", sound.outs[2].hidden, true);
+  // keys: Shift alone won't do, Ctrl+Alt+J is taken in
+  await page.click('#page-sound [data-keys="key"]');
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("KeyJ");
+  await page.keyboard.up("Shift");
+  want("a key without Ctrl or Alt", (await saved()).sound.key, "Ctrl+Alt+KeyS");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("KeyJ");
+  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
+  await settle(200);
+  want("the recorded keys", (await saved()).sound.key, "Ctrl+Alt+KeyJ");
+  // monitors: switching input asks first
+  await at("monitors");
+  await page.click("#page-monitors .t-switch");
+  await settle(300);
+  await page.click('[data-more="a"]');
+  await page.click('[data-input="a"][data-step="1"]');
+  await settle(100);
+  if (!(await page.$("[data-switch]"))) fail("tools: switching a monitor's input didn't ask first");
+  await page.click("[data-cancel]");
+  await settle(1200);
+  if (await page.$("[data-switch]")) fail("tools: cancel left the question there");
+  // a focus round shows its time on the left and in the status bar
+  await at("focus");
+  await page.click('#page-focus [data-do="start"]');
+  await settle(1300);
+  if (!/^focus \d\d:\d\d/.test(await page.$eval("#status .st-tools", (x) => x.textContent))) fail("tools: no focus time in the status bar");
+  want("focus's word is green", await page.$eval('#side-tool-list [data-page="focus"] i', (x) => x.className), "on");
+  await page.click('#page-focus [data-do="stop"]');
+
+  // the panel: rows for what's on, a typed line, an off tool, Esc
+  await page.goto(`${url}panel.html`, { waitUntil: "load" });
+  await settle(700);
+  const rows = () => page.$$eval("#rows .row > span", (all) => all.map((x) => x.textContent).filter(Boolean).join(" "));
+  want("the panel's rows", await rows(), "focus timer monitors sound colour");
+  await page.keyboard.type("timer 4 tea"); // the line has the focus
+  await settle(200);
+  await page.keyboard.press("Enter");
+  await settle(300);
+  want("the panel's timer", (await page.$eval("#rows", (x) => x.textContent)).includes("tea 0"), true);
+  await page.keyboard.type("test");
+  await settle(200);
+  if (!(await page.$eval("#rows", (x) => x.textContent)).includes("that tool is off")) fail("tools: the panel doesn't say a typed tool is off");
+  await page.keyboard.press("Escape");
+  await settle(200);
+  want("Esc empties the line", await page.$eval("#cmd", (x) => x.value), "");
+  await page.goto(url, { waitUntil: "load" });
+  await settle(600);
+}
+
 const failures = [];
 const fail = (what) => {
   failures.push(what);
@@ -139,7 +227,7 @@ const fail = (what) => {
 };
 
 // only the Settings page itself (docs/ideas holds mocks with their own imports)
-const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "error", optimizeDeps: { entries: ["index.html"] } });
+const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "error", optimizeDeps: { entries: ["index.html", "panel.html"] } });
 await server.listen();
 const url = server.resolvedUrls.local[0];
 const browser = await puppeteer.launch({ executablePath: findBrowser(), headless: true, args: ["--no-first-run", "--mute-audio"] });
@@ -187,6 +275,12 @@ try {
       await settle(200);
     }
 
+    // a tool's choices wait until it's on
+    if (TOOLS.includes(name) && (await page.$eval(`#page-${name} .t-switch`, (x) => x.getAttribute("aria-checked"))) !== "true") {
+      await page.click(`#page-${name} .t-switch`);
+      await settle(200);
+    }
+
     // the screensaver shows one moment's choices at a time
     if (name === "screensaver") {
       await screensaver(page, settle);
@@ -218,6 +312,10 @@ try {
     }
     takeErrors(`${name} (clicking)`);
   }
+
+  console.log("tools");
+  await tools(page, settle, url);
+  takeErrors("tools");
 
   // "< value >" pickers keep their width whatever is chosen, so the arrows stay under the mouse
   console.log("pickers");

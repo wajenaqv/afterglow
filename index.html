@@ -23,17 +23,19 @@
         <h2 class="side-head" id="side-desktop">desktop</h2>
         <ul aria-labelledby="side-desktop">
           <li><a href="#wallpaper" data-page="wallpaper"><span>wallpaper</span> <i></i></a></li>
+          <li><a href="#corners" data-page="corners"><span>corners</span></a></li>
+          <li><a href="#edge" data-page="edge"><span>edge</span></a></li>
           <li><a href="#screensaver" data-page="screensaver"><span>screensaver</span> <i></i></a></li>
-          <li><a href="#corners" data-page="corners"><span>corners</span> <i></i></a></li>
-          <li><a href="#edge" data-page="edge"><span>edge</span> <i></i></a></li>
         </ul>
         <h2 class="side-head" id="side-aware">aware</h2>
         <ul aria-labelledby="side-aware">
           <li><a href="#apps" data-page="apps"><span>apps</span> <i></i></a></li>
-          <li><a href="#agents" data-page="agents"><span>agents</span> <i></i></a></li>
-          <li><a href="#awake" data-page="awake"><span>awake</span> <i></i></a></li>
-          <li><a href="#jobs" data-page="jobs"><span>jobs</span> <i></i></a></li>
+          <li><a href="#agents" data-page="agents"><span>agents</span></a></li>
+          <li><a href="#jobs" data-page="jobs"><span>jobs</span></a></li>
         </ul>
+        <!-- the tools that are switched on, then the way to the rest (src/sidebar.js) -->
+        <h2 class="side-head" id="side-tools">tools</h2>
+        <ul id="side-tool-list" aria-labelledby="side-tools"></ul>
         <ul class="side-settings" aria-label="settings">
           <li><a href="#activity" data-page="activity"><span>activity</span></a></li>
           <li><a href="#performance" data-page="performance"><span>performance</span></a></li>
@@ -516,9 +518,23 @@
           <p class="hint" id="ss-note" role="status"></p>
         </section>
 
-        <!-- awake (src/awakepage.js) -->
-        <section id="page-awake" data-page="awake" hidden>
-          <h2>awake</h2>
+        <!-- tools: the list, and a page for each (src/toolspage.js draws them) -->
+        <section id="page-tools" data-page="tools" hidden>
+          <h2>tools</h2>
+          <p class="dim hint">Small things for your computer, done quietly. Switch on what you want: it gets its own line on the left and a place in the tools panel. Click a line for its settings.</p>
+          <div id="tools-list"></div>
+        </section>
+        <section id="page-align" data-page="align" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-find" data-page="find" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-focus" data-page="focus" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-icons" data-page="icons" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-monitors" data-page="monitors" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-tests" data-page="tests" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <section id="page-sound" data-page="sound" class="t-page" hidden><div class="t-head"></div><div class="t-body"></div></section>
+        <!-- awake: its body is src/awakepage.js -->
+        <section id="page-awake" data-page="awake" class="t-page" hidden>
+          <div class="t-head"></div>
+          <div class="t-body">
           <div id="awake-status" class="status-line" role="status">
             <span class="sl-dot"></span>
             <div class="sl-what"><b id="awake-title"></b><span id="awake-sub"></span></div>
@@ -551,6 +567,7 @@
           </div>
           </div>
           <p class="hint" id="awake-note" role="status"></p>
+          </div>
         </section>
 
         <!-- activity (src/activitypage.js) -->
@@ -648,7 +665,7 @@
           </div>
         </section>
       </main>
-      <footer class="statusbar" id="status" aria-live="off"><span class="st-mode"></span><span class="st-apps"></span><span class="st-wall"></span></footer>
+      <footer class="statusbar" id="status" aria-live="off"><span class="st-mode"></span><span class="st-apps"></span><span class="st-tools"></span><span class="st-wall"></span></footer>
     </div>
   </body>
 </html>

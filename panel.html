@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AfterGlow tools</title>
+    <script>
+      // the theme before anything is drawn (tools/panel.rs, or the browser stand-in's)
+      try {
+        document.documentElement.dataset.theme = window.__AFTERGLOW_THEME__ ?? JSON.parse(localStorage.getItem("afterglow:settings"))?.theme ?? "dark";
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="/src/panel.css" />
+    <script type="module" src="/src/panel.js"></script>
+  </head>
+  <body>
+    <!-- The tools' panel by the tray icon: a line to type in, a row for each
+         tool that's on. src/panel.js fills it. -->
+    <main id="panel">
+      <label class="cmd"><b aria-hidden="true">&gt;</b><input id="cmd" type="text" placeholder="focus 25 · timer 4 tea · sound desk" autocomplete="off" spellcheck="false" maxlength="80" aria-label="type a tool" aria-controls="rows" /></label>
+      <div id="rows"></div>
+      <p id="note" role="status"></p>
+      <footer><button type="button" data-page="">open AfterGlow</button><small>wallpapers, corners, every setting</small></footer>
+    </main>
+  </body>
+</html>

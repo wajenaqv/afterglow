@@ -19,6 +19,7 @@
 //   reports.rs    reports_state, send_reports, discard_reports, set_reports (reportspage.js)
 //   screensaver.rs screensaver_state, set_screensaver, start_screensaver,
 //                 open_system_saver_settings (screensaverpage.js)
+//   tools/        tools_state, tool_state, set_tool, set_tool_prefs, tool_do (toolspage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
 //                 account_sign_in, account_sign_out
 // Opened in a plain browser (bun run dev, localhost:5173), a stand-in keeps
@@ -30,6 +31,8 @@ import { WALLPAPERS, HUE_NAMES, TAGS, DETAILS, queryFor } from "./wallpapers/cat
 import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
+import { startTools } from "./toolspage.js";
+import { toolsStandIn } from "./tools/standin.js";
 import { startEdge } from "./edgepage.js";
 import { startCorners, layoutOf } from "./cornerspage.js";
 import { startWelcome } from "./welcomepage.js";
@@ -80,6 +83,8 @@ function standIn(cmd, a) {
       localStorage.setItem("afterglow:settings", JSON.stringify(s));
     } catch {}
   };
+  const tool = toolsStandIn(cmd, a, s, save);
+  if (tool !== undefined) return tool;
   switch (cmd) {
     case "get_settings":
       return s;
@@ -368,7 +373,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", "align", "awake", "find", "focus", "icons", "monitors", "tests", "sound", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 // (or on "reports": the tray's "a problem report is waiting" line)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && [...PAGES, "reports"].includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
@@ -393,14 +398,13 @@ function show() {
   if (page === "welcome") welcomePage?.show();
   else welcomePage?.leave();
   for (const s of $$("main > section")) s.hidden = s.dataset.page !== page;
-  for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
   $("#cmd").textContent = page;
   document.body.dataset.page = page;
   $("main").scrollTop = 0;
   // #wallpaper/<id>: that wallpaper's own page (wallpage.js); anything else closes it
   wallPage.route(page === "wallpaper" ? decodeURIComponent(sub ?? "") || null : null);
   syncPreviews(); // the cards' previews, if they're showing now
-  document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage
+  document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage, the sidebar
 }
 addEventListener("hashchange", show);
 
@@ -755,6 +759,7 @@ startActivity({ invoke }); // activitypage.js
 // =========================== power (and the quiet rule on apps) ===========================
 const power = startPower({ invoke, inApp: IN_APP }); // powerpage.js
 const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
+startTools({ invoke, inApp: IN_APP }); // toolspage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js

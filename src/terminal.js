@@ -143,6 +143,11 @@ export function paintStatus() {
   $(".st-apps", bar).textContent = mid;
   $(".st-wall", bar).textContent = right;
 }
+// the focus round's and the timer's time left (toolspage.js reads them)
+document.addEventListener("tools-state", (e) => {
+  const el = $("#status .st-tools");
+  if (el.textContent !== e.detail.bar) el.textContent = e.detail.bar;
+});
 
 // ---- start ----
 export function startTerminal({ invoke, status }) {

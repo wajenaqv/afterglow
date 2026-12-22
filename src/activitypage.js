@@ -20,6 +20,8 @@ function words(e) {
       return "waiting: you were away";
     case "held-dnd":
       return "waiting: Do Not Disturb is on";
+    case "held-focus":
+      return "waiting: you were focusing";
     case "missed":
       return "not shown: too many at once while you were away";
     case "dropped":
