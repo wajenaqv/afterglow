@@ -187,7 +187,7 @@ function standIn(cmd, a) {
       return save();
     case "apps_state": {
       const app = (source, name, own_colour, waiting, min, allowed = true) => ({ source, name, allowed, on_new: "pulse", colour: "", own_colour, count: true, seen: min ? Date.now() - min * 60000 : 0, waiting });
-      const sample = [app("whatsapp", "WhatsApp", "#25d366", 2, 3), app("discord", "Discord", "#5865f2", 1, 20), app("slack", "Slack", "#e01e5a", 0, 1500), app("onedrive", "OneDrive", "#33ff99", 0, 90, false), app("snipping-tool", "Snipping Tool", "#33ff99", 1, 60, false)];
+      const sample = [app("whatsapp", "WhatsApp", "#25d366", 2, 3), app("discord", "Discord", "#5865f2", 1, 20), app("slack", "Slack", "#e01e5a", 0, 1500), app("onedrive", "OneDrive", "#d8dee9", 0, 90, false), app("snipping-tool", "Snipping Tool", "#d8dee9", 1, 60, false)];
       return { new_apps_blocked: !!s.newBlocked, setup_done: !!s.setupDone, apps: [...sample, ...(s.added ?? [])].map((x) => ({ ...x, ...(s.appChoices?.[x.source] ?? {}) })) };
     }
     case "set_app":
@@ -195,7 +195,7 @@ function standIn(cmd, a) {
       return save();
     case "add_app": {
       const source = a.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      s.added = [...(s.added ?? []), { source, name: a.name.trim(), allowed: true, on_new: "pulse", colour: "", own_colour: "#33ff99", count: true, seen: 0, waiting: 0 }];
+      s.added = [...(s.added ?? []), { source, name: a.name.trim(), allowed: true, on_new: "pulse", colour: "", own_colour: "#d8dee9", count: true, seen: 0, waiting: 0 }];
       save();
       return source;
     }

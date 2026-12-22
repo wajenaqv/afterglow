@@ -173,7 +173,7 @@ fn status_text(app: &AppHandle) -> String {
     } else {
         Some("paused: hidden by windows")
     };
-    let waiting = crate::signals::all_lanterns(app).len();
+    let waiting = crate::signals::waits_for_you(crate::signals::all_lanterns(app)).len();
     let tail = match (paused, waiting) {
         (Some(p), _) => p.to_string(),
         _ if crate::hover::quiet(app) => "quiet".to_string(),

@@ -32,7 +32,7 @@ A connector reports how many messages each app has waiting. `signals.rs` turns a
 
 - `pulse`: a gentle brightening in the app's colour that fades (its afterglow)
 - `count`: how many messages are waiting in all
-- `lanterns`: the apps with something waiting; resting the cursor on one marks it seen
+- `lanterns`: what waits for you: apps with something waiting, and jobs that need you or failed (a finished job only pulses). Resting the cursor on one marks it seen, and so does bringing its app or window forward (`opened.rs`)
 - `flash`: the whole scene brightens
 
 Reactions that arrive while nobody is watching are held and replayed. AfterGlow keeps which app and how many, never message content. Sign-in tokens stay in the OS keychain.

@@ -9,9 +9,11 @@
 //
 // A running job shows nothing on the wallpaper (on the edge every job has a
 // thin segment of its own, dim while it runs: `on_edge`) and can keep the
-// computer awake. One that's done, failed or needs
-// you becomes a lantern ("job:<id>") with a pulse, like an app with something
-// waiting, until it's seen or goes on. Work shorter than `after` seconds ends
+// computer awake. One that failed or needs you becomes a lantern ("job:<id>")
+// with a pulse, like an app with something waiting, until it's seen or goes
+// on. One that's done only pulses: it wants nothing from you, so it has no
+// lantern, but it stays in the waiting list until it's seen. Bringing a job's
+// window forward counts as seeing it (`opened`). Work shorter than `after` seconds ends
 // quietly: you were there. Being asked something only lights after GRACE, for
 // the same reason.
 //
@@ -49,8 +51,8 @@ const AGENT_SILENT: Duration = Duration::from_secs(45 * 60);
 /// A job that never reported its end
 const FORGET: Duration = Duration::from_secs(12 * 3600);
 /// A finished job's green segment leaves the edge by itself after this long
-/// (it wants nothing from you). The job itself stays in the waiting list and
-/// on the wallpaper until it's seen. Needs you, failed and running stay.
+/// (it wants nothing from you). The job itself stays in the waiting list
+/// until it's seen. Needs you, failed and running stay.
 const DONE_ON_EDGE: Duration = Duration::from_secs(10 * 60);
 const MAX: usize = 30;
 /// A question waits this long before the pet steps out for it, this long
@@ -189,7 +191,7 @@ struct Job {
     heard: Instant,
     /// When it got into this state
     since: Instant,
-    /// It's a lantern now
+    /// It has news: in the waiting list and, unless done, a lantern
     lit: bool,
     /// Needs you, and its lantern was seen: stays dark
     seen: bool,
@@ -416,7 +418,18 @@ pub fn report(app: &AppHandle, id: &str, name: &str, agent: bool, report: Report
         return;
     }
     let after = Duration::from_secs(p.after as u64);
-    let lit = apply(&mut app.state::<Jobs>().list.lock().unwrap(), id, name, agent, report, after, Instant::now());
+    let (lit, known) = {
+        let jobs = app.state::<Jobs>();
+        let mut list = jobs.list.lock().unwrap();
+        let before = list.iter().any(|j| j.id == id);
+        let lit = apply(&mut list, id, name, agent, report, after, Instant::now());
+        (lit, before || list.iter().any(|j| j.id == id))
+    };
+    // the agent's own app may notify about this as well: one light is enough
+    // (also for short work, which ends quietly)
+    if agent && known && matches!(report, Report::Needs | Report::Done | Report::Failed) {
+        signals::agent_told(app, &agent_source(name));
+    }
     if let Some(port) = from {
         find_home(app, id, port);
     }
@@ -427,6 +440,12 @@ pub fn report(app: &AppHandle, id: &str, name: &str, agent: bool, report: Report
     }
     signals::emit_lanterns(app);
     crate::awake::nudge(app);
+}
+
+/// The app an agent's notifications come from: an agent's job is named
+/// "Claude <folder>", its app "claude"
+fn agent_source(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or("").to_ascii_lowercase()
 }
 
 fn announce(app: &AppHandle, id: &str) {
@@ -458,12 +477,13 @@ pub fn start(app: &AppHandle) {
                 signals::emit_lanterns(&app);
                 crate::awake::nudge(&app);
             }
+            crate::opened::tick(&app);
             crate::petpop::tick(&app);
         }
     });
 }
 
-/// The lanterns of jobs (signals::lanterns adds them to the apps')
+/// Every job with news (signals::all_lanterns adds them to the apps')
 pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
     let list = app.state::<Jobs>().list.lock().unwrap().clone();
     list.iter().filter(|j| j.lit).map(|j| Lantern { source: format!("{PREFIX}{}", j.id), colour: j.state.colour(), kind: j.state.word() }).collect()
@@ -601,6 +621,28 @@ fn see(list: &mut Vec<Job>, id: &str) {
             list.remove(i);
         }
     }
+}
+
+/// This window came forward (opened.rs): its jobs are seen. Several that need
+/// you or failed in one window (a terminal's tabs; on a Mac, all of an app's
+/// windows) stay: which of them you're looking at isn't known.
+pub fn opened(app: &AppHandle, window: isize) {
+    if open_window(&mut app.state::<Jobs>().list.lock().unwrap(), window) {
+        signals::emit_lanterns(app);
+    }
+}
+
+fn open_window(list: &mut Vec<Job>, window: isize) -> bool {
+    let here: Vec<(String, State)> = list.iter().filter(|j| j.lit && j.home.is_some_and(|h| h.0 == window)).map(|j| (j.id.clone(), j.state)).collect();
+    let pressing = here.iter().filter(|(_, state)| *state != State::Done).count();
+    let mut any = false;
+    for (id, state) in here {
+        if state == State::Done || pressing == 1 {
+            see(list, &id);
+            any = true;
+        }
+    }
+    any
 }
 
 fn running(app: &AppHandle) -> Option<String> {
@@ -893,6 +935,36 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_jobs_window_is_seeing_it() {
+        let (mut l, t) = (Vec::new(), Instant::now());
+        let add = |l: &mut Vec<Job>, id: &str, end: Report, window: isize| {
+            apply(l, id, id, false, Report::Start, AFTER30, t);
+            apply(l, id, "", false, end, AFTER30, t + s(60));
+            l.last_mut().unwrap().home = Some((window, 1));
+        };
+        add(&mut l, "done", Report::Done, 7);
+        add(&mut l, "failed", Report::Failed, 7);
+        add(&mut l, "other", Report::Failed, 8);
+        assert!(!open_window(&mut l, 9));
+        assert!(open_window(&mut l, 7));
+        assert_eq!(l.iter().map(|j| j.id.as_str()).collect::<Vec<_>>(), ["other"]);
+        // two that want you share a window: which one you see isn't known
+        add(&mut l, "ask", Report::Needs, 8);
+        due(&mut l, t + s(70));
+        assert!(!open_window(&mut l, 8) && l.len() == 2 && l[1].lit);
+        // one left: a question you know of goes dark, and is still a question
+        see(&mut l, "other");
+        assert!(open_window(&mut l, 8));
+        assert_eq!((l[0].state, l[0].lit, l[0].seen), (State::Needs, false, true));
+    }
+
+    #[test]
+    fn an_agents_app_goes_by_its_name() {
+        assert_eq!(agent_source("Claude afterglow"), "claude");
+        assert_eq!(agent_source("opencode my site"), "opencode");
+    }
+
+    #[test]
     fn a_silent_agent_is_forgotten_but_a_long_build_is_not() {
         let (mut l, t) = (Vec::new(), Instant::now());
         apply(&mut l, "a", "a", true, Report::Start, AFTER30, t);
@@ -1031,7 +1103,7 @@ mod tests {
         assert_eq!(on(&l, t + s(100 + 599)), "a done, c running, d needs, e failed");
         assert_eq!(on(&l, t + s(100 + 600)), "c running, d needs, e failed");
         assert_eq!(on(&l, t + s(6 * 3600)), "c running, d needs, e failed");
-        // it is still a job that waits to be seen (the waiting list, the wallpaper)
+        // it is still a job that waits to be seen (the waiting list)
         assert!(l.iter().any(|j| j.id == "a" && j.lit));
         // and it shows again when it ends again, in its old place
         apply(&mut l, "a", "", false, Report::Start, after, t + s(7 * 3600));

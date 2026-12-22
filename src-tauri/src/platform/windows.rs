@@ -221,6 +221,28 @@ fn set_desktop_pictures(dir: &std::path::Path, pictures: &[(u32, u32, std::path:
 /// wallpaper back from the backup; with none, the current one painted again
 /// (otherwise the last AfterGlow frame stays on the desktop after quitting).
 pub fn restore_desktop() {
+    if apart(restore_now).is_none() {
+        crate::alog!("afterglow: system wallpaper: putting yours back took too long; trying again at the next quit");
+    }
+}
+
+/// Runs `work` on a thread of its own and waits for it (None: it took too
+/// long). Signing out, and an installer closing AfterGlow, reach the main
+/// thread as a sent message, and while it answers one Windows refuses its
+/// calls to other programs, which is what setting a wallpaper is
+/// (RPC_E_CANTCALLOUT_ININPUTSYNCCALL). Another thread may still make them.
+/// Windows ends a program that takes 5 s to close, so it waits a little less.
+/// It answers no messages meanwhile: a second "session is ending" would end
+/// the process halfway.
+fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    answer.recv_timeout(std::time::Duration::from_secs(4)).ok()
+}
+
+fn restore_now() {
     let dir = DESKTOP_DIR.lock().unwrap().clone();
     if let Some(d) = &dir {
         restore_lock_screen(d);
@@ -901,6 +923,47 @@ mod tests {
     }
 
     use super::*;
+
+    /// What a window got while it answered a sent message: Windows' wallpaper
+    /// interface asked for there, and on a thread of its own (only read, never set)
+    static ANSWERS: std::sync::Mutex<Option<(bool, bool)>> = std::sync::Mutex::new(None);
+
+    unsafe extern "system" fn ask_while_answering(window: HWND, msg: u32, w: WPARAM, l: LPARAM) -> windows::Win32::Foundation::LRESULT {
+        use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_USER};
+        if msg != WM_USER {
+            return unsafe { DefWindowProcW(window, msg, w, l) };
+        }
+        let there = desktop_wallpaper().is_some();
+        let apart = apart(|| desktop_wallpaper().is_some_and(|dw| unsafe { dw.GetPosition() }.is_ok())) == Some(true);
+        *ANSWERS.lock().unwrap() = Some((there, apart));
+        windows::Win32::Foundation::LRESULT(0)
+    }
+
+    /// Signing out and installers close AfterGlow with a sent message, in which
+    /// the main thread can't reach the wallpaper: the lock screen and the
+    /// desktop were not put back
+    #[test]
+    fn the_wallpaper_is_reached_while_a_sent_message_is_answered() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, PeekMessageW, SendMessageW, SetWindowLongPtrW, GWLP_WNDPROC, HWND_MESSAGE, MSG, PM_REMOVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_USER,
+        };
+        // SAFETY: a window of our own, made and destroyed on this thread
+        unsafe {
+            let window = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None).unwrap();
+            SetWindowLongPtrW(window, GWLP_WNDPROC, ask_while_answering as *const () as isize);
+            let at = window.0 as isize;
+            let sender = std::thread::spawn(move || SendMessageW(HWND(at as *mut c_void), WM_USER, None, None));
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut msg = MSG::default();
+            while ANSWERS.lock().unwrap().is_none() && std::time::Instant::now() < until {
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            sender.join().unwrap();
+            let _ = DestroyWindow(window);
+        }
+        assert_eq!(*ANSWERS.lock().unwrap(), Some((false, true)), "(on the thread answering, on its own)");
+    }
 
     /// What Windows itself says is being kept awake (ES_* bits): (system, screen)
     fn execution_state() -> (bool, bool) {

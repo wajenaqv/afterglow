@@ -24,6 +24,7 @@
 // jump_macos.rs; on a Mac "window" means the app):
 //   main_button_down()           is the main mouse button down?
 //   front_window()               the window in front (0: none)
+//   app_names(window)            what that window's app may be called (opened.rs)
 //   window_of_peer(port, hint)   the window a report to our endpoint came from
 //   bring_forward(home)          bring that window in front
 // and, in media_windows.rs / media_macos.rs (nowplaying.rs):
@@ -69,6 +70,9 @@ mod jump_none {
     }
     pub fn front_window() -> isize {
         0
+    }
+    pub fn app_names(_window: isize) -> Vec<String> {
+        Vec::new()
     }
     pub fn window_of_peer(_port: u16, _hint: &str) -> Option<super::Home> {
         None

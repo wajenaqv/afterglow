@@ -44,6 +44,71 @@ pub fn front_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
+/// What a window's app may be called: its package's name (a Store app), its
+/// program's description ("Discord") and its file's name. Notifications go by
+/// one of these.
+pub fn app_names(window: isize) -> Vec<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+    use windows::Win32::System::Threading::{QueryFullProcessImageNameW, PROCESS_NAME_WIN32};
+    let mut names = Vec::new();
+    if window == 0 {
+        return names;
+    }
+    let hwnd = HWND(window as *mut std::ffi::c_void);
+    unsafe {
+        // a Store app's window belongs to a system process; the app's own is inside it
+        let inside = FindWindowExW(Some(hwnd), None, windows::core::w!("Windows.UI.Core.CoreWindow"), None).ok().filter(|w| !w.is_invalid());
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(inside.unwrap_or(hwnd), Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return names };
+        let mut id = [0u16; 256];
+        let mut len = id.len() as u32;
+        if GetApplicationUserModelId(process, &mut len, Some(PWSTR(id.as_mut_ptr()))).is_ok() && len > 1 {
+            let id = windows::core::HSTRING::from_wide(&id[..len as usize - 1]);
+            let shown = windows::ApplicationModel::AppInfo::GetFromAppUserModelId(&id).and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName());
+            names.extend(shown.ok().map(|n| n.to_string()));
+        }
+        let mut path = [0u16; 1024];
+        let mut len = path.len() as u32;
+        let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(process);
+        if found {
+            let path = String::from_utf16_lossy(&path[..len as usize]);
+            names.extend(description(&path));
+            names.extend(std::path::Path::new(&path).file_stem().map(|n| n.to_string_lossy().into_owned()));
+        }
+    }
+    names
+}
+
+/// A program file's own description, from its version information
+fn description(path: &str) -> Option<String> {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    let path = HSTRING::from(path);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut info = vec![0u8; size as usize];
+        GetFileVersionInfoW(&path, None, size, info.as_mut_ptr().cast()).ok()?;
+        // which language the texts are in, then the text itself
+        let (mut at, mut len) = (std::ptr::null_mut(), 0u32);
+        if !VerQueryValueW(info.as_ptr().cast(), w!("\\VarFileInfo\\Translation"), &mut at, &mut len).as_bool() || len < 4 {
+            return None;
+        }
+        let (lang, page) = (*(at as *const u16), *(at as *const u16).add(1));
+        let key = HSTRING::from(format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription"));
+        if !VerQueryValueW(info.as_ptr().cast(), &key, &mut at, &mut len).as_bool() || len == 0 {
+            return None;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(at as *const u16, len as usize));
+        Some(text.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
+    }
+}
+
 /// The process at the other end of a local connection to us, by its port
 fn peer_process(port: u16) -> Option<u32> {
     const IPV4: u32 = 2;
@@ -358,5 +423,14 @@ mod tests {
         let _ = child.wait();
         assert!(pid.is_some(), "the peer's process wasn't found");
         assert!(home.is_some(), "its window wasn't found");
+    }
+
+    /// By hand: what each window on screen is called (opened.rs matches these)
+    #[test]
+    #[ignore]
+    fn names_of_the_windows_on_screen() {
+        for w in windows_on_screen() {
+            println!("{:?}", app_names(w.handle));
+        }
     }
 }

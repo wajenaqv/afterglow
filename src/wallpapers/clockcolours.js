@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, RINGS, TAILLIGHT, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON, FLOCK } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, RINGS, TAILLIGHT, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON, FLOCK, GALAXY, STAR, MANTA, CAUSTICS } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -65,6 +65,11 @@ const WALLS = {
     const p = UNDERSEA[tint] ?? UNDERSEA.natural;
     return [pale(bytes(p.sky), 0.4), readable(bytes(p.ray))];
   },
+  caustics: (tint) => {
+    // the net's brightest light into its lines
+    const p = CAUSTICS[tint] ?? CAUSTICS.natural;
+    return [bytes(p.hi), readable(bytes(p.line))];
+  },
   sakura: (tint) => {
     const p = SAKURA[tint] ?? SAKURA.natural;
     return [bytes(p.pale), mix(bytes(p.petal), bytes(p.deep), 0.5)];
@@ -87,6 +92,21 @@ const WALLS = {
     // the globe's top colour into its bottom one
     const p = PLANET[tint] ?? PLANET.natural;
     return [bytes(p.a), readable(bytes(p.b))];
+  },
+  manta: (tint) => {
+    // its wingtips into its body
+    const p = MANTA[tint] ?? MANTA.natural;
+    return [bytes(p.tip), readable(bytes(p.body))];
+  },
+  galaxy: (tint) => {
+    // the core into the arms
+    const p = GALAXY[tint] ?? GALAXY.natural;
+    return [bytes(p.core), readable(bytes(p.arm))];
+  },
+  star: (tint) => {
+    // its hottest light into its edge
+    const p = STAR[tint] ?? STAR.natural;
+    return [bytes(p.hot), readable(bytes(p.edge))];
   },
   worldmap: (tint) => {
     // the city lights into the land's light (or the north's colour into the south's)

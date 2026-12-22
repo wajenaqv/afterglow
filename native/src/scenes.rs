@@ -27,10 +27,13 @@ mod sysfont;
 mod circuitboard;
 mod constellation;
 mod currents;
+mod galaxy;
 mod glow;
 mod impossible;
 mod jellyfish;
+mod lumen;
 mod magnet;
+mod manta;
 mod murmuration;
 mod night;
 mod paws;
@@ -42,6 +45,7 @@ mod silicon;
 mod silk;
 mod sprites;
 mod taillight;
+mod star;
 mod startrails;
 mod strands;
 mod techy;
@@ -165,12 +169,16 @@ pub const ALL: &[Scene] = &[
     Scene { name: "rings", fps: 20, make: sheen::rings, cpu: Some(Cpu { make: sheen::rings_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "taillight", fps: 20, make: taillight::taillight, cpu: Some(Cpu { make: taillight::taillight_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "planet", fps: 20, make: sheen::planet, cpu: Some(Cpu { make: sheen::planet_cpu, fps: 10, slowed: false, by_look: None }) },
+    Scene { name: "galaxy", fps: 20, make: galaxy::galaxy, cpu: Some(Cpu { make: galaxy::galaxy_cpu, fps: 8, slowed: true, by_look: None }) },
+    Scene { name: "star", fps: 20, make: star::star, cpu: Some(Cpu { make: star::star_cpu, fps: 8, slowed: true, by_look: None }) },
     Scene { name: "blackcat", fps: 20, make: blackcat::blackcat, cpu: Some(Cpu { make: blackcat::blackcat_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "worldmap", fps: 15, make: worldmap::worldmap, cpu: Some(Cpu { make: worldmap::worldmap_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "ink", fps: 20, make: sheen::ink, cpu: Some(Cpu { make: sheen::ink_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: Some(Cpu { make: glow::shimmer_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "pond", fps: 20, make: glow::pond, cpu: Some(Cpu { make: glow::pond_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "manta", fps: 30, make: manta::manta, cpu: Some(Cpu { make: manta::manta_cpu, fps: 8, slowed: true, by_look: None }) },
     Scene { name: "undersea", fps: 20, make: glow::undersea, cpu: Some(Cpu { make: glow::undersea_cpu, fps: 6, slowed: true, by_look: None }) },
+    Scene { name: "caustics", fps: 20, make: sheen::caustics, cpu: Some(Cpu { make: sheen::caustics_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: Some(Cpu { make: glow::cloudsea_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "paws", fps: 15, make: paws::paws, cpu: Some(Cpu { make: paws::paws_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15, slowed: false, by_look: None }) },

@@ -2,10 +2,10 @@
 //! and murmuration_sky.wgsl's passes over their light. Keep them in step.
 
 use super::{BIRDS, FINER, Numbers, SUN_X};
+use crate::cpu::air::{ONE, Over, blurred, weights};
 use crate::cpu::fast::{cos, exp, sin};
-use crate::cpu::glyphs::{CellMasks, level_u8};
 use crate::cpu::{Frame, in_bands};
-use crate::gpu::{Dims, FONT_BOLD, INK, atlas_pixels};
+use crate::gpu::Dims;
 use crate::noise::{hash3, smooth};
 use crate::scenes::points::{Block, COVER, GLYPHS, LANES, light_on_cpu};
 
@@ -168,61 +168,6 @@ fn trees(x: f32) -> f32 {
     0.975 - 0.04 * bump(x * 2.3) - 0.022 * bump(x * 13.0) - 0.012 * bump(x * 61.0)
 }
 
-/// The sky's blur as weights for whole cells: its 17 samples, `step` cells
-/// apart, each read between the two cells it falls between
-fn weights(step: f32) -> Vec<f32> {
-    let half = (8.0 * step).floor() as usize + 1;
-    let mut w = vec![0.0f32; 2 * half + 1];
-    let all: f32 = (-8..=8).map(|i| (-((i * i) as f32) / 22.0).exp()).sum();
-    for i in -8i32..=8 {
-        let (g, at) = ((-((i * i) as f32) / 22.0).exp() / all, step * i as f32);
-        let k = at - at.floor();
-        let j = (at.floor() as i32 + half as i32) as usize;
-        w[j] += g * (1.0 - k);
-        if k > 0.0 {
-            w[j + 1] += g * k;
-        }
-    }
-    w
-}
-
-/// Blurred across, then down
-fn blurred(src: &[[f32; 3]], cols: usize, across: &[f32], down: &[f32]) -> Vec<[f32; 3]> {
-    let rows = src.len() / cols;
-    let mut one = vec![[0.0f32; 3]; src.len()];
-    let half = across.len() / 2;
-    in_bands(&mut one, cols, |r0, band| {
-        for (i, line) in band.chunks_mut(cols).enumerate() {
-            let from = &src[(r0 + i) * cols..(r0 + i + 1) * cols];
-            for (c, o) in line.iter_mut().enumerate() {
-                // (cells off the picture are dark)
-                let start = c.saturating_sub(half);
-                for (v, w) in from[start..(c + half + 1).min(cols)].iter().zip(&across[start + half - c..]) {
-                    for k in 0..3 {
-                        o[k] += v[k] * w;
-                    }
-                }
-            }
-        }
-    });
-    let mut two = vec![[0.0f32; 3]; src.len()];
-    let half = down.len() / 2;
-    in_bands(&mut two, cols, |r0, band| {
-        for (i, line) in band.chunks_mut(cols).enumerate() {
-            let r = r0 + i;
-            for y in r.saturating_sub(half)..(r + half + 1).min(rows) {
-                let w = down[y + half - r];
-                for (o, v) in line.iter_mut().zip(&one[y * cols..(y + 1) * cols]) {
-                    for k in 0..3 {
-                        o[k] += v[k] * w;
-                    }
-                }
-            }
-        }
-    });
-    two
-}
-
 /// Where the middle of texel `i` of a picture `fine` times finer falls between
 /// two of `n` cells (a linear sampler, held at the edges)
 fn split(i: usize, fine: usize, n: usize) -> (usize, usize, f32) {
@@ -238,26 +183,18 @@ struct Sky {
     open: f32,
 }
 
-/// Full light in the whole-number maths of `draw`: a byte (255) times 256
-const ONE: f32 = 255.0 * 256.0;
-
 pub struct Picture {
     dims: Dims,
-    masks: CellMasks,
+    over: Over,
     cells: Vec<[f32; 3]>,
     /// for each texel of the air (the sky doesn't move)
     sky: Vec<Sky>,
     /// for each cell: the dusk's own light in the characters; None behind the trees
     low: Vec<Option<f32>>,
-    /// half a step of noise either way, NOISE pixels square, laid over the screen like tiles
-    noise: Vec<i32>,
 }
-const NOISE: usize = 256;
 
 impl Picture {
     pub fn new(d: Dims) -> Picture {
-        let (w, h) = ((d.cw * d.dpr).round().max(1.0) as usize, (d.ch * d.dpr).round().max(1.0) as usize);
-        let masks = CellMasks::new(&atlas_pixels(&d, GLYPHS, FONT_BOLD), GLYPHS.chars().count(), w, h, *INK, true, false);
         let (cols, rows) = (d.cols as usize, d.rows as usize);
         let fine = FINER as usize;
         let place = |c: f32, r: f32| (c * d.cw / d.h, r * d.ch / d.h);
@@ -280,8 +217,7 @@ impl Picture {
                 (py <= trees(px)).then(|| 0.4 * (-(0.965 - py) / 0.04 - x * x / 0.09).exp())
             })
             .collect();
-        let noise = (0..NOISE * NOISE).map(|i| ((hash3((i % NOISE) as i32, (i / NOISE) as i32, 9) - 0.5) * 256.0) as i32).collect();
-        Picture { dims: d, masks, cells: Vec::new(), sky, low, noise }
+        Picture { dims: d, over: Over::new(d, GLYPHS, fine), cells: Vec::new(), sky, low }
     }
 
     pub fn draw(&mut self, frame: &mut Frame, n: Numbers) {
@@ -290,7 +226,7 @@ impl Picture {
         let light = &self.cells[..cols * rows];
         let air = self.air(light, &n.sky, n.flash);
         let ink = self.characters(light, n.sky[0]);
-        self.pixels(frame, &air, &ink);
+        self.over.draw(frame, &air, &ink);
     }
 
     /// The light in the air (`fs_air`), in 1/65280ths
@@ -362,56 +298,5 @@ impl Picture {
             *o = [q[0], q[1], q[2], g as u8 + 1];
         }
         out
-    }
-
-    /// The air blended smoothly over the screen, the characters over it (`fs_picture`)
-    fn pixels(&self, frame: &mut Frame, air: &[[i32; 3]], ink: &[[u8; 4]]) {
-        let d = &self.dims;
-        let (w, fine) = (frame.w, FINER as usize);
-        let (cols, rows) = (d.cols as usize, d.rows as usize);
-        let (ac, ar) = (cols * fine, rows * fine);
-        // where a pixel falls between two texels, across or down
-        let split = |p: usize, cell: f32, last: usize| {
-            let v = ((p as f32 + 0.5) / d.dpr / cell * fine as f32 - 0.5).clamp(0.0, last as f32);
-            (v as usize, (v as usize + 1).min(last), (v.fract() * 256.0) as i32)
-        };
-        let across: Vec<_> = (0..w).map(|x| split(x, d.cw, ac - 1)).collect();
-        let (cw, ch) = (self.masks.w, self.masks.h);
-        in_bands(&mut frame.px, w, |y0, band| {
-            let (mut row, mut line) = (vec![[0i32; 3]; ac], vec![[0i32; 3]; w]);
-            for (i, out) in band.chunks_mut(w).enumerate() {
-                let y = y0 + i;
-                let (r0, r1, k) = split(y, d.ch, ar - 1);
-                for ((o, a), b) in row.iter_mut().zip(&air[r0 * ac..(r0 + 1) * ac]).zip(&air[r1 * ac..(r1 + 1) * ac]) {
-                    *o = [0, 1, 2].map(|j| a[j] + (((b[j] - a[j]) * k) >> 8));
-                }
-                // the noise: without it so faint a slope shows as bands
-                let grain = &self.noise[(y % NOISE) * NOISE..(y % NOISE + 1) * NOISE];
-                for ((o, &(c0, c1, k)), noise) in line.iter_mut().zip(&across).zip(grain.iter().cycle()) {
-                    let (a, b) = (row[c0], row[c1]);
-                    *o = [0, 1, 2].map(|j| (a[j] + (((b[j] - a[j]) * k) >> 8) + noise).max(0));
-                }
-                let (r, ly) = (y / ch, y % ch);
-                if r < rows {
-                    for (c, &[q0, q1, q2, slot]) in ink[r * cols..(r + 1) * cols].iter().enumerate() {
-                        if slot == 0 {
-                            continue;
-                        }
-                        let mask = &self.masks.get(slot as usize - 1, level_u8(q0, q1, q2))[ly * cw..(ly + 1) * cw];
-                        for (o, &m) in line.iter_mut().skip(c * cw).zip(mask) {
-                            for (v, q) in o.iter_mut().zip([q0, q1, q2]) {
-                                // colour x coverage in 1/65025ths, a little less over a bright air
-                                let add = q as i32 * m as i32;
-                                *v += add - (((add >> 8) * (*v >> 8)) >> 1);
-                            }
-                        }
-                    }
-                }
-                for (o, p) in out.iter_mut().zip(&line) {
-                    let b = |v: i32| ((v + 128) >> 8).clamp(0, 255) as u32;
-                    *o = b(p[0]) << 16 | b(p[1]) << 8 | b(p[2]);
-                }
-            }
-        });
     }
 }

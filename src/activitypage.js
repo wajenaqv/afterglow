@@ -30,6 +30,8 @@ function words(e) {
       return "not shown: blocked";
     case "quiet":
       return "not shown: AfterGlow was quiet";
+    case "job":
+      return "not shown twice: its job said so already";
     default:
       return e.kind === "clear" || e.count === 0 ? "nothing waiting any more" : `${e.count ?? 0} waiting`;
   }

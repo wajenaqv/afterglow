@@ -17,7 +17,7 @@ use crate::host::{self, Host};
 use crate::settings::{self, Settings};
 use crate::signals;
 
-/// Known apps: (source, name, colour). Any other app is brand green.
+/// Known apps: (source, name, colour). Any other app is a soft white.
 const KNOWN: &[(&str, &str, [u8; 3])] = &[
     ("whatsapp", "WhatsApp", [0x25, 0xd3, 0x66]),
     ("signal", "Signal", [0x3a, 0x76, 0xf0]),
@@ -28,17 +28,18 @@ const KNOWN: &[(&str, &str, [u8; 3])] = &[
     ("gmail", "Gmail", [0xea, 0x43, 0x35]),
     ("outlook", "Outlook", [0x28, 0x8e, 0xe8]),
     ("mail", "Mail", [0x4a, 0xa8, 0xff]),
-    ("messages", "Messages", BRAND),
+    ("messages", "Messages", PLAIN),
     ("spotify", "Spotify", [0x1d, 0xb9, 0x54]),
     ("steam", "Steam", [0x66, 0xc0, 0xf4]),
-    ("onedrive", "OneDrive", BRAND),
-    ("microsoft-onedrive", "OneDrive", BRAND),
-    ("snipping-tool", "Snipping Tool", BRAND),
-    ("windows-security", "Windows Security", BRAND),
-    ("windows-powershell", "Windows PowerShell", BRAND),
-    ("nvidia-app", "NVIDIA App", BRAND),
+    ("onedrive", "OneDrive", PLAIN),
+    ("microsoft-onedrive", "OneDrive", PLAIN),
+    ("snipping-tool", "Snipping Tool", PLAIN),
+    ("windows-security", "Windows Security", PLAIN),
+    ("windows-powershell", "Windows PowerShell", PLAIN),
+    ("nvidia-app", "NVIDIA App", PLAIN),
 ];
-const BRAND: [u8; 3] = [0x33, 0xff, 0x99];
+/// Soft white: green, red and amber are what jobs say (jobs.rs)
+const PLAIN: [u8; 3] = [0xd8, 0xde, 0xe9];
 
 /// Apps that notify a lot about nothing anyone waits for: blocked until allowed
 const NOISY: &[&str] = &["onedrive", "microsoft-onedrive", "snipping-tool", "windows-security", "windows-powershell", "nvidia-app"];
@@ -95,7 +96,7 @@ pub fn valid_source(s: &str) -> bool {
 }
 
 pub fn own_colour(source: &str) -> [u8; 3] {
-    KNOWN.iter().find(|(id, _, _)| *id == source).map(|(_, _, c)| *c).unwrap_or(BRAND)
+    KNOWN.iter().find(|(id, _, _)| *id == source).map(|(_, _, c)| *c).unwrap_or(PLAIN)
 }
 
 fn known_name(source: &str) -> Option<&'static str> {
@@ -362,6 +363,13 @@ mod tests {
 
     fn rule(source: &str, on_new: &str, colour: &str) -> Rule {
         Rule { source: source.into(), on_new: on_new.into(), colour: colour.into(), count: true }
+    }
+
+    #[test]
+    fn an_unknown_app_does_not_look_like_a_finished_job() {
+        assert_eq!(own_colour("claude"), PLAIN);
+        assert_ne!(PLAIN, [0x33, 0xff, 0x99]);
+        assert_eq!(own_colour("slack"), [0xe0, 0x1e, 0x5a]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! The sheen renderer on the CPU: sheen.wgsl's three passes in Rust, and each
-//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl, ink.wgsl, fluted.wgsl, rings.wgsl) ported line
+//! wallpaper's `cellLight` (satin.wgsl, marble.wgsl, planet.wgsl, ink.wgsl, fluted.wgsl, rings.wgsl; caustics.wgsl in cpu/caustics.rs) ported line
 //! for line. Keep the two in step: a change to a .wgsl file needs the same
 //! change here (compare `--still` with `--still --cpu`).
 //!
@@ -11,11 +11,13 @@
 
 use super::{Out, Setup, hue};
 use crate::cpu::inkwash::{Glyphs, Ink, WashCells, blur4};
-use crate::cpu::{Frame, in_bands};
+use crate::cpu::{Frame, fast, in_bands};
 use crate::gpu::{Dims, FONT_BOLD, INK, atlas_pixels};
 use crate::noise::{hash3, smooth, vn, vnq};
 use crate::scenes::{Look, Painter};
 use std::f32::consts::TAU;
+
+pub mod caustics;
 
 /// A look's numbers (the constants at the end of each scene's .wgsl)
 #[derive(Clone, Copy)]
@@ -34,6 +36,10 @@ pub struct Tone {
     eq: u8,
     /// characters by brightness from a ramp instead of strokes
     by_tone: bool,
+    /// characters fainter than this thin out by chance (0: none do)
+    specks: f32,
+    /// a grain under one step of brightness in the wash, so its dark shades don't show as bands
+    dither: bool,
 }
 
 pub const SATIN: Tone = Tone {
@@ -49,6 +55,8 @@ pub const SATIN: Tone = Tone {
     jscale: 1.0,
     eq: 1,
     by_tone: false,
+    specks: 0.0,
+    dither: false,
 };
 pub const MARBLE: Tone = Tone {
     white: 0.1,
@@ -69,6 +77,8 @@ pub const PLANET: Tone = Tone {
     jscale: 1.0,
     eq: 1,
     by_tone: true,
+    specks: 0.0,
+    dither: false,
 };
 
 const E_DOT: f32 = 0.035;
@@ -85,6 +95,10 @@ pub struct U<'a> {
     setup: &'a Setup,
     /// the picture's width over its height
     aspect: f32,
+    /// caustics: its waves, what each cell gets (`Scene::cells`), and the cells across and down
+    water: &'a [[f32; 4]],
+    cells: &'a [caustics::Floor],
+    grid: (usize, usize),
 }
 
 /// The lattice a scene works its phase out on (one cell larger than the grid each way)
@@ -102,20 +116,27 @@ type FieldFn = fn(&U, f32, f32) -> [f32; 3];
 /// A wallpaper's cell light: P the cell's middle and pix one cell (screen heights), (c, r) the cell
 type LightFn = fn(&U, &Field, [f32; 2], [f32; 2], usize, usize) -> Lit;
 
+/// Caustics' floor, worked out for all cells together before any cell's light
+type CellsFn = fn(&U, &Dims) -> Vec<caustics::Floor>;
+
 pub struct Scene {
     pub tone: Tone,
     pub field: Option<FieldFn>,
+    /// caustics: the light landing on each cell
+    pub cells: Option<CellsFn>,
     pub light: LightFn,
 }
 
 pub const SATIN_SCENE: Scene = Scene {
     tone: SATIN,
     field: Some(satin_fold),
+    cells: None,
     light: satin_light,
 };
 pub const MARBLE_SCENE: Scene = Scene {
     tone: MARBLE,
     field: Some(marble_phase),
+    cells: None,
     light: marble_light,
 };
 /// ink.wgsl's look: planet's, a little brighter
@@ -124,6 +145,7 @@ pub const INK_TONE: Tone = Tone { base: 1.2, ..PLANET };
 pub const INK_SCENE: Scene = Scene {
     tone: INK_TONE,
     field: None,
+    cells: None,
     light: ink_light,
 };
 /// fluted.wgsl's look
@@ -140,21 +162,26 @@ pub const FLUTED: Tone = Tone {
     jscale: 1.0,
     eq: 1,
     by_tone: false,
+    specks: 0.0,
+    dither: false,
 };
 pub const FLUTED_SCENE: Scene = Scene {
     tone: FLUTED,
     field: None,
+    cells: None,
     light: fluted_light,
 };
 /// rings.wgsl's look: fluted glass's, with a fainter wash
 pub const RINGS_SCENE: Scene = Scene {
     tone: Tone { wash: 0.4, ..FLUTED },
     field: None,
+    cells: None,
     light: rings_light,
 };
 pub const PLANET_SCENE: Scene = Scene {
     tone: PLANET,
     field: None,
+    cells: None,
     light: planet_light,
 };
 
@@ -210,7 +237,7 @@ impl Painter for SheenCpu {
         let out = (self.frame)(&self.dims, look, &self.setup);
         let d = self.dims;
         let n = out.at.len().min(12);
-        let u = U {
+        let mut u = U {
             t: look.t as f32,
             flash: out.flash,
             p: out.p,
@@ -218,7 +245,12 @@ impl Painter for SheenCpu {
             c: &out.c[..n],
             setup: &self.setup,
             aspect: d.w / d.h,
+            water: &out.water,
+            cells: &[],
+            grid: (d.cols as usize, d.rows as usize),
         };
+        let own = self.scene.cells.map(|f| f(&u, &d)).unwrap_or_default();
+        u.cells = &own;
         let (cols, rows) = (d.cols as usize, d.rows as usize);
         let pix = [d.cw / d.h, d.ch / d.h];
         let centre = |c: usize, r: usize| [(c as f32 + 0.5) * pix[0], (r as f32 + 0.5) * pix[1]];
@@ -257,6 +289,12 @@ impl Painter for SheenCpu {
                     [0.0; 2]
                 };
                 let wash = |v: f32| {
+                    if tone.wpow == 1.15 {
+                        // (e^1.156, by square roots, which are quick)
+                        let e = (1.0 - fast::exp(-tone.wexp * v)).max(0.0);
+                        let eighth = e.sqrt().sqrt().sqrt();
+                        return tone.wash * e * eighth * eighth.sqrt().sqrt();
+                    }
                     let e = 1.0 - (-tone.wexp * v).exp();
                     // (the powers the looks use, without powf: it is slow)
                     tone.wash
@@ -322,7 +360,8 @@ impl Painter for SheenCpu {
                         0 => g.min(0.9),
                         _ => g,
                     };
-                    let slot = slot_for(ge, [here[1], here[2]], here[3] * tone.jscale);
+                    let thinned = tone.specks > 0.0 && (rgb_dice[3] - 1.0 + tone.dice / 2.0) / tone.dice > smooth(0.0, tone.specks, g);
+                    let slot = if thinned { -1.0 } else { slot_for(ge, [here[1], here[2]], here[3] * tone.jscale) };
                     let k = 0.1 + 0.9 * (g * 0.9).clamp(0.0, 1.0);
                     let white = ((g - 1.2) * tone.white).clamp(0.0, 0.85);
                     (slot, col.map(|x| x * k + (1.0 - x * k) * white))
@@ -347,9 +386,27 @@ impl Painter for SheenCpu {
                 rows,
             },
             &self.inks,
-            |_, _| {},
+            |y, line| {
+                if tone.dither {
+                    grain(y, line);
+                }
+            },
         );
         out.over
+    }
+}
+
+/// sheen.wgsl DITHER, on a row of pixels (in 1/65280ths of full light)
+fn grain(y: usize, line: &mut [i32]) {
+    let row: [i32; 64] = std::array::from_fn(|x| ((hash3(x as i32, y as i32 & 63, 21) - 0.5) / 128.0 * 65280.0) as i32);
+    // full strength from 3% of full light, less below, so black stays black
+    const FULL: i32 = 1958;
+    for (x, p) in line.chunks_exact_mut(3).enumerate() {
+        let top = p[0].max(p[1]).max(p[2]).min(FULL);
+        let add = row[x & 63] * top / FULL;
+        for v in p {
+            *v = (*v + add).max(0);
+        }
     }
 }
 

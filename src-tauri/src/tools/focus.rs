@@ -310,6 +310,15 @@ pub fn held_one(app: &AppHandle) {
     super::changed(app);
 }
 
+/// Some of them were a job's own news after all (signals.rs agent_told)
+pub fn held_fewer(app: &AppHandle, n: u32) {
+    if let Some(r) = state_of(app).focus.round.lock().unwrap().as_mut() {
+        r.held = r.held.saturating_sub(n);
+    }
+    crate::nativewall::event("focus", event(app));
+    super::changed(app);
+}
+
 pub fn awake_reason(app: &AppHandle) -> Option<String> {
     let on = state_of(app).focus.round.lock().unwrap().as_ref().is_some_and(Round::running);
     (on && super::prefs(app).focus.awake).then(|| "a focus round".to_string())

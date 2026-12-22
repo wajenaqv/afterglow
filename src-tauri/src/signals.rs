@@ -22,8 +22,16 @@
 // something waiting gets a lantern: a jelly that stays lit in its colour
 // until the count goes back to 0, or until you rest the cursor on it
 // ("seen", dismiss_lantern). An app that only says "new" (a script) keeps
-// its lantern until it's seen or cleared. Sent as the whole list on every
+// its lantern until it's seen or cleared. Bringing the app forward counts as
+// seeing it too (opened.rs). Sent as the whole list on every
 // change ({ "type": "lanterns", items: [{ source, colour }] }).
+//
+// A lantern means something waits for you, so a finished job (jobs.rs) has
+// none on the wallpaper: it pulses, and stays in the waiting list.
+//
+// One event, one light: a coding agent's own app can notify about what its
+// job just reported. Such a notification is the job's (`Echo`): it doesn't
+// pulse, light a lantern or count.
 //
 // Away: pulses and flashes that arrive while you can't see them (every
 // monitor's wallpaper paused or hidden, or no input for AWAY_SECS), or during
@@ -42,7 +50,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -102,6 +110,8 @@ pub struct Bus {
     seen: Mutex<BTreeMap<String, u32>>,
     /// pulses and flashes held back: you were away, or Do Not Disturb was on
     missed: Mutex<Vec<Missed>>,
+    /// notifications that only repeat what an agent's job said, per app
+    echoes: Mutex<BTreeMap<String, Echo>>,
     /// the latest signals and what became of each (Settings → activity)
     activity: Mutex<VecDeque<Activity>>,
     /// the next activity entry's number
@@ -110,9 +120,63 @@ pub struct Bus {
 
 /// A reaction held for later, and its line on the activity page
 struct Missed {
+    at: Instant,
     source: String,
     reaction: Reaction,
     entry: u64,
+}
+
+/// An agent's job and its app's notification this close together are the same
+/// event (notifications are read every 2 s, and either can be first)
+const SAME_EVENT: Duration = Duration::from_secs(10);
+
+/// Tells an app's notifications apart from what its agent's job already said
+#[derive(Default)]
+struct Echo {
+    /// when a job of this agent last asked something or ended
+    told: Option<Instant>,
+    /// the app's latest notification, in case the job's report comes after it
+    fresh: Option<Fresh>,
+    /// how many of the app's waiting notifications are a job's (not counted)
+    hidden: u32,
+}
+
+/// A notification, and how the app's lantern was before it
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Fresh {
+    at: Instant,
+    /// how much the count went up with it
+    rise: u32,
+    seen: Option<u32>,
+    pending: bool,
+}
+
+impl Echo {
+    fn just_told(&self, now: Instant) -> bool {
+        self.told.is_some_and(|at| now.duration_since(at) < SAME_EVENT)
+    }
+
+    /// The app has `n` waiting; `shown` were counted until now. Returns how
+    /// many to count: all but the ones that are a job's.
+    fn count(&mut self, shown: u32, n: u32, now: Instant) -> u32 {
+        let rise = n.saturating_sub(shown + self.hidden);
+        if self.just_told(now) {
+            self.hidden += rise;
+        } else if let Some(f) = self.fresh.as_mut() {
+            f.rise += rise;
+        }
+        self.hidden = self.hidden.min(n);
+        n - self.hidden
+    }
+
+    /// A job reported. Returns the notification that came just before it,
+    /// to be taken back.
+    fn told(&mut self, now: Instant) -> Option<Fresh> {
+        self.told = Some(now);
+        let f = self.fresh.take().filter(|f| now.duration_since(f.at) < SAME_EVENT)?;
+        self.hidden += f.rise;
+        Some(f)
+    }
 }
 
 /// One signal, for the activity page (debugging: which app triggered what,
@@ -127,8 +191,8 @@ pub struct Activity {
     pub kind: String,
     pub count: Option<u32>,
     /// what became of it: pulse, flash, counted, blocked, held-away,
-    /// held-dnd, replayed, missed (too many were held) or dropped (the app
-    /// was blocked while it was held)
+    /// held-dnd, replayed, missed (too many were held), dropped (the app
+    /// was blocked while it was held) or job (a job already said it)
     pub outcome: &'static str,
     /// a pulse's colour, "#rrggbb", else ""
     pub colour: String,
@@ -170,7 +234,7 @@ fn hold(app: &AppHandle, sig: &Signal, source: &str, reaction: Reaction, why: &'
     let entry = record(app, source, &sig.kind, sig.count, if full { "missed" } else { why }, colour_of(&reaction));
     crate::alog!("afterglow: signal -> {reaction:?} {}", if full { "missed: too many held" } else { why });
     if !full {
-        bus.missed.lock().unwrap().push(Missed { source: source.to_string(), reaction, entry });
+        bus.missed.lock().unwrap().push(Missed { at: Instant::now(), source: source.to_string(), reaction, entry });
     }
 }
 
@@ -233,6 +297,41 @@ pub fn drop_waiting(app: &AppHandle, source: &str) {
     }
 }
 
+/// An agent's job asked something or ended (jobs.rs): its app's notification
+/// about that is the same event. One that comes next is left out (process);
+/// one that came just before is taken back here.
+pub fn agent_told(app: &AppHandle, source: &str) {
+    let bus = app.state::<Bus>();
+    let Some(f) = bus.echoes.lock().unwrap().entry(source.to_string()).or_default().told(Instant::now()) else { return };
+    if let Some(n) = bus.unread.lock().unwrap().get_mut(source) {
+        *n = n.saturating_sub(f.rise);
+    }
+    if !f.pending {
+        bus.pending.lock().unwrap().remove(source);
+    }
+    match f.seen {
+        Some(n) => bus.seen.lock().unwrap().insert(source.to_string(), n),
+        None => bus.seen.lock().unwrap().remove(source),
+    };
+    // its pulse, if that's still held
+    let mut same = Vec::new();
+    bus.missed.lock().unwrap().retain(|m| {
+        let echo = m.source == source && m.at >= f.at;
+        if echo {
+            same.push(m.entry);
+        }
+        !echo
+    });
+    if !same.is_empty() && crate::tools::focus::holding(app) {
+        crate::tools::focus::held_fewer(app, same.len() as u32);
+    }
+    for entry in same {
+        settle(app, entry, "job");
+    }
+    crate::alog!("afterglow: {source}'s notification was its job's");
+    refresh(app);
+}
+
 /// An app's choices changed: bring the wallpapers up to date
 pub fn refresh(app: &AppHandle) {
     emit_lanterns(app);
@@ -265,6 +364,19 @@ fn process(app: &AppHandle, sig: Signal, real: bool) -> Result<(), String> {
         crate::alog!("afterglow: signal from {source} ignored: blocked");
         record(app, &source, &sig.kind, None, "blocked", String::new());
         return Ok(());
+    }
+    if sig.kind == "new" && sig.linger != Some(false) {
+        let now = Instant::now();
+        let seen = bus.seen.lock().unwrap().get(&source).copied();
+        let pending = bus.pending.lock().unwrap().contains(&source);
+        let mut echoes = bus.echoes.lock().unwrap();
+        let echo = echoes.entry(source.clone()).or_default();
+        if echo.just_told(now) {
+            drop(echoes);
+            record(app, &source, &sig.kind, sig.count, "job", String::new());
+            return Ok(());
+        }
+        echo.fresh = Some(Fresh { at: now, rise: 0, seen, pending });
     }
     let reaction = match sig.kind.as_str() {
         "new" => {
@@ -299,6 +411,9 @@ fn process(app: &AppHandle, sig: Signal, real: bool) -> Result<(), String> {
         }
         "unread" => {
             let n = sig.count.ok_or("unread needs a count")?.min(9999);
+            let shown = bus.unread.lock().unwrap().get(&source).copied().unwrap_or(0);
+            // (without those that are a job's)
+            let n = bus.echoes.lock().unwrap().entry(source.clone()).or_default().count(shown, n, Instant::now());
             bus.unread.lock().unwrap().insert(source.clone(), n);
             // read down below what was seen: the next rise lights it again
             if let Some(s) = bus.seen.lock().unwrap().get_mut(&source) {
@@ -313,6 +428,9 @@ fn process(app: &AppHandle, sig: Signal, real: bool) -> Result<(), String> {
             bus.unread.lock().unwrap().remove(&source);
             bus.pending.lock().unwrap().remove(&source);
             bus.seen.lock().unwrap().remove(&source);
+            if let Some(echo) = bus.echoes.lock().unwrap().get_mut(&source) {
+                (echo.hidden, echo.fresh) = (0, None);
+            }
             Reaction::Count { n: total(app) }
         }
         "flash" => Reaction::Flash,
@@ -386,15 +504,22 @@ pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
     if crate::hover::quiet(app) {
         return Vec::new();
     }
-    let mut all = all_lanterns(app);
+    let mut all = waits_for_you(all_lanterns(app));
     if crate::tools::focus::holding(app) {
         all.retain(|l| l.source.starts_with(crate::jobs::PREFIX));
     }
     all
 }
 
-/// Every app with something waiting that hasn't been seen, in its colour.
-/// A blocked app gets none.
+/// A finished job wants nothing from you: it had its pulse
+pub fn waits_for_you(mut all: Vec<Lantern>) -> Vec<Lantern> {
+    all.retain(|l| l.kind != "done");
+    all
+}
+
+/// The waiting list: every app with something waiting that hasn't been seen,
+/// in its colour (a blocked app isn't in it), and every job with news,
+/// finished ones too.
 pub fn all_lanterns(app: &AppHandle) -> Vec<Lantern> {
     let bus = app.state::<Bus>();
     let unread = bus.unread.lock().unwrap().clone();
@@ -515,4 +640,50 @@ pub fn send_signal(app: AppHandle, signal: Signal) -> Result<(), String> {
 #[tauri::command]
 pub fn unread_by_app(app: AppHandle) -> BTreeMap<String, u32> {
     app.state::<Bus>().unread().into_iter().filter(|(s, _)| !apps::get(&app, s).blocked).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_finished_job_has_no_lantern() {
+        let l = |source: &str, kind| Lantern { source: source.into(), colour: [0, 0, 0], kind };
+        let left = waits_for_you(vec![l("slack", ""), l("job:a", "needs"), l("job:b", "done"), l("job:c", "failed")]);
+        assert_eq!(left.iter().map(|l| l.source.as_str()).collect::<Vec<_>>(), ["slack", "job:a", "job:c"]);
+    }
+
+    #[test]
+    fn a_notification_right_after_the_jobs_report_is_not_counted() {
+        let (mut e, t) = (Echo::default(), Instant::now());
+        // one real message waits
+        assert_eq!(e.count(0, 1, t), 1);
+        assert_eq!(e.told(t + s(1)), None);
+        assert!(e.just_told(t + s(3)));
+        assert_eq!(e.count(1, 2, t + s(3)), 1);
+        // the next one, later, is the app's own
+        assert!(!e.just_told(t + s(30)));
+        assert_eq!(e.count(1, 3, t + s(30)), 2);
+        // all read
+        assert_eq!(e.count(2, 0, t + s(40)), 0);
+        assert_eq!(e.count(0, 1, t + s(50)), 1);
+    }
+
+    #[test]
+    fn a_notification_right_before_the_jobs_report_is_taken_back() {
+        let (mut e, t) = (Echo::default(), Instant::now());
+        let before = Fresh { at: t, rise: 0, seen: Some(1), pending: false };
+        e.fresh = Some(before);
+        assert_eq!(e.count(1, 2, t), 2);
+        assert_eq!(e.told(t + s(2)), Some(Fresh { rise: 1, ..before }));
+        // shown is 1 again, and the same count from the app changes nothing
+        assert_eq!(e.count(1, 2, t + s(60)), 1);
+        // an old one is the app's own
+        e.fresh = Some(Fresh { at: t + s(60), ..before });
+        assert_eq!(e.told(t + s(90)), None);
+    }
 }
