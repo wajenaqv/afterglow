@@ -1182,7 +1182,9 @@ input[type="radio"]:focus-visible {
   background: none;
   color: var(--bright);
   cursor: pointer;
-  field-sizing: content; /* as wide as the chosen value, where supported */
+  /* as wide as its longest choice (a select's own way), never the chosen one: the arrows
+     must stay under the mouse while stepping through */
+  field-sizing: fixed;
   text-align: center;
 }
 .cyc select:hover {

@@ -219,6 +219,31 @@ try {
     takeErrors(`${name} (clicking)`);
   }
 
+  // "< value >" pickers keep their width whatever is chosen, so the arrows stay under the mouse
+  console.log("pickers");
+  await page.evaluate(() => (location.hash = "wallpaper"));
+  await settle();
+  const ids = await page.evaluate(async () => (await import("/src/wallpapers/catalog.js")).WALLPAPERS.map((w) => w.id));
+  let pickers = 0;
+  for (const id of ids) {
+    await page.evaluate((id) => (location.hash = `wallpaper/${id}`), id);
+    await settle(150);
+    const seen = await page.evaluate(() =>
+      [...document.querySelectorAll(".wall-detail .cyc")].filter((c) => c.offsetParent).map((c) => {
+        const next = c.querySelector(".cyc-b:last-child"), sel = c.querySelector("select"), was = sel.selectedIndex;
+        const at = [...sel.options].map((_, i) => ((sel.selectedIndex = i), Math.round(next.getBoundingClientRect().left)));
+        sel.selectedIndex = was;
+        const box = c.getBoundingClientRect();
+        return { at: [...new Set(at)], width: Math.round(box.width), out: box.right > innerWidth };
+      }),
+    );
+    pickers += seen.length;
+    if (seen.some((p) => p.at.length > 1)) fail(`${id}: a picker's arrow moves with its value`);
+    if (seen.some((p) => p.out)) fail(`${id}: a picker runs off the window`);
+  }
+  if (!pickers) fail("pickers: found none on the wallpapers' pages");
+  takeErrors("pickers");
+
   // what was picked must come back after a reload (saved, then loaded)
   console.log("reload");
   await page.evaluate(() => (location.hash = "general"));
