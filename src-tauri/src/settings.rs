@@ -283,6 +283,7 @@ fn tidy(mut s: Settings) -> Settings {
     crate::apps::migrate(&mut s);
     move_scramble(&mut s);
     split_listings(&mut s);
+    pool_is_the_default(&mut s);
     retire(&mut s);
     s.edge = s.edge.tidy();
     s.jobs = s.jobs.tidy();
@@ -323,6 +324,18 @@ fn tidy(mut s: Settings) -> Settings {
 fn split_listings(s: &mut Settings) {
     split_option(s, "silk", "shape", &[("drape", "drape")]);
     split_option(s, "silicon", "board", &[("processor", "silicon-processor"), ("dark", "silicon-dark")]);
+}
+
+/// Caustics' "pool" palette was a choice beside the default in 0.3.8, and looked
+/// much like it; now it is the default, saved as no choice at all.
+fn pool_is_the_default(s: &mut Settings) {
+    for options in [&mut s.options, &mut s.screensaver.options] {
+        if let Some(own) = options.get_mut("caustics") {
+            if own.get("tint").is_some_and(|t| t == "pool") {
+                own.remove("tint");
+            }
+        }
+    }
 }
 
 /// Takes `key` out of wallpaper `from`'s saved options. Where its value names a
@@ -731,6 +744,17 @@ mod migration {
             let s = load_text(&format!(r#"{{"wallpaper": "{w}"}}"#));
             assert_eq!(s.wallpaper, now);
         }
+    }
+
+    #[test]
+    fn a_saved_pool_becomes_the_default_palette() {
+        let s = load_text(r#"{"wallpaper": "caustics", "options": {"caustics": {"tint": "pool"}}, "screensaver": {"options": {"caustics": {"tint": "pool"}}}}"#);
+        assert_eq!(s.wallpaper, "caustics");
+        assert!(!s.options["caustics"].contains_key("tint"));
+        assert!(!s.screensaver.options["caustics"].contains_key("tint"));
+        // the other palettes stay
+        let s = load_text(r#"{"options": {"caustics": {"tint": "warm"}}}"#);
+        assert_eq!(s.options["caustics"]["tint"], "warm");
     }
 
     #[test]

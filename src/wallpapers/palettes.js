@@ -293,10 +293,10 @@ export const STAR = {
 };
 
 // Caustics: the light on the pool's floor where it is thin (deep), on the net's
-// lines, and at their brightest (hi). Natural is moonlit: navy and white
+// lines, and at their brightest (hi). Natural is called
+// "pool" in Settings: turquoise and warm white
 export const CAUSTICS = {
-  natural: { deep: C(18, 58, 104), line: C(150, 186, 214), hi: C(250, 250, 255) },
-  pool: { deep: C(10, 92, 128), line: C(92, 214, 222), hi: C(255, 244, 214) },
+  natural: { deep: C(10, 92, 128), line: C(92, 214, 222), hi: C(255, 244, 214) },
   cool: { deep: C(22, 58, 150), line: C(96, 164, 255), hi: C(226, 240, 255) },
   warm: { deep: C(134, 48, 22), line: C(255, 158, 72), hi: C(255, 238, 200) },
   grey: { deep: C(66, 70, 80), line: C(176, 182, 194), hi: C(248, 249, 252) },

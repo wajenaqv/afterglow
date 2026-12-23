@@ -13,7 +13,7 @@ const check = process.argv.includes("--check");
 const { wallColours } = await import("../src/wallpapers/clockcolours.js");
 
 const WALLS = ["jellyfish", "big-jellyfish", "manta", "blackcat", "paws", "cloudsea", "shimmer", "pond", "undersea", "caustics", "sakura", "murmuration", "constellation", "blackhole", "eventhorizon", "planet", "galaxy", "star", "worldmap", "ink", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "fluted", "rings", "taillight", "radar", "dashboard", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
-const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet", "bluegold", "red", "nooshie", "sylvester", "mishka", "mia", "morning", "dusk", "night", "teal", "pool"];
+const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet", "bluegold", "red", "nooshie", "sylvester", "mishka", "mia", "morning", "dusk", "night", "teal"];
 const lit = (c) => `[[${c[0].join(", ")}], [${c[1].join(", ")}]]`;
 let arms = "";
 for (const wall of WALLS) {

@@ -387,7 +387,7 @@ export const WALLPAPERS = [
     name: "caustics",
     about: "Sunlight rippling on the floor of a pool.",
     tag: "nature",
-    options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["pool", "pool"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    options: [{ key: "tint", label: "palette", choices: [["", "pool"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
