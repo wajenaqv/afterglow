@@ -15,6 +15,8 @@ Every wallpaper in `src/wallpapers/catalog.js`, 263 stills:
 
 Ink came in 0.1.25, after these were made: its 9 stills were added on 2026-12-06 from v0.1.25's `ink.js` by the same tool, run in headless Edge on the same card (`?run=all&only=ink`; the `ink` line in the manifest's head). Checked first: planet's 11 stills made that way came out the same as the originals (light x1.000, grid 0.0%).
 
+Shimmer's portrait still (1080x1920) is not 0.1.24's: on 2026-12-24 a tall screen got a wider view of the water on purpose, so that one line and its small copy were made again by the native renderer (`made` says so). Its other stills are still 0.1.24's.
+
 Every still shows 10:08 on 2026-12-05 (local time) with `Math.random` seeded with 1, so the clock and anything random are the same every time. Checked: drawing the 100 defaults again gives identical pictures (light x1.0000, grid 0.00%).
 
 Known gaps:

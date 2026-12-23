@@ -22,6 +22,7 @@
 @group(0) @binding(7) var RAW1: texture_2d<f32>;
 @group(0) @binding(8) var SHAFT: texture_2d<f32>;
 
+const WHITE_IN_ALPHA = true; // glow.wgsl whiteOf
 const NW = 12;
 const NSWELL = 5;
 

@@ -15,7 +15,7 @@
 //!     (they would be skipped anyway, after working out their profile).
 
 use super::undersea as us;
-use super::{CAMH, FOV, LAM, NSWELL, NW, ST, TH};
+use super::{CAMH, FOV, LAM, NSWELL, NW, OWN, PATCH, PURE, ST, TH};
 use crate::cpu::inkwash::{Glyphs, Ink, ONE, WashCells, blur4};
 use crate::cpu::{Frame, in_bands};
 use crate::gpu::{Dims, FONT_BOLD, INK, atlas_pixels};
@@ -40,6 +40,8 @@ pub struct Waves {
     st: [f32; NW],
     px: [f32; NW],
     py: [f32; NW],
+    /// how much wider a tall screen's view gets at most (glow.rs view_h)
+    tall: f32,
 }
 
 impl Waves {
@@ -53,7 +55,13 @@ impl Waves {
             st: table(&|i| ST[i] * steep),
             px: table(&|i| (i as f64 * 2.4).cos()),
             py: table(&|i| (i as f64 * 2.4).sin()),
+            tall: 1.0,
         }
+    }
+    /// The same waves, seen wider on a tall screen
+    pub fn wider(mut self, tall: f32) -> Waves {
+        self.tall = tall;
+        self
     }
 }
 
@@ -155,7 +163,7 @@ impl GlowCpu {
                 let i = r0 * cols + j;
                 let [l0, _, l2] = cells[i];
                 let g = if kind == Kind::CloudSea { (l0[3] - x[3][3] * soft[i][3] - x[4][0]).max(0.0) * x[4][1] * l2[3] + l0[0] } else { l0[0] };
-                *ink = character(g, [l2[0], l2[1], l2[2]]);
+                *ink = character(g, [l2[0], l2[1], l2[2]], white_of(kind, l2[3]));
             }
         });
 
@@ -173,7 +181,7 @@ impl GlowCpu {
             let (s, far) = (l0[1], l0[2]);
             let size = d.ch * (0.34 + 0.26 * s.min(1.6)) * (1.35 - 0.55 * far);
             let k = 0.6 * s;
-            let rgb = [0, 1, 2].map(|j| (l2[j] + (1.0 - l2[j]) * 0.45) * k);
+            let rgb = [0, 1, 2].map(|j| (l2[j] + (1.0 - l2[j]) * 0.45 * white_of(kind, l2[3])) * k);
             let mid = [(c as f32 + 0.5) * d.cw, (r as f32 + 0.5) * d.ch];
             // the pixels of the cells 3 either side: the bloom's parts across them
             let x0 = c.saturating_sub(3) * cwd;
@@ -227,8 +235,13 @@ impl GlowCpu {
     }
 }
 
+/// glow.wgsl `whiteOf`: how far a cell's brightest light may turn white
+fn white_of(kind: Kind, alpha: f32) -> f32 {
+    if kind == Kind::CloudSea { 1.0 } else { alpha }
+}
+
 /// glow.wgsl `screenCol`'s character: by brightness from the ramp . : ; + * # @, in the light's colour
-fn character(g: f32, col: [f32; 3]) -> Ink {
+fn character(g: f32, col: [f32; 3], white: f32) -> Ink {
     if g <= 0.07 {
         return Ink::default();
     }
@@ -242,7 +255,7 @@ fn character(g: f32, col: [f32; 3]) -> Ink {
         _ => 6,
     };
     let k = 0.3 + 0.7 * (g * 0.9).clamp(0.0, 1.0);
-    let white = ((g - 1.2) * 0.6).clamp(0.0, 0.85);
+    let white = ((g - 1.2) * 0.6).clamp(0.0, 0.85) * white;
     // colours in steps of 6, like the web's
     let q = col.map(|v| {
         let ink = v * k + (1.0 - v * k) * white;
@@ -280,7 +293,8 @@ struct Water {
 /// The ray through a cell's middle and where it meets the water
 fn ray(u: &U, c: usize, r: usize) -> ([f32; 2], [f32; 3]) {
     let px = [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]];
-    let p = [(px[0] - 0.5 * u.res[0]) / u.res[1], -((px[1] - 0.5 * u.res[1]) / u.res[1])];
+    let vh = super::view_h(u.res[0], u.res[1], u.waves.tall);
+    let p = [(px[0] - 0.5 * u.res[0]) / vh, -((px[1] - 0.5 * u.res[1]) / vh)];
     (px, norm3([p[0] * FOV, -0.7071 + p[1] * FOV * 0.7071, 0.7071 + p[1] * FOV * 0.7071]))
 }
 
@@ -290,7 +304,7 @@ fn water(u: &U, c: usize, r: usize, rip: f32) -> Water {
     let (px, dir) = ray(u, c, r);
     let th = CAMH / -dir[1];
     let w = [dir[0] * th, dir[2] * th];
-    let fw = th * u.cell[1] / u.res[1] * FOV / -dir[1];
+    let fw = th * u.cell[1] / super::view_h(u.res[0], u.res[1], wv.tall) * FOV / -dir[1];
     let t = u.t;
     let ww = [
         w[0] + 0.7 * (w[1] * 0.31 + t * 0.07).sin() + 0.3 * (w[1] * 0.83 + w[0] * 0.4 + 1.3).sin(),
@@ -326,7 +340,6 @@ fn gauss(a: f32) -> f32 {
 fn shimmer(u: &U, c: usize, r: usize) -> Cell {
     const TOL2: f32 = 0.002116;
     const GUST_S: f32 = 5.0;
-    const STREAK: f32 = 1.6;
     let x = u.x;
     let (ci, ri) = (c as i32, r as i32);
     // gusts: bands of ruffled water crossing from far to near, in the app's colour
@@ -348,7 +361,7 @@ fn shimmer(u: &U, c: usize, r: usize) -> Cell {
         gcol = mix3(gcol, rgb(x[6 + j]), (b * 1.6 + x[9][j]).clamp(0.0, 1.0));
     }
     let wt = water(u, c, r, 1.0 + 0.9 * band);
-    let (dir, th, w, g, vr, px) = (wt.dir, wt.th, wt.w, wt.g, wt.vr, wt.px);
+    let (dir, th, w, g, vr) = (wt.dir, wt.th, wt.w, wt.g, wt.vr);
     let h = norm3([x[5][0] - dir[0], x[5][1] - dir[1], x[5][2] - dir[2]]);
     let dd = [g[0] + h[0] / h[1], g[1] + h[2] / h[1]];
     let d2 = dot2(dd, dd);
@@ -369,50 +382,40 @@ fn shimmer(u: &U, c: usize, r: usize) -> Cell {
     let mut s = smooth(0.2, 0.9, (s0 / ts) * gauss(dot2(sd, sd) / (2.0 * ts))) * (0.45 + 1.55 * hb * hb);
     glint *= 1.0 + 1.2 * u.flash;
     s *= 1.0 + 0.8 * u.flash;
-    // the floating lights: the light itself, and its reflection where the water tilts right for it
-    let (mut lg, mut ls, mut wsum) = (0.0f32, 0.0f32, 0.0f32);
-    let (mut lc, mut lh) = ([0.0f32; 3], [0.0f32; 3]);
+    // waiting apps: each turns a patch of the sun's glitter its colour
+    let (mut m, mut wsum, mut lc, mut lh) = (0.0f32, 0.0f32, [0.0f32; 3], [0.0f32; 3]);
     for j in 0..8 {
         let lit = x[18 + j][3];
         if lit <= 0.0 {
             continue;
         }
-        let e = [w[0] - x[10 + j][0], w[1] - x[10 + j][1]];
-        if e[0].abs() > 1.5 || e[1] > 1.0 || e[1] < -(STREAK + 0.6) {
-            continue;
-        }
-        let q = e[0] / 0.4;
-        let env = (-q * q).exp() * smooth(-STREAK, -STREAK * 0.55, e[1]) * (1.0 - smooth(-0.1, 0.12, e[1])) * (1.0 + 0.5 * e[1] / STREAK);
-        let l = [g[0] - e[0] * 0.7, (g[1] + 0.03) * 0.6];
-        let tl = 0.0012 + vr;
-        let mut gj = 1.1 * env * (0.0012 / tl) * gauss(dot2(l, l) / (2.0 * tl));
-        let fd = [l[0] + 0.6 * mr * mc, l[1] + 0.6 * mr * ms];
-        let t3 = ts * 3.0;
-        let mut sj = smooth(0.2, 0.9, (s0 * 3.0 / t3) * gauss(dot2(fd, fd) / (2.0 * t3))) * (0.45 + 1.55 * hb * hb) * env;
-        let rr = [px[0] - x[10 + j][2], px[1] - x[10 + j][3]];
-        let d = dot2(rr, rr) / (u.cell[1] * u.cell[1]);
-        if rr[0].abs() < u.cell[0] * 0.5 && rr[1].abs() < u.cell[1] * 0.5 {
-            sj += 1.6;
-        }
-        gj = (gj + 3.0 * gauss(d / 0.3)) * lit;
-        sj *= lit;
-        let halo = gauss(d / 14.0) * lit;
-        let wj = gj + POINT * sj + 0.5 * halo;
-        lg += gj + POINT * sj;
-        ls += sj;
-        wsum += wj;
+        let e = [(w[0] - x[10 + j][0]) / PATCH[0], (w[1] - x[10 + j][1]) / PATCH[1]];
+        let d = dot2(e, e);
+        let a = (-d * d).exp() * lit;
+        m = m.max(a);
+        wsum += a * a;
         for k in 0..3 {
-            lc[k] += x[18 + j][k] * wj;
-            lh[k] += x[18 + j][k] * (0.16 * gj.min(2.6) + 0.3 * halo);
+            lc[k] += x[18 + j][k] * a * a;
         }
+    }
+    let mut white = 1.0f32;
+    if m > 0.01 {
+        let col = lc.map(|v| v / wsum);
+        let up = 1.0 + 0.9 * (m - 1.0).max(0.0);
+        glint *= up;
+        s *= up;
+        let fd = [g[0] + 0.9 * mr * mc, g[1] + 0.03 + 0.9 * mr * ms];
+        let own = OWN * smooth(0.25, 0.9, (-dot2(fd, fd) / 0.02).exp()) * smooth(0.55, 1.0, hb);
+        s += own * m * (1.0 - (glint + 2.0 * s).clamp(0.0, 1.0));
+        let tint = smooth(0.05, 0.6, m);
+        gcol = mix3(gcol, col, tint);
+        white = 1.0 - PURE * tint;
+        lh = col.map(|v| v * 0.025 * m.min(1.6));
     }
     let sun = glint + POINT * s;
-    let o0 = [sun + lg, s + ls, far, 1.0];
+    let o0 = [sun, s, far, 1.0];
     let o1 = [0, 1, 2].map(|k| x[4][k] * (0.04 + 0.34 * wat) * x[3][3] + gcol[k] * 0.16 * glint.min(2.6) + lh[k]);
-    if wsum > 1e-4 {
-        gcol = mix3(gcol, lc.map(|v| v / wsum), wsum / (wsum + sun + 0.02));
-    }
-    [o0, [o1[0], o1[1], o1[2], 1.0], [gcol[0], gcol[1], gcol[2], 1.0]]
+    [o0, [o1[0], o1[1], o1[2], 1.0], [gcol[0], gcol[1], gcol[2], white]]
 }
 
 // ---- pond (pond.wgsl) ----

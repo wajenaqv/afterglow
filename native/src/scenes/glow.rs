@@ -22,8 +22,19 @@ const TH: [f64; NW] = [-0.15, 0.25, -0.42, 0.1, 0.5, 0.9, -1.3, 2.4, -0.4, 1.9, 
 const ST: [f64; NW] = [0.1, 0.1, 0.09, 0.08, 0.07, 0.075, 0.075, 0.07, 0.07, 0.065, 0.065, 0.06]; // steepness
 const CAMH: f32 = 6.0;
 const FOV: f32 = 0.808;
+/// shimmer: how much wider a tall screen's view gets at most, so the glitter keeps dark water round it
+const TALL: f32 = 1.6;
 const MAX_LAMPS: usize = 8;
-/// where waiting apps sit, as shares of the screen: in the darker water, clear of the left fifth
+/// shimmer: where waiting apps colour the sun's glitter, on the water: how far to the side of
+/// the sun's path, how far off
+const PATCHES: [[f32; 2]; 8] = [[-1.1, 5.1], [1.1, 6.0], [-0.6, 6.9], [0.7, 4.4], [1.4, 7.8], [-2.0, 6.1], [0.1, 5.7], [-0.8, 8.6]];
+/// how far such a patch reaches (across, away)
+const PATCH: [f32; 2] = [1.05, 0.95];
+/// how strong its own sparkles are, beside the sun's
+const OWN: f32 = 0.45;
+/// how much of the white is left out of a patch's sparkles, so they show the app's colour
+const PURE: f32 = 0.9;
+/// pond: where waiting apps sit, as shares of the screen: in the darker water, clear of the left fifth
 const SPOTS: [[f32; 2]; 8] = [[0.36, 0.66], [0.8, 0.7], [0.56, 0.82], [0.26, 0.5], [0.9, 0.52], [0.68, 0.8], [0.44, 0.48], [0.72, 0.56]];
 
 /// The waves' tables as WGSL constants; `steep` scales their steepness
@@ -41,6 +52,12 @@ fn wave_tables(steep: f64) -> String {
     .concat()
 }
 
+/// The height the water's view is scaled by: the screen's, or less on a tall screen, down to
+/// 1/`tall` of it (water.wgsl viewH)
+fn view_h(w: f32, h: f32, tall: f32) -> f32 {
+    h / (h / w).clamp(1.0, tall)
+}
+
 /// Each wave's phase at scene time `t`, wrapped here in double precision (the
 /// GPU's floats would lose it after an hour), three vec4
 fn phases(t: f64, x: &mut [[f32; 4]]) {
@@ -50,15 +67,12 @@ fn phases(t: f64, x: &mut [[f32; 4]]) {
     }
 }
 
-/// A point on the screen (CSS px) -> the water under it, and back
-fn to_water(d: &Dims, x: f32, y: f32) -> (f32, f32) {
-    let (px, py) = ((x - 0.5 * d.w) / d.h, -(y - 0.5 * d.h) / d.h);
+/// A point on the screen (CSS px) -> the water under it
+fn to_water(d: &Dims, tall: f32, x: f32, y: f32) -> (f32, f32) {
+    let vh = view_h(d.w, d.h, tall);
+    let (px, py) = ((x - 0.5 * d.w) / vh, -(y - 0.5 * d.h) / vh);
     let th = CAMH / (0.7071 - py * FOV * 0.7071);
     (px * FOV * th, (0.7071 + py * FOV * 0.7071) * th)
-}
-fn to_screen(d: &Dims, x: f32, z: f32) -> (f32, f32) {
-    let a = 0.7071 * (z - CAMH) / (z + CAMH);
-    ((x * (0.7071 + a)) / (z * FOV) * d.h + 0.5 * d.w, 0.5 * d.h - a / (FOV * 0.7071) * d.h)
 }
 
 /// palettes.js SHIMMER: the water's colour, the light's
@@ -111,13 +125,14 @@ impl Draws {
     }
 }
 
-/// A water wallpaper's drawing (shimmer, pond): `steep` scales the waves' steepness
-fn water_draws(gpu: Device, to: Target, name: &str, steep: f64, wgsl: &str, kind: cpu::Kind) -> (Draws, Dims) {
+/// A water wallpaper's drawing (shimmer, pond): `steep` scales the waves' steepness,
+/// `tall` how much wider a tall screen's view gets at most
+fn water_draws(gpu: Device, to: Target, name: &str, steep: f64, tall: f32, wgsl: &str, kind: cpu::Kind) -> (Draws, Dims) {
     let dims = Dims::new(to.px_w, to.px_h, to.dpr, SIZE);
     let Some(gpu) = gpu else {
-        return (Draws::Cpu(Box::new(cpu::GlowCpu::new(dims, RAMP, kind, cpu::Waves::new(steep), None))), dims);
+        return (Draws::Cpu(Box::new(cpu::GlowCpu::new(dims, RAMP, kind, cpu::Waves::new(steep).wider(tall), None))), dims);
     };
-    let tables = wave_tables(steep);
+    let tables = wave_tables(steep) + &format!("const TALL = {tall:.4};\n");
     let parts = [include_str!("../common.wgsl"), &tables, include_str!("../glow.wgsl"), include_str!("../water.wgsl"), wgsl];
     (Draws::Gpu(Layers::new(gpu, to.format, dims, name, &parts, RAMP, &[CELLS; 3], vec![], PASSES, X_LEN)), dims)
 }
@@ -178,7 +193,8 @@ pub fn shimmer_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
 fn make_shimmer(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (water, glint) = palette(opts);
     let water_on = if opts.get("water").is_some_and(|w| w == "black") { 0.0 } else { 1.0 };
-    let (draws, dims) = water_draws(gpu, to, "shimmer", 1.0, include_str!("shimmer.wgsl"), cpu::Kind::Shimmer);
+    let shimmer_wgsl = format!("const PATCH = vec2f({:?}, {:?});\nconst OWN = {OWN:?};\nconst PURE = {PURE:?};\n{}", PATCH[0], PATCH[1], include_str!("shimmer.wgsl"));
+    let (draws, dims) = water_draws(gpu, to, "shimmer", 1.0, TALL, &shimmer_wgsl, cpu::Kind::Shimmer);
     Box::new(Shimmer { draws, dims, water, glint, water_on, rest: Rest::default() })
 }
 
@@ -204,7 +220,7 @@ impl Shimmer {
         // the sun stands a little to the right, less so on a narrow screen
         let (el, az) = (0.66f32, 0.12 * (d.w / d.h / 1.78).clamp(0.15, 1.0));
         x[5] = [az.sin() * el.cos(), el.sin(), az.cos() * el.cos(), 0.0];
-        // gusts: messages for apps that have no light on the water, the newest three
+        // gusts: messages for apps that have no patch of the glitter, the newest three
         let gusts: Vec<_> = apps.messages.iter().filter(|m| m.i >= 8).collect();
         for j in 0..3 {
             x[6 + j][3] = -1.0;
@@ -215,41 +231,38 @@ impl Shimmer {
             x[9][j] = 0.4 * smooth(1.0, GUST_S, age) * (-(age - GUST_S).max(0.0) / m.tau as f32).exp();
             x[6 + j] = [m.colour[0], m.colour[1], m.colour[2], age];
         }
-        // the floating lights
+        // the waiting apps' patches of glitter
         let place = |i: usize| {
             let k = i % MAX_LAMPS;
             let kf = k as f32;
-            let (bx, by) = to_water(&d, SPOTS[k][0] * d.w, SPOTS[k][1] * d.h);
-            // it drifts a little, and bobs
-            let (wx, wy) = (bx + 0.16 * (t * 0.11 + kf * 2.1).sin(), by + 0.14 * (t * 0.09 + kf * 1.3).sin());
-            let (sx, sy) = to_screen(&d, wx, wy);
-            (wx, wy, sx, sy + 0.3 * d.ch * (t * 0.7 + kf * 1.9).sin())
+            let [side, off] = PATCHES[k];
+            // it drifts a little
+            (off * az.tan() + side + 0.16 * (t * 0.11 + kf * 2.1).sin(), off + 0.14 * (t * 0.09 + kf * 1.3).sin())
         };
         let mut lamps: Vec<Lamp> = Vec::new();
         for a in apps.waiting.iter().take(MAX_LAMPS) {
             let mut lit = apps.lit(a, now);
-            // a message for this app: its light flares, and fades over the afterglow
+            // a message for this app: its patch flares, and fades over the afterglow
             for m in apps.messages.iter().filter(|m| m.source == a.source && m.i < 8) {
                 lit *= 1.0 + 0.6 * apps.glow(m, now);
             }
             lit *= self.rest.drain(&a.source, now);
-            let (wx, wy, sx, sy) = place(a.i);
-            lamps.push(Lamp { source: Some(a.source.clone()), col: a.colour, lit, wx, wy, sx, sy });
+            let (wx, wy) = place(a.i);
+            lamps.push(Lamp { source: Some(a.source.clone()), col: a.colour, lit, wx, wy, sx: 0.0, sy: 0.0 });
         }
         for l in &apps.leaving {
             if lamps.len() < MAX_LAMPS {
-                let (wx, wy, sx, sy) = place(l.i);
-                lamps.push(Lamp { source: None, col: l.colour, lit: 0.5 * apps.left(l, now).powi(2), wx, wy, sx, sy });
+                let (wx, wy) = place(l.i);
+                lamps.push(Lamp { source: None, col: l.colour, lit: 0.5 * apps.left(l, now).powi(2), wx, wy, sx: 0.0, sy: 0.0 });
             }
         }
         put_lamps(&mut x, &lamps);
-        // the cursor on a light or on its reflection
+        // the cursor on a patch: the nearest one, where two meet
         let hit = look.cursor.and_then(|(cx, cy)| {
-            lamps.iter().find_map(|l| {
-                let (dx, dy) = (cx - l.sx, cy - l.sy);
-                let on = dx.hypot(dy) < 0.045 * d.h || (dx.abs() < 0.04 * d.h && dy > 0.0 && dy < 0.15 * d.h);
-                l.source.clone().filter(|_| on)
-            })
+            let (x, z) = to_water(&d, TALL, cx, cy);
+            let far = |l: &Lamp| ((x - l.wx) / PATCH[0]).hypot((z - l.wy) / PATCH[1]);
+            let on = lamps.iter().filter(|l| l.source.is_some() && far(l) < 1.0);
+            on.min_by(|a, b| far(a).total_cmp(&far(b))).and_then(|l| l.source.clone())
         });
         self.rest.set(hit.as_deref(), now);
         let flash = apps.flash(now);
@@ -298,7 +311,7 @@ fn make_pond(gpu: Device, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let (water, glint) = palette(opts);
     let water_on = if opts.get("water").is_some_and(|w| w == "black") { 0.0 } else { 1.0 };
     let rain = opts.get("rain").and_then(|r| r.parse::<f64>().ok()).unwrap_or(2.0).clamp(0.0, 4.0);
-    let (draws, dims) = water_draws(gpu, to, "pond", 0.35, include_str!("pond.wgsl"), cpu::Kind::Pond);
+    let (draws, dims) = water_draws(gpu, to, "pond", 0.35, 1.0, include_str!("pond.wgsl"), cpu::Kind::Pond);
     Box::new(Pond {
         draws,
         dims,
@@ -339,7 +352,7 @@ impl Pond {
                 return;
             }
             let age = age as f32;
-            let (wx, wz) = to_water(&d, sx, sy);
+            let (wx, wz) = to_water(&d, 1.0, sx, sy);
             let r = 1.15 * age;
             // how strong the ring is now (it fades as it widens)
             let k = amp * (-age / 2.3).exp() * smooth(0.0, 0.2, age) / (0.5 + r).sqrt();
@@ -373,7 +386,7 @@ impl Pond {
         // the waiting apps' spots
         let place = |i: usize| {
             let sp = SPOTS[i % MAX_LAMPS];
-            let (wx, wy) = to_water(&d, sp[0] * d.w, sp[1] * d.h);
+            let (wx, wy) = to_water(&d, 1.0, sp[0] * d.w, sp[1] * d.h);
             (wx, wy, sp[0] * d.w, sp[1] * d.h)
         };
         let mut lamps: Vec<Lamp> = Vec::new();

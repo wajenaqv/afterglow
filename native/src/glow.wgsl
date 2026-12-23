@@ -2,7 +2,7 @@
 // SCREEN_FS): the screen pass reads three cell-sized textures a wallpaper's light pass filled
 //   L0  light for the glyph, the cell's point of light, how far off it is
 //   L1  the wash of colour behind the characters
-//   L2  the light's colour
+//   L2  the light's colour, how white its brightest may get
 // and draws the wash blended between cells, the bloom of the points round each
 // pixel, and the cell's character from the ramp . : ; + * # @ by brightness.
 
@@ -45,6 +45,12 @@ fn bloomAt(s: f32, far: f32, r: vec2f) -> f32 {
   return (round + FLARE * flare) * fade;
 }
 
+// How far a cell's brightest light may turn white, 0..1: the light's alpha, except
+// where a wallpaper keeps something else there (WHITE_IN_ALPHA false: cloud sea)
+fn whiteOf(a: f32) -> f32 {
+  return select(1.0, a, WHITE_IN_ALPHA);
+}
+
 // The wash, the bloom of the points round this pixel, and the cell's character
 // for light g: css = the pixel (CSS px), c = its cell
 fn screenCol(css: vec2f, c: vec2i, g: f32) -> vec3f {
@@ -62,7 +68,8 @@ fn screenCol(css: vec2f, c: vec2i, g: f32) -> vec3f {
       if (a.y < 0.04) {
         continue;
       }
-      let scol = mix(textureLoad(L2, n, 0).rgb, vec3f(1.0), 0.45);
+      let sc = textureLoad(L2, n, 0);
+      let scol = mix(sc.rgb, vec3f(1.0), 0.45 * whiteOf(sc.a));
       col += scol * (0.6 * a.y * bloomAt(a.y, a.z, css - (vec2f(n) + 0.5) * u.cell));
     }
   }
@@ -82,9 +89,10 @@ fn screenCol(css: vec2f, c: vec2i, g: f32) -> vec3f {
     } else if (g < 2.3) {
       slot = 5.0;
     }
-    let gcol = textureLoad(L2, c, 0).rgb;
+    let lc = textureLoad(L2, c, 0);
+    let gcol = lc.rgb;
     var ink = gcol * (0.3 + 0.7 * clamp(g * 0.9, 0.0, 1.0));
-    ink = mix(ink, vec3f(1.0), clamp((g - 1.2) * 0.6, 0.0, 0.85));
+    ink = mix(ink, vec3f(1.0), clamp((g - 1.2) * 0.6, 0.0, 0.85) * whiteOf(lc.a));
     let q = clamp(floor(ink * 255.0 / 6.0 + 0.5) * 6.0, vec3f(0.0), vec3f(255.0)) / 255.0; // colours in steps of 6, like the web's
     let local = (css - vec2f(c) * u.cell) * u.dpr;
     let raw = textureLoad(atlas, vec2i(i32(slot * u.atlas.x + local.x), i32(local.y)), 0).r;
