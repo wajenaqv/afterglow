@@ -365,7 +365,8 @@ export const WALLPAPERS = [
     options: [
       // what you type stays on this computer (words.js encode keeps it query-safe)
       { key: "text", label: "your words", type: "text", placeholder: WORDS_TEXT, most: WORDS_MOST },
-      { key: "font", label: "font", choices: [["", "Slant"], ["big", "Big"], ["larry", "Larry 3D"], ["colossal", "Colossal"], ["shadow", "Block shadow"], ["black", "blackletter"], ["italic", "italic"], ["brush", "brush"], ["line", "one line"], ["mono", "JetBrains Mono"]] },
+      { key: "font", label: "font", choices: [["black", "blackletter"], ["italic", "italic"], ["brush", "brush"], ["line", "one line"], ["mono", "JetBrains Mono"], ["shadow", "Block shadow"], ["", "Slant"], ["big", "Big"], ["larry", "Larry 3D"], ["colossal", "Colossal"]] },
+      { key: "place", label: "place", choices: [["left", "left"], ["center", "center"], ["", "right of center"]] },
       { key: "tint", label: "palette", choices: [["", "candle gold"], ["moon", "moonlight"], ["pink", "purple pink"], ["teal", "turquoise"], ["red", "vermilion"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],

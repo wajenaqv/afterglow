@@ -17,6 +17,7 @@
 //!
 //!   ?text=the-20-light (writing.rs `decode`)   ?font=big|larry|colossal|shadow|black|italic|brush|line|mono
 //!   ?tint=moon|pink|teal|red|green             ?written=1 (already there, not written now)
+//!   ?place=left|center (none: a little right of center, clear of the icons)
 
 mod ascii;
 mod letters;
@@ -27,7 +28,7 @@ use super::{Device, Look, Opts, Out, Painter, Target, night};
 use crate::cpu::Frame;
 use crate::gpu::{Dims, FULL, FontSize, Gpu, Layers, PassSpec};
 use crate::noise::{smooth, vn};
-use writing::{Font, Grid, Writing};
+use writing::{Font, Grid, Spot, Writing};
 
 type Rgb = [f32; 3];
 
@@ -86,6 +87,7 @@ pub struct Words {
     pal: Palette,
     text: String,
     font: Font,
+    spot: Spot,
     writing: Writing,
     /// letters made of characters: laid out once, for the grid made for them
     laid: Option<writing::Laid>,
@@ -144,15 +146,17 @@ impl Words {
             None => Draws::Cpu(cpu::Draw::new(&dims, glyphs)),
         };
         let seed = 7;
+        let spot = Spot::named(opts.get("place").map_or("", String::as_str));
         let writing = match &laid {
-            Some(laid) => writing::place(laid, g),
-            None => writing::write(&text, font, g, seed),
+            Some(laid) => writing::place(laid, spot, g),
+            None => writing::write(&text, font, spot, g, seed),
         };
         Words {
             g,
             pal: palette(opts),
             text,
             font,
+            spot,
             writing,
             laid,
             seed,
@@ -182,7 +186,7 @@ impl Words {
         // (letters made of characters come out the same each time)
         if self.laid.is_none() {
             self.seed += 1;
-            self.writing = writing::write(&self.text, self.font, self.g, self.seed);
+            self.writing = writing::write(&self.text, self.font, self.spot, self.g, self.seed);
         }
         self.begun = Some(t);
         0.0
@@ -398,6 +402,22 @@ mod tests {
         assert_eq!(shown(&mut p, &apps, 20.0 + dur + 1.0), all);
         assert!(shown(&mut p, &apps, 20.0 + dur + HOLD + FADE + 0.05) < 3);
         assert_eq!(shown(&mut p, &apps, 20.0 + 2.0 * dur + HOLD + FADE + 1.0), all);
+    }
+
+    #[test]
+    fn the_words_stand_where_asked() {
+        for font in ["", "shadow", "black", "mono"] {
+            // where the ink starts and ends, as shares of the width
+            let ends = |place: &str| {
+                let p = painter(&[("font", font), ("place", place), ("text", "hi")]);
+                let cols = p.writing.cells.iter().map(|c| c.i as usize % p.g.cols);
+                (cols.clone().min().unwrap() as f32 / p.g.cols as f32, (cols.max().unwrap() + 1) as f32 / p.g.cols as f32)
+            };
+            let (left, centre, clear) = (ends("left"), ends("center"), ends(""));
+            assert!((left.0 - 0.06).abs() < 0.03, "{font}: {left:?}");
+            assert!(((centre.0 + centre.1) / 2.0 - 0.5).abs() < 0.03, "{font}: {centre:?}");
+            assert!(clear.0 > centre.0, "{font}: {clear:?}");
+        }
     }
 
     #[test]

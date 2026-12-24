@@ -341,11 +341,40 @@ pub fn lay(text: &str, font: Font, w: f32, h: f32) -> Option<Laid> {
     Some(Laid { marks, cols, rows, lamps: in_order(&ranks), glyphs: glyphs.into_iter().collect(), px, line })
 }
 
+/// Where the words stand across the screen (the `place` option)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Spot {
+    /// a little right of the middle on a wide screen, where there are usually icons on the left
+    Clear,
+    Centre,
+    Left,
+}
+
+impl Spot {
+    pub fn named(name: &str) -> Spot {
+        match name {
+            "center" => Spot::Centre,
+            "left" => Spot::Left,
+            _ => Spot::Clear,
+        }
+    }
+    /// The middle of words `2 * half` px wide; `clear` is where Clear puts it,
+    /// a share of the width. Keeps a margin, or centres what is too wide for one.
+    fn middle(self, g: Grid, half: f32, clear: f32) -> f32 {
+        let edge = g.w * 0.06;
+        let (left, right) = ((half + edge).min(g.w / 2.0), (g.w - half - edge).max(g.w / 2.0));
+        match self {
+            Spot::Left => left,
+            Spot::Clear if g.w >= g.h => (g.w * clear).clamp(left, right),
+            _ => g.w / 2.0,
+        }
+    }
+}
+
 /// The laid out letters on the grid made for them
-pub fn place(laid: &Laid, g: Grid) -> Writing {
+pub fn place(laid: &Laid, spot: Spot, g: Grid) -> Writing {
     let (w, h) = (laid.cols as f32 * g.cw, laid.rows as f32 * g.ch);
-    let edge = g.w * 0.06;
-    let left = (g.w * if g.h > g.w { 0.5 } else { 0.55 } - w / 2.0).min(g.w - edge - w).max(edge.min((g.w - w) / 2.0)).max(0.0);
+    let left = (spot.middle(g, w / 2.0, 0.55) - w / 2.0).max(0.0);
     let (c0, r0) = ((left / g.cw).round() as usize, ((g.h - h).max(0.0) / 2.0 / g.ch).round() as usize);
     let n = laid.lamps.len();
     // where each letter starts and ends, for the pen to cross it
@@ -582,7 +611,7 @@ fn print(paper: &mut Paper, c: char, (x0, y0): (f32, f32), em: f32, letter: u8, 
 }
 
 /// `text` written on a screen of `g`'s size
-pub fn write(text: &str, font: Font, g: Grid, seed: i32) -> Writing {
+pub fn write(text: &str, font: Font, spot: Spot, g: Grid, seed: i32) -> Writing {
     let tall = g.h > g.w;
     let lines = lines(text, font, tall);
     let mut rnd = Seeded::new(seed * 977 + 13);
@@ -594,11 +623,8 @@ pub fn write(text: &str, font: Font, g: Grid, seed: i32) -> Writing {
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     // one letter unit in px: no taller than 0.8 of the screen, no wider than it has room for
     let unit = (g.h * (0.8 / h).min(0.0145)).min(g.w * if tall { 0.88 } else { 0.8 } / w);
-    let (half, edge) = ([w * unit / 2.0, h * unit / 2.0], g.w * 0.06);
-    // a little right of the middle on a wide screen, where there are usually icons on the left
-    let right = (g.w - half[0] - edge).max(g.w / 2.0);
-    let left = (half[0] + edge).min(g.w / 2.0);
-    let mid = [(g.w * if tall { 0.5 } else { 0.56 }).clamp(left, right), g.h / 2.0];
+    let half = [w * unit / 2.0, h * unit / 2.0];
+    let mid = [spot.middle(g, half[0], 0.56), g.h / 2.0];
     let place = |x: f32, y: f32| (mid[0] + (x - (b[0] + b[2]) / 2.0) * unit, mid[1] + (y - (b[1] + b[3]) / 2.0) * unit);
 
     let n = g.cols * SX * g.rows * SY;
@@ -725,7 +751,7 @@ mod tests {
                 for text in ["the light\nthat\nstays", "x", "one very long line of words that has to wrap somewhere on its way", "WWWWWWWWWWWWWWWWWWWW"] {
                     let laid = lay(text, font, w as f32, h as f32).unwrap();
                     let d = crate::gpu::Dims::new(w, h, 1.0, crate::gpu::FontSize { rows: 120.0, min: laid.px, max: laid.px, line: laid.line });
-                    let t = place(&laid, Grid { cols: d.cols as usize, rows: d.rows as usize, cw: d.cw, ch: d.ch, w: d.w, h: d.h });
+                    let t = place(&laid, Spot::Left, Grid { cols: d.cols as usize, rows: d.rows as usize, cw: d.cw, ch: d.ch, w: d.w, h: d.h });
                     assert_eq!(t.cells.len(), laid.marks.len(), "{font:?} {text:?} {w}x{h}: cut off");
                     assert!(t.cells.iter().all(|c| ((c.i as usize % d.cols as usize) + 1) as f32 * d.cw <= d.w && ((c.i as usize / d.cols as usize) + 1) as f32 * d.ch <= d.h), "{font:?} {text:?} {w}x{h}: over the edge");
                     assert!(t.dur > 0.0 && t.dur < 14.1 && t.cells.iter().all(|c| c.at <= t.dur));
@@ -760,7 +786,7 @@ mod tests {
             for (w, h, cw, ch) in [(1920.0, 1080.0, 5.0, 10.0), (1080.0, 1920.0, 5.0, 10.0), (480.0, 270.0, 3.0, 6.0), (3440.0, 900.0, 5.0, 9.0)] {
                 let g = Grid { cols: (w / cw) as usize, rows: (h / ch) as usize, cw, ch, w, h };
                 for text in ["the light\nthat\nstays", "x", "éÅç, Ůž! 0-9?", "one very long line of words that has to wrap somewhere on its way"] {
-                    let t = write(text, font, g, 7);
+                    let t = write(text, font, Spot::Left, g, 7);
                     assert!(!t.cells.is_empty() && t.dur > 0.0 && t.dur < 22.0, "{font:?} {text:?} {}", t.dur);
                     assert!(t.cells.iter().all(|c| c.at.is_finite() && c.at <= t.dur + 0.1 && (c.letter as usize) < t.lamps.len()));
                     // inside the screen, with nothing cut off
