@@ -229,7 +229,9 @@ async function backAndForward(page) {
       const setup = document.querySelector("#wl-steps .now")?.textContent;
       const view = !document.querySelector(".wp-full").hidden ? " full" : !document.querySelector("#page-screensaver").hidden && !document.querySelector("#sv-own").hidden ? " picker" : location.hash === "#welcome" ? ` ${setup}` : "";
       const open = document.querySelector("main > section:not([hidden])").dataset.page;
-      return location.hash.slice(1) + (location.hash.slice(1).split("/")[0] === open ? "" : ` (showing ${open})`) + view;
+      // (the hash changes a moment before the wallpaper's page opens or closes)
+      const drawn = open !== "wallpaper" || location.hash.includes("/") === !!document.querySelector(".wp-back").offsetParent || view ? "" : " (not drawn yet)";
+      return location.hash.slice(1) + (location.hash.slice(1).split("/")[0] === open ? "" : ` (showing ${open})`) + view + drawn;
     });
   const act = {
     back: () => page.mouse.click(700, 400, { button: "back" }),
