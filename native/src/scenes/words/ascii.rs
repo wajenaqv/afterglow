@@ -1,5 +1,5 @@
 //! The ASCII fonts of the words wallpaper: letters built out of characters.
-//! Six come from figlet (assets/figfonts.txt, made by scripts/words-fonts.js)
+//! Four come from figlet (assets/figfonts.txt, made by scripts/words-fonts.js)
 //! and are joined the way figlet joins them; `Shadow` is our own: solid blocks
 //! with a double line for a shadow, worked out from each letter's blocks.
 
@@ -32,7 +32,7 @@ static FIGLET: LazyLock<HashMap<&'static str, Ascii>> = LazyLock::new(|| {
                 let mut number = || words.next().and_then(|w| w.parse::<usize>().ok()).expect("a font's numbers");
                 let (height, rules) = (number(), number() as u8);
                 let blank = words.next().and_then(|w| w.chars().next()).expect("a font's blank");
-                fonts.insert(name, Ascii { height, rules, blank, gap: if name == "alligator" { 1 } else { 0 }, capitals: false, letters: HashMap::new() });
+                fonts.insert(name, Ascii { height, rules, blank, gap: 0, capitals: false, letters: HashMap::new() });
             }
             Some("char") => {
                 let c = words.next().and_then(|w| w.parse().ok()).and_then(char::from_u32).expect("a letter's code");
@@ -311,7 +311,7 @@ mod tests {
             assert_eq!(ours, theirs, "{name} {text:?}\n{}\n--- figlet:\n{}", ours.join("\n"), theirs.join("\n"));
             n += 1;
         }
-        assert_eq!(n, 30);
+        assert_eq!(n, 20);
     }
 
     #[test]

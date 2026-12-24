@@ -23,7 +23,7 @@ static MONO: LazyLock<Vec<fontdue::Font>> = LazyLock::new(|| {
 });
 
 /// The fonts (Settings → words → font): five hands that draw their letters out
-/// of fine characters, and seven whose letters are characters (ascii.rs)
+/// of fine characters, and five whose letters are characters (ascii.rs)
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Font {
     Blackletter,
@@ -33,16 +33,14 @@ pub enum Font {
     Mono,
     Slant,
     Big,
-    Doom,
     Larry,
     Colossal,
-    Alligator,
     Shadow,
 }
 
 /// All of them
 #[cfg(test)]
-pub const ALL: [Font; 12] = [Font::Blackletter, Font::Italic, Font::Brush, Font::Line, Font::Mono, Font::Slant, Font::Big, Font::Doom, Font::Larry, Font::Colossal, Font::Alligator, Font::Shadow];
+pub const ALL: [Font; 10] = [Font::Blackletter, Font::Italic, Font::Brush, Font::Line, Font::Mono, Font::Slant, Font::Big, Font::Larry, Font::Colossal, Font::Shadow];
 
 impl Font {
     pub fn named(name: &str) -> Font {
@@ -53,10 +51,8 @@ impl Font {
             "line" => Font::Line,
             "mono" => Font::Mono,
             "big" => Font::Big,
-            "doom" => Font::Doom,
             "larry" => Font::Larry,
             "colossal" => Font::Colossal,
-            "alligator" => Font::Alligator,
             "shadow" => Font::Shadow,
             // the default, the font of AfterGlow's own logo
             _ => Font::Slant,
@@ -67,10 +63,8 @@ impl Font {
         Some(match self {
             Font::Slant => ascii::figlet("slant"),
             Font::Big => ascii::figlet("big"),
-            Font::Doom => ascii::figlet("doom"),
             Font::Larry => ascii::figlet("larry"),
             Font::Colossal => ascii::figlet("colossal"),
-            Font::Alligator => ascii::figlet("alligator"),
             Font::Shadow => &SHADOW,
             _ => return None,
         })
@@ -717,7 +711,7 @@ mod tests {
     fn settings_knows_what_the_ascii_fonts_write() {
         // one line a font: its name, then what it has beyond the keyboard
         let js = include_str!("../../../../src/wallpapers/words.js");
-        for (name, font) in [("slant", Font::Slant), ("big", Font::Big), ("doom", Font::Doom), ("larry", Font::Larry), ("colossal", Font::Colossal), ("alligator", Font::Alligator), ("shadow", Font::Shadow)] {
+        for (name, font) in [("slant", Font::Slant), ("big", Font::Big), ("larry", Font::Larry), ("colossal", Font::Colossal), ("shadow", Font::Shadow)] {
             assert!(('!'..='~').all(|c| font.writes(c)), "{name}");
             let extra: String = font.ascii().unwrap().all().into_iter().filter(|c| !c.is_ascii()).collect();
             assert!(js.contains(&format!("  {name}: \"{extra}\",\n")), "words.js EXTRA should have:\n  {name}: \"{extra}\",");

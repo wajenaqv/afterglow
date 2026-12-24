@@ -6,7 +6,7 @@
 import figlet from "figlet";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const FONTS = { slant: "Slant", big: "Big", doom: "Doom", larry: "Larry 3D", colossal: "Colossal", alligator: "Alligator" };
+const FONTS = { slant: "Slant", big: "Big", larry: "Larry 3D", colossal: "Colossal" };
 const GERMAN = [196, 214, 220, 228, 246, 252, 223]; // after the ASCII letters, in this order
 let out = "";
 let samples = "";

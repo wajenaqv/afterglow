@@ -1,5 +1,5 @@
 //! The words wallpaper: words of your own in the dark, written stroke by stroke
-//! in one of twelve fonts, with a candle drifting over them so only a part is
+//! in one of ten fonts, with a candle drifting over them so only a part is
 //! ever well lit. Wet ink glows and cools. Every ten minutes the words break up
 //! into specks and are written again.
 //!
@@ -10,12 +10,12 @@
 //!
 //! writing.rs makes the ink once; each frame only lights it. Five fonts are
 //! drawn by a pen and filled with fine characters by how lit they are; the
-//! other seven are ASCII fonts, whose letters are characters, drawn big. Drawn the world
+//! other five are ASCII fonts, whose letters are characters, drawn big. Drawn the world
 //! map's way: every cell worked out on the CPU, then the graphics card
 //! (worldmap.wgsl) or the CPU (worldmap/cpu.rs) turns the same cells into
 //! pixels, over a soft glow (worldmap/glow.rs).
 //!
-//!   ?text=the-20-light (writing.rs `decode`)   ?font=big|doom|larry|colossal|alligator|shadow|black|italic|brush|line|mono
+//!   ?text=the-20-light (writing.rs `decode`)   ?font=big|larry|colossal|shadow|black|italic|brush|line|mono
 //!   ?tint=moon|pink|teal|red|green             ?written=1 (already there, not written now)
 
 mod ascii;
