@@ -47,7 +47,7 @@ fn describe(screen: HMONITOR) -> Option<Found> {
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     unsafe { GetMonitorInfoW(screen, &mut info as *mut _ as *mut MONITORINFO) }.as_bool().then_some(())?;
     let r = info.monitorInfo.rcMonitor;
-    let mut found = Found { key: text(&info.szDevice), name: "monitor".into(), x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, mm: (0, 0), screen: screen.0 as isize };
+    let mut found = Found { key: text(&info.szDevice), name: "monitor".into(), x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, px: ((r.right - r.left) as u32, (r.bottom - r.top) as u32), mm: (0, 0), screen: screen.0 as isize };
     // with this flag its id comes back as \\?\DISPLAY#SAM75CB#5&15243814&0&UID4353#{...}
     const INTERFACE_NAME: u32 = 1;
     let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };

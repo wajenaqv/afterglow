@@ -9,19 +9,34 @@
 //! or a premultiplied picture made on the CPU. Most let the mouse through and
 //! never take the keyboard; a screen test and the colour picker take both.
 //!
-//! Windows only so far: on a Mac `open` says so, and the tools that need it
-//! are not offered there.
+//! Everything here is in one space, `unit` px to a point. On Windows that's
+//! the virtual screen's physical px. A Mac has no such space: it lays its
+//! screens out in points, and a Retina screen beside an ordinary one has other
+//! px. There the app picks a unit for all of them (tools/screens.rs).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 #[cfg(windows)]
 #[path = "glass_windows.rs"]
 mod window;
 #[cfg(windows)]
 pub use window::Glass;
+#[cfg(target_os = "macos")]
+#[path = "glass_macos.rs"]
+mod window;
+#[cfg(target_os = "macos")]
+pub use window::{Glass, check};
 
-/// Can panes be shown on this system?
-pub const CAN: bool = cfg!(windows);
+static UNIT: AtomicU64 = AtomicU64::new(0);
+
+/// How many px of the tools' space a point is, on a Mac (0 until it's set)
+pub fn unit() -> f64 {
+    f64::from_bits(UNIT.load(Relaxed))
+}
+pub fn set_unit(unit: f64) {
+    UNIT.store(unit.to_bits(), Relaxed);
+}
 
 /// What a pane shows
 #[derive(Clone)]
@@ -41,7 +56,7 @@ pub enum Takes {
     All,
 }
 
-/// A window above the others. Physical px on the virtual screen.
+/// A window above the others, px in the tools' space (see the top)
 #[derive(Clone)]
 pub struct Pane {
     pub x: i32,
@@ -68,14 +83,14 @@ pub enum Event {
 /// Called on the windows' own thread
 pub type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// The Mac has none yet: everything here does nothing
-#[cfg(not(windows))]
+/// Anywhere else there are none: everything here does nothing
+#[cfg(not(any(windows, target_os = "macos")))]
 pub struct Glass;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Glass {
     pub fn open(_on_event: OnEvent) -> Result<Glass, String> {
-        Err("not on this system yet".into())
+        Err("not on this system".into())
     }
     pub fn put(&self, _id: u32, _pane: Pane) {}
     pub fn place(&self, _id: u32, _x: i32, _y: i32, _w: u32, _h: u32) {}

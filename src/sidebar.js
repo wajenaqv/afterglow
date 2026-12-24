@@ -47,13 +47,12 @@ export function startSidebar({ invoke }) {
   // the tools that are on, A to Z, then the way to the others
   let on = [];
   function tools({ list }) {
-    const usable = list.filter((t) => !t.cannot);
-    on = usable.filter((t) => t.on).map((t) => t.id);
+    on = list.filter((t) => t.on).map((t) => t.id);
     const lines = TOOLS.filter(([id]) => on.includes(id)).map(([id, name]) => {
       const t = list.find((x) => x.id === id);
       return `<li><a href="#${id}" data-page="${id}"><span>${name}</span> <i class="${t.live ? "on" : ""}">${esc(t.text)}</i></a></li>`;
     });
-    paint($("#side-tool-list"), `${lines.join("")}<li><a href="#tools" data-page="tools"><span>${on.length === usable.length ? "all tools" : "+ more tools"}</span></a></li>`);
+    paint($("#side-tool-list"), `${lines.join("")}<li><a href="#tools" data-page="tools"><span>${on.length === list.length ? "all tools" : "+ more tools"}</span></a></li>`);
     $(".side").classList.toggle("tight", on.length > 4);
     here();
   }

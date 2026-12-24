@@ -1,10 +1,12 @@
-// Icons: the desktop's icons hidden until you need them, with Windows' own
-// "show desktop icons" switch (the desktop's right-click menu, View), so the
-// icons and their places never change. Switched off, or when AfterGlow quits,
-// they're showing again.
+// Icons: the desktop's icons hidden until you need them. On Windows with its
+// own "show desktop icons" switch (the desktop's right-click menu, View). On a
+// Mac that switch would start Finder again each time, so there the wallpaper
+// is laid over the icons instead (native's `over_icons`), and nothing of the
+// system's changes; it covers desktop widgets too. The icons and their places
+// never change. Switched off, or when AfterGlow quits, they're showing again.
 //
 // They come back when you rest the cursor where they live (the left fifth of
-// the main monitor; dots beside the cursor count it down), click the bare
+// the main monitor, on a Mac the right one; dots beside the cursor count it down), click the bare
 // desktop, or press a key; also while you drag something over the desktop.
 // They go once the cursor has been off the desktop's icons for a while.
 //
@@ -25,7 +27,7 @@ const KEY: &str = "Ctrl+Alt+KeyD";
 /// The choices of ms to rest, and of seconds until they hide again (0 = never)
 pub const RESTS: &[u32] = &[500, 300, 1000];
 pub const AGAINS: &[u32] = &[30, 10, 60, 0];
-/// The icons live in this much of the main monitor, from the left
+/// The icons live in this much of the main monitor, from the left (a Mac: from the right)
 const ZONE: f64 = 0.2;
 const DOTS: u32 = 6;
 
@@ -134,9 +136,9 @@ impl Watch {
 
 pub fn cursor(app: &AppHandle, p: &Prefs, at: (f64, f64), down: bool) {
     let tools = app.state::<Tools>();
-    let desktop = crate::platform::desktop_at(at.0, at.1);
+    let desktop = screens::desktop_at(app, at);
     let main = if desktop { screens::all(app).first().copied() } else { None };
-    let zone = main.is_some_and(|s| s.has(at) && at.0 < s.x as f64 + s.w as f64 * ZONE);
+    let zone = main.is_some_and(|s| s.has(at) && in_zone((at.0 - s.x as f64) / s.w as f64, cfg!(target_os = "macos")));
     let (what, before, dots) = {
         let mut w = tools.icons.0.lock().unwrap();
         let before = w.dots;
@@ -157,6 +159,11 @@ pub fn cursor(app: &AppHandle, p: &Prefs, at: (f64, f64), down: bool) {
     } else if before > 0 {
         glass::with(app, |g| g.drop_pane(glass::DOTS));
     }
+}
+
+/// Is this share of the monitor's width where the icons live?
+fn in_zone(across: f64, mac: bool) -> bool {
+    if mac { across >= 1.0 - ZONE } else { across < ZONE }
 }
 
 /// Show them now, for a while (the key)
@@ -240,11 +247,23 @@ pub fn show(on: bool) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+static COVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+pub fn showing() -> bool {
+    !COVERED.load(std::sync::atomic::Ordering::SeqCst)
+}
+#[cfg(target_os = "macos")]
+pub fn show(on: bool) {
+    COVERED.store(!on, std::sync::atomic::Ordering::SeqCst);
+    afterglow_native::wall::over_icons(!on);
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn showing() -> bool {
     true
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn show(_on: bool) {}
 
 #[cfg(test)]
@@ -254,6 +273,12 @@ mod tests {
     const AWAY: Look = Look { desktop: false, zone: false, down: false };
     const THERE: Look = Look { desktop: true, zone: true, down: false };
     const BARE: Look = Look { desktop: true, zone: false, down: false };
+
+    #[test]
+    fn the_icons_live_on_the_left_or_on_a_macs_right() {
+        assert_eq!([0.1, 0.5, 0.9].map(|x| in_zone(x, false)), [true, false, false]);
+        assert_eq!([0.1, 0.5, 0.9].map(|x| in_zone(x, true)), [false, false, true]);
+    }
 
     #[test]
     fn resting_where_they_live_brings_them_and_leaving_hides_them() {

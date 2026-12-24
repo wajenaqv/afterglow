@@ -1,7 +1,7 @@
 // The tools (Settings → tools, and the panel by the tray icon): small things
 // for the computer, each switched on by itself.
 //
-//   align.rs     one line across the monitors, to line them up in Windows
+//   align.rs     one line across the monitors, to line them up
 //   ../awake.rs  keep the computer awake
 //   find.rs      a light closes in on the cursor (Ctrl twice, a shake)
 //   focus.rs     focus rounds and breaks, and the plain timer
@@ -22,51 +22,35 @@
 // all: no thread of its own, no keys, no place in the panel. Quitting
 // AfterGlow puts back what only lasts while it runs (`stop`).
 //
-// The windows and Windows' own switches these need are Windows only so far;
-// `why_not` says which tools a Mac doesn't have yet.
+// Every tool is on Windows and on a Mac; what each asks of its system is in the
+// files named after it (macos.rs, ddc_macos.rs, sound_macos.rs, and
+// ddc.rs, sound_windows.rs). Only an output per app (sound.rs) is Windows' alone.
 
 pub mod align;
 pub mod colour;
 #[cfg(windows)]
+mod ddc;
+#[cfg(target_os = "macos")]
+#[path = "ddc_macos.rs"]
 mod ddc;
 pub mod find;
 pub mod focus;
 pub mod glass;
 pub mod icons;
 pub mod line;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod monitors;
 pub mod panel;
 pub mod screens;
 pub mod screentests;
 pub mod sound;
+#[cfg(target_os = "macos")]
+mod sound_macos;
 #[cfg(windows)]
 mod sound_windows;
 mod sun;
 mod vcp;
-
-/// (a Mac has no line to its monitors here yet: none are found)
-#[cfg(not(windows))]
-mod ddc {
-    use super::vcp::{Found, Value};
-    pub struct Line;
-    impl Line {
-        pub fn open(_: &Found) -> Option<Line> {
-            None
-        }
-        pub fn get(&self, _: u8, _: u32) -> Option<Value> {
-            None
-        }
-        pub fn set(&self, _: u8, _: u32) -> Result<Option<Value>, ()> {
-            Err(())
-        }
-        pub fn capabilities(&self) -> Option<String> {
-            None
-        }
-    }
-    pub fn found() -> Vec<Found> {
-        Vec::new()
-    }
-}
 
 use std::collections::BTreeMap;
 
@@ -128,9 +112,6 @@ impl Prefs {
     }
 
     pub fn is_on(&self, id: &str) -> bool {
-        if why_not(id).is_some() {
-            return false;
-        }
         self.on.get(id).copied().unwrap_or(matches!(id, "find" | "focus"))
     }
 
@@ -158,11 +139,6 @@ pub(crate) fn one_of(v: &str, choices: &[&str]) -> String {
 /// Keys that can't be a shortcut become the default ones ("" stays: none)
 pub(crate) fn keys_or(keys: &str, default: &str) -> String {
     if keys.is_empty() || crate::shortcuts::parse(keys).is_ok() { keys } else { default }.to_string()
-}
-
-/// Why a tool can't be used on this system (None: it can)
-pub fn why_not(id: &str) -> Option<&'static str> {
-    if cfg!(windows) || matches!(id, "awake" | "focus") { None } else { Some("not on a Mac yet") }
 }
 
 /// The tools' settings now
@@ -245,7 +221,7 @@ fn switched(app: &AppHandle, id: &str, on: bool) {
 }
 
 /// Each look of the host's cursor loop (30 a second): where the cursor is
-/// (physical px), and whether the main button is down
+/// (the host's px, a Mac's points), and whether the main button is down
 pub fn cursor(app: &AppHandle, at: (f64, f64), down: bool) {
     // (one short lock: most people have at most one of these on)
     let (align, find, icons) = {
@@ -253,6 +229,10 @@ pub fn cursor(app: &AppHandle, at: (f64, f64), down: bool) {
         let s = host.settings.lock().unwrap();
         (s.tools.is_on("align") && s.tools.align.line, s.tools.is_on("find").then(|| s.tools.find.clone()), s.tools.is_on("icons").then(|| s.tools.icons.clone()))
     };
+    if !align && find.is_none() && icons.is_none() {
+        return;
+    }
+    let at = screens::from_host(app, at);
     if align {
         align::cursor(app, at, down);
     }
@@ -289,7 +269,7 @@ pub fn tools_state(app: AppHandle) -> Value {
         .iter()
         .map(|id| {
             let (text, live) = if p.is_on(id) { word(&app, id) } else { Default::default() };
-            json!({ "id": id, "on": p.is_on(id), "changes": CHANGES.contains(id), "cannot": why_not(id), "text": text, "live": live })
+            json!({ "id": id, "on": p.is_on(id), "changes": CHANGES.contains(id), "text": text, "live": live })
         })
         .collect();
     json!({ "list": list, "bar": focus::bar(&app), "panel_key": p.panel_key, "panel_taken": crate::shortcuts::taken(&app).contains(&"panel"), "mac": cfg!(target_os = "macos") })
@@ -310,16 +290,13 @@ pub fn tool_state(app: AppHandle, id: String) -> Result<Value, String> {
         "awake" => (Value::Null, Value::Null),
         _ => return Err(format!("no tool called {id}")),
     };
-    Ok(json!({ "id": id, "on": p.is_on(&id), "changes": CHANGES.contains(&id.as_str()), "cannot": why_not(&id), "prefs": prefs, "now": now, "taken": crate::shortcuts::taken(&app) }))
+    Ok(json!({ "id": id, "on": p.is_on(&id), "changes": CHANGES.contains(&id.as_str()), "prefs": prefs, "now": now, "taken": crate::shortcuts::taken(&app) }))
 }
 
 /// Switch a tool on or off
 #[tauri::command(async)]
 pub fn set_tool(app: AppHandle, id: String, on: bool) -> Result<(), String> {
     let Some(id) = IDS.iter().copied().find(|t| *t == id) else { return Err(format!("no tool called {id}")) };
-    if let (true, Some(why)) = (on, why_not(id)) {
-        return Err(why.into());
-    }
     if is_on(&app, id) == on {
         return Ok(());
     }
@@ -454,8 +431,7 @@ mod tests {
         for id in CHANGES.iter().chain(&["tests"]) {
             assert!(!p.is_on(id), "{id} is on in a new install");
         }
-        assert!(p.is_on("focus"));
-        assert_eq!(p.is_on("find"), cfg!(windows));
+        assert!(p.is_on("focus") && p.is_on("find"));
     }
 
     #[test]

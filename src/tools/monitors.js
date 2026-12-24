@@ -1,7 +1,7 @@
 // Settings → monitors (tools/monitors.rs): the monitors' own brightness,
 // colour, volume and input, modes that set them all, and dimming at night.
 
-import { act, ask, bar, barLevel, esc, group, many, row, seg, status, step, tick } from "./parts.js";
+import { MAC, act, ask, bar, barLevel, esc, group, many, row, seg, status, step, tick } from "./parts.js";
 import { keyField } from "./keys.js";
 
 const CURVE = "▁▂▃▄▅▆▇█";
@@ -23,7 +23,7 @@ function monitor(m, i) {
   const rows = [
     {
       l: `monitor ${i + 1} · ${esc(m.name)}`,
-      s: m.level_why ? esc(m.level_why) : `${m.size} · ${m.answers === true ? "brightness" : m.answers === false ? "doesn't answer over its cable: only the black veil" : "asking it…"}`,
+      s: m.level_why ? esc(m.level_why) : `${m.size} · ${m.answers === true ? "brightness" : m.answers === false ? MAC ? "doesn't answer over its cable or port: only the black veil" : "doesn't answer over its cable: only the black veil" : "asking it…"}`,
       c:
         `<span class="t-dimmable${m.level_why ? " t-off" : ""}">${bar(m.level, `data-bar="level" data-mon="${esc(m.key)}"`, `${m.name}: brightness`, !!m.level_why)}</span><span class="t-num">${veiled ? "veil" : `${m.level}%`}</span>` +
         (m.answers === true ? `<button type="button" class="small" data-more="${esc(m.key)}" data-cmd="more" aria-expanded="${more}">${more ? "less" : "more"}</button>` : ""),
@@ -49,7 +49,7 @@ function monitor(m, i) {
 export default {
   title: "monitors",
   changes: ["your monitors' own settings", "Off puts back the brightness and colour they had before"],
-  intro: "Your monitors' own settings, without their buttons. AfterGlow asks each monitor over its cable (DDC/CI) and checks what it really did after every change.",
+  intro: "Your monitors' own settings, without their buttons. AfterGlow asks each monitor over its cable (DDC/CI) and checks what it really did after every change." + (MAC ? " The built-in screen has its brightness only. Some ports and adapters don't carry the messages, and on an Intel Mac no external monitor hears them: those get a black veil instead." : ""),
   view({ prefs: p, now, recording, taken }) {
     const list = now.monitors;
     const answer = list.filter((m) => m.answers === true).length;

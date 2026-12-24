@@ -11,7 +11,7 @@
 
 import { paint } from "./morph.js";
 import { drawCompanion } from "./companions.js";
-import { esc, status } from "./tools/parts.js";
+import { MAC, PC, esc, status } from "./tools/parts.js";
 import { keyField, recorder } from "./tools/keys.js";
 import align from "./tools/align.js";
 import find from "./tools/find.js";
@@ -61,10 +61,10 @@ export function startTools({ invoke, inApp }) {
   function head(id, state) {
     const v = VIEWS[id];
     const on = state.on;
-    const says = state.cannot ? `This tool is ${state.cannot}.` : v.changes ? `<b>Changes your PC:</b> ${v.changes[0]}. ${v.changes[1]}. It starts off.` : `Changes nothing on your PC. Off takes away ${v.key ? "its key, " : ""}its line on the left and its place in the panel.`;
-    return `<a class="t-back" href="#tools">‹ all tools</a><h2>${v.title}<button type="button" class="t-switch" data-switch-tool="${id}" data-cmd="${on ? "off" : "on"}" role="switch" aria-checked="${on}" aria-label="${v.title}"${state.cannot ? " disabled" : ""}>${on ? "on" : "off"}</button></h2><p class="dim t-touches">${says}</p>`;
+    const says = v.changes ? `<b>Changes your ${PC}:</b> ${v.changes[0]}. ${v.changes[1]}. It starts off.` : `Changes nothing on your ${PC}. Off takes away ${v.key ? "its key, " : ""}its line on the left and its place in the panel.`;
+    return `<a class="t-back" href="#tools">‹ all tools</a><h2>${v.title}<button type="button" class="t-switch" data-switch-tool="${id}" data-cmd="${on ? "off" : "on"}" role="switch" aria-checked="${on}" aria-label="${v.title}">${on ? "on" : "off"}</button></h2><p class="dim t-touches">${says}</p>`;
   }
-  const offLine = (id) => status("off", "off", VIEWS[id].changes ? "nothing on your PC is changed" : "its place in the panel is gone too");
+  const offLine = (id) => status("off", "off", VIEWS[id].changes ? `nothing on your ${PC} is changed` : "its place in the panel is gone too");
 
   function drawTool(id) {
     const state = states[id];
@@ -86,11 +86,11 @@ export function startTools({ invoke, inApp }) {
     if (!list) return;
     const rows = TOOLS.map(([id, name, says]) => {
       const t = list.list.find((x) => x.id === id);
-      return `<li class="t-tool${t.on ? "" : " t-isoff"}"><label class="t-tick"><input type="checkbox" data-tool="${id}" aria-label="${name}"${t.on ? " checked" : ""}${t.cannot ? " disabled" : ""} /></label><a href="#${id}"><span>${name}<small>${says}</small></span><i class="${t.live ? "on" : ""}">${esc(t.cannot ?? t.text)}</i><span aria-hidden="true">›</span></a></li>`;
+      return `<li class="t-tool${t.on ? "" : " t-isoff"}"><label class="t-tick"><input type="checkbox" data-tool="${id}" aria-label="${name}"${t.on ? " checked" : ""} /></label><a href="#${id}"><span>${name}<small>${says}</small></span><i class="${t.live ? "on" : ""}">${esc(t.text)}</i><span aria-hidden="true">›</span></a></li>`;
     });
     paint(
       $("#tools-list"),
-      `<ul class="t-tools">${rows.join("")}</ul><div class="t-group"><h3 class="sub">the tools panel</h3><div class="t-row"><div class="t-l">open it anywhere<small>or click AfterGlow's icon ${list.mac ? "in the menu bar and choose Tools" : "by the clock"}. Only the tools that are on are in it, with a timer${list.mac ? "" : " and a colour picker"}</small></div><div class="t-c">${keyField("panel", list.panel_key, keys.now, list.panel_taken)}</div></div></div><p class="hint t-note" role="status">${esc(note)}</p>`,
+      `<ul class="t-tools">${rows.join("")}</ul><div class="t-group"><h3 class="sub">the tools panel</h3><div class="t-row"><div class="t-l">open it anywhere<small>or click AfterGlow's icon ${MAC ? "in the menu bar and choose Tools" : "by the clock"}. Only the tools that are on are in it, with a timer and a colour picker</small></div><div class="t-c">${keyField("panel", list.panel_key, keys.now, list.panel_taken)}</div></div></div><p class="hint t-note" role="status">${esc(note)}</p>`,
     );
   }
 

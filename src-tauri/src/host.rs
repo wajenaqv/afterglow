@@ -425,7 +425,7 @@ fn cursor_loop(app: AppHandle) {
             // the cursor while it's on an icon (asked only when the cursor
             // has moved, over the desktop, near a corner: a look takes 2 ms).
             let near = at.is_some_and(|(i, x, y)| walls.first().and_then(|w| w.screens.get(i)).is_some_and(|s| near_corner(x as f64, y as f64, s.w as f64 / s.scale, s.h as f64 / s.scale)));
-            let icon = near && platform::desktop_icon_at(pos.0, pos.1);
+            let icon = near && crate::tools::icons::showing() && platform::desktop_icon_at(pos.0, pos.1);
             crate::nativewall::cursor(at, ctrl, icon);
         }
     }

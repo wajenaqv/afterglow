@@ -52,7 +52,8 @@ Reactions that arrive while nobody is watching are held and replayed. AfterGlow 
 - Each is switched on by itself, and an off tool does nothing: no thread, no keys, no place in the panel. One that changes something on the computer itself (`CHANGES`) starts off, says so on its page, and puts things back when it's switched off.
 - What a tool draws over windows goes through see-through, click-through windows (`glass.rs`, `native/src/glass.rs`), never over a fullscreen game. What belongs on the wallpaper is drawn by the walls (`native/src/overlay/`).
 - The panel (`panel.rs`) and the local endpoint take the same typed lines ("focus 25", "sound desk"): `line.rs`.
-- On a Mac only keep awake, focus and the timer work so far (`why_not`).
+- Every tool works on Windows and on a Mac. What differs is in files named after the system: `macos.rs`, `ddc_macos.rs` and `sound_macos.rs` beside `ddc.rs` and `sound_windows.rs`. Only an output per app (sound) is Windows' alone: macOS has no such setting. On a Mac an external monitor's settings need Apple silicon and a port that carries them; others get the black veil.
+- All monitors are in one space (`screens.rs`): on a Mac, screens of different sharpness share no pixels otherwise.
 
 To add one: a file here, its id in `IDS`, its state, settings and actions in `mod.rs`, and its page in `src/tools/` (listed in `src/toolspage.js`).
 

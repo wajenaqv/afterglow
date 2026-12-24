@@ -1,16 +1,18 @@
-// Settings → icons (tools/icons.rs): the desktop's icons hidden with Windows'
-// own switch until you need them.
+// Settings → icons (tools/icons.rs): the desktop's icons hidden until you need
+// them: Windows' own switch, or on a Mac the wallpaper laid over them.
 
-import { act, group, seg, status, tick } from "./parts.js";
+import { MAC, act, group, seg, status, tick } from "./parts.js";
 import { words } from "../shortcutspage.js";
 import { keyField } from "./keys.js";
 
 export default {
   title: "desktop icons",
-  changes: ["Windows' “show desktop icons” switch", "Off shows your icons again"],
-  intro: "A clean wallpaper until you need a file. AfterGlow flips Windows' own “show desktop icons” switch, so your icons and their places never change.",
+  changes: [MAC ? "whether your desktop's icons can be seen" : "Windows' “show desktop icons” switch", "Off shows your icons again"],
+  intro: MAC
+    ? "A clean wallpaper until you need a file. AfterGlow lays the wallpaper over your icons (and desktop widgets), so nothing about them changes."
+    : "A clean wallpaper until you need a file. AfterGlow flips Windows' own “show desktop icons” switch, so your icons and their places never change.",
   view({ prefs: p, now, recording, taken }) {
-    const how = { rest: "rest the cursor on the desktop, clear of any window", click: "click the bare desktop", key: p.key ? `press ${words(p.key)}` : "choose a key below" }[p.back];
+    const how = { rest: `rest the cursor on the ${MAC ? "right" : "left"} of the desktop, clear of any window`, click: "click the bare desktop", key: p.key ? `press ${words(p.key)}` : "choose a key below" }[p.back];
     return (
       status("on", now?.showing ? "icons showing" : "icons hidden", `${how} to see them`, act(now?.showing ? "hide them" : "show them", "toggle")) +
       group("bring them back", [

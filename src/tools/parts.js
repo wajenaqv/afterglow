@@ -8,6 +8,11 @@
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = (v) => esc(JSON.stringify(v));
 
+/** On a Mac? The pages say what's true there: other names, and what it can't do */
+export const MAC = /Mac/.test(navigator.userAgent);
+export const SYSTEM = MAC ? "macOS" : "Windows";
+export const PC = MAC ? "Mac" : "PC";
+
 /** A row: { l: label, s: a line under it, c: its control, off: why not now or true, wide } */
 export const row = ({ l = "", s = "", c = "", off = false, wide = false, sub = false }) =>
   `<div class="t-row${wide ? " wide" : ""}${off ? " t-off" : ""}${sub ? " t-sub" : ""}"><div class="t-l">${l}${s ? `<small>${s}</small>` : ""}</div><div class="t-c">${c}</div></div>`;

@@ -45,7 +45,7 @@ export function toolsStandIn(cmd, a, s, save) {
     icons: () => ({ showing: live.showing }),
     monitors: () => ({ monitors: live.monitors, last: live.last, curve: Array.from({ length: 24 }, (_, h) => (prefs("monitors").night !== "off" && (h >= 21 || h < 7) ? prefs("monitors").night_level : h === 20 ? 50 : 70)), hour: new Date().getHours(), night: prefs("monitors").night === "off" ? null : { now: false, from: "21:04", to: "06:51" } }),
     tests: () => ({ running: live.running, marks: live.marks }),
-    sound: () => ({ main: live.main, plugged: ["phones", "desk"], playing: [{ app: "Spotify.exe", name: "Spotify" }, { app: "Overwatch.exe", name: "Overwatch" }], rules: prefs("sound").rules.map((r) => ({ ...r, name: r.app.replace(/\.\w+$/, ""), running: r.app === "Overwatch.exe", plugged: r.out !== "tv" })), trouble: null, order: ["desk", "phones"] }),
+    sound: () => ({ rules_too: !/Mac/.test(navigator.userAgent), main: live.main, plugged: ["phones", "desk"], playing: [{ app: "Spotify.exe", name: "Spotify" }, { app: "Overwatch.exe", name: "Overwatch" }], rules: prefs("sound").rules.map((r) => ({ ...r, name: r.app.replace(/\.\w+$/, ""), running: r.app === "Overwatch.exe", plugged: r.out !== "tv" })), trouble: null, order: ["desk", "phones"] }),
   };
   const word = (id) =>
     ({
@@ -62,10 +62,10 @@ export function toolsStandIn(cmd, a, s, save) {
   switch (cmd) {
     case "tools_state": {
       const bar = [live.round && `focus ${left(live.round)}`, live.timer && `${live.timer.name || "timer"} ${focus().timer.left}`].filter(Boolean).join(" · ");
-      return { list: IDS.map((id) => ({ id, on: isOn(id), changes: CHANGES.includes(id), cannot: null, text: isOn(id) ? word(id)[0] : "", live: isOn(id) && word(id)[1] })), bar, panel_key: t.panel_key ?? "Ctrl+Alt+KeyT", mac: false };
+      return { list: IDS.map((id) => ({ id, on: isOn(id), changes: CHANGES.includes(id), text: isOn(id) ? word(id)[0] : "", live: isOn(id) && word(id)[1] })), bar, panel_key: t.panel_key ?? "Ctrl+Alt+KeyT", mac: false };
     }
     case "tool_state":
-      return structuredClone({ id: a.id, on: isOn(a.id), changes: CHANGES.includes(a.id), cannot: null, prefs: DEFAULTS[a.id] && prefs(a.id), now: state[a.id]?.() ?? null, taken: [] });
+      return structuredClone({ id: a.id, on: isOn(a.id), changes: CHANGES.includes(a.id), prefs: DEFAULTS[a.id] && prefs(a.id), now: state[a.id]?.() ?? null, taken: [] });
     case "set_tool":
       t.on[a.id] = a.on;
       if (a.id === "focus" && !a.on) live.round = null;

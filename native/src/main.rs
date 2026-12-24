@@ -10,6 +10,7 @@
 //!   afterglow-native --edge [look] [side]      edge strips on every monitor, three apps waiting
 //!                                              (--jobs: three jobs instead, two of them running)
 //!                                              (rest the cursor on one: seen)
+//!   afterglow-native --glass-check             (Mac) the tools' see-through windows, checked and taken down
 //!   afterglow-native --cpu-cost [w h]          CPU time a frame of each CPU wallpaper, headless [--frames N]
 //!   afterglow-native --trails-trial [w h]      an early trial of the black hole trails on the CPU
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
@@ -68,6 +69,14 @@ fn main() {
         Some("--trails-trial") => trails_trial(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames()),
         Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
         Some("--edge-still") if args.len() >= 2 => edge_still(&args[1], args.get(2).map_or("thread", String::as_str), args.get(3).map_or("bottom", String::as_str), num(4, 1600.0) as usize, num(5, 130.0) as usize, num(6, 1.0) as f64, num(7, 2500.0) as f64, num(8, 40.0) as u8, flag("--jobs"), args.iter().position(|a| a == "--rest").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok())),
+        #[cfg(target_os = "macos")]
+        Some("--glass-check") => afterglow_native::wall::run_app(|| match afterglow_native::glass::check() {
+            Ok(seen) => println!("glass: ok: {seen}"),
+            Err(e) => {
+                eprintln!("glass: FAILED: {e}");
+                std::process::exit(1);
+            }
+        }),
         #[cfg(windows)]
         Some("--edge") => edge_live(args.get(1).filter(|a| !a.starts_with("--")).map_or("thread", String::as_str), args.get(2).filter(|a| !a.starts_with("--")).map_or("bottom", String::as_str), seconds, flag("--jobs")),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),

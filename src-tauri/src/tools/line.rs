@@ -138,7 +138,7 @@ fn all(app: &AppHandle) -> Vec<(String, String, &'static str)> {
 pub fn suggest(app: &AppHandle, typed: &str) -> Vec<(String, String)> {
     let p = super::prefs(app);
     let modes: Vec<String> = p.monitors.modes.iter().map(|m| m.name.clone()).collect();
-    pick(all(app), typed, &modes, |tool| super::why_not(tool).is_none())
+    pick(all(app), typed, &modes)
         .into_iter()
         .map(|(line, says, tool)| {
             let off = !tool.is_empty() && !p.is_on(tool);
@@ -147,12 +147,12 @@ pub fn suggest(app: &AppHandle, typed: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn pick(all: Vec<(String, String, &'static str)>, typed: &str, modes: &[String], there: impl Fn(&str) -> bool) -> Vec<(String, String, &'static str)> {
+fn pick(all: Vec<(String, String, &'static str)>, typed: &str, modes: &[String]) -> Vec<(String, String, &'static str)> {
     let typed = typed.trim_start().to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
-    let (first, rest): (Vec<_>, Vec<_>) = all.into_iter().filter(|a| a.0.contains(typed.trim_end()) && there(a.2)).partition(|a| a.0.starts_with(typed.trim_end()));
+    let (first, rest): (Vec<_>, Vec<_>) = all.into_iter().filter(|a| a.0.contains(typed.trim_end())).partition(|a| a.0.starts_with(typed.trim_end()));
     let mut list: Vec<_> = first.into_iter().chain(rest).take(5).collect();
     // what's typed already works as it is ("timer 4 tea"): that goes first
     if let Some(cmd) = read(&typed, modes) {
@@ -165,18 +165,13 @@ fn pick(all: Vec<(String, String, &'static str)>, typed: &str, modes: &[String],
     list
 }
 
-/// A line as something to do, when its tool is there and on
+/// A line as something to do, when its tool is on
 pub fn ready(app: &AppHandle, line: &str) -> Result<Cmd, String> {
     let modes: Vec<String> = super::prefs(app).monitors.modes.iter().map(|m| m.name.clone()).collect();
     let cmd = read(line, &modes).ok_or("nothing by that name")?;
     let tool = tool_of(&cmd);
-    if !tool.is_empty() {
-        if let Some(why) = super::why_not(tool) {
-            return Err(format!("{}: {why}", name_of(tool)));
-        }
-        if !super::is_on(app, tool) {
-            return Err(format!("{}: that tool is off", name_of(tool)));
-        }
+    if !tool.is_empty() && !super::is_on(app, tool) {
+        return Err(format!("{}: that tool is off", name_of(tool)));
     }
     Ok(cmd)
 }
@@ -274,12 +269,10 @@ mod tests {
     #[test]
     fn what_is_typed_and_works_comes_first() {
         let list = || vec![("timer 3".to_string(), String::new(), ""), ("test pixels".to_string(), String::new(), "tests"), ("stop".to_string(), String::new(), "")];
-        let lines = |typed: &str| pick(list(), typed, &[], |_| true).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        let lines = |typed: &str| pick(list(), typed, &[]).into_iter().map(|l| l.0).collect::<Vec<_>>();
         assert_eq!(lines("t"), ["timer 3", "test pixels", "stop"]);
         assert_eq!(lines("timer 4 tea"), ["timer 4 tea"]);
         assert_eq!(lines("timer 3"), ["timer 3"]);
         assert!(lines("").is_empty());
-        // a tool this system doesn't have isn't offered
-        assert_eq!(pick(list(), "te", &[], |t| t != "tests").len(), 0);
     }
 }

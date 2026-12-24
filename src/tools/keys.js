@@ -2,9 +2,8 @@
 // a new one, as Settings → general → shortcuts does (shortcutspage.js).
 
 import { keysOf, words } from "../shortcutspage.js";
-import { esc } from "./parts.js";
+import { MAC, esc } from "./parts.js";
 
-const MAC = /Mac/.test(navigator.userAgent);
 let held = ""; // the modifiers held down while recording
 
 /** `recording`: the setting being recorded now ("" = none) */

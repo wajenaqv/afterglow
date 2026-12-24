@@ -11,6 +11,9 @@
 // itself, so taking a rule away while its app is closed is done when the app
 // next plays (`placed` remembers it, also with the tool off).
 //
+// A Mac has no way to give an app its own output, so there are no rules there
+// (sound_macos.rs); the rest is the same.
+//
 // One thread (`watch`) looks every 3 s: outputs plugged in and out, apps with
 // rules that have started.
 
@@ -23,6 +26,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+#[cfg(target_os = "macos")]
+use super::sound_macos as system;
+#[cfg(windows)]
+use super::sound_windows as system;
 use super::{Tools, glass, keys_or, screens};
 
 const KEY: &str = "Ctrl+Alt+KeyS";
@@ -197,17 +204,16 @@ fn watch(app: &AppHandle, me: u64) {
 }
 
 /// What's plugged in, and what plays?
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn look(app: &AppHandle) {
-    use super::sound_windows as win;
-    let devices = win::devices();
-    let mut playing: Vec<String> = win::playing().into_iter().map(|p| p.1).collect();
+    let devices = system::devices();
+    let mut playing: Vec<String> = system::playing().into_iter().map(|p| p.1).collect();
     playing.sort_by_key(|p| p.to_lowercase());
     playing.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     let was = seen(app);
-    let now = Seen { plugged: devices.iter().map(|d| d.id.clone()).collect(), main: win::default(), playing, trouble: was.trouble.clone() };
+    let now = Seen { plugged: devices.iter().map(|d| d.id.clone()).collect(), main: system::default(), playing, trouble: was.trouble.clone() };
     let p = super::prefs(app).sound;
-    let new: Vec<&win::Device> = devices.iter().filter(|d| p.out(&d.id).is_none()).collect();
+    let new: Vec<&system::Device> = devices.iter().filter(|d| p.out(&d.id).is_none()).collect();
     if !new.is_empty() {
         super::change(app, |s| {
             for d in new {
@@ -220,7 +226,7 @@ fn look(app: &AppHandle) {
             }
         });
     }
-    // changed in Windows itself: that's used last too
+    // changed in the system's own settings: that's used last too
     if let Some(main) = &now.main
         && p.used.first() != Some(main)
     {
@@ -232,7 +238,7 @@ fn look(app: &AppHandle) {
         card(app);
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn look(_app: &AppHandle) {}
 
 fn used(app: &AppHandle, id: &str) {
@@ -246,7 +252,6 @@ fn used(app: &AppHandle, id: &str) {
 /// one back on the main one
 #[cfg(windows)]
 fn rules(app: &AppHandle, on: bool) {
-    use super::sound_windows as win;
     let p = super::prefs(app).sound;
     if p.placed.is_empty() && (!on || p.rules.is_empty()) {
         return;
@@ -256,7 +261,7 @@ fn rules(app: &AppHandle, on: bool) {
     let mut trouble = None;
     static DONE: Mutex<Vec<(u32, Option<String>)>> = Mutex::new(Vec::new());
     let mut done = DONE.lock().unwrap();
-    let playing = win::playing();
+    let playing = system::playing();
     done.retain(|(pid, _)| playing.iter().any(|p| p.0 == *pid));
     for (pid, program) in &playing {
         let rule = if on { p.rule(program) } else { None };
@@ -266,7 +271,7 @@ fn rules(app: &AppHandle, on: bool) {
         if (want.is_none() && !had) || done.contains(&(*pid, want.clone())) {
             continue;
         }
-        match win::set_app(*pid, want.as_deref()) {
+        match system::set_app(*pid, want.as_deref()) {
             Ok(()) => {
                 done.retain(|d| d.0 != *pid);
                 done.push((*pid, want.clone()));
@@ -287,7 +292,6 @@ fn rules(app: &AppHandle, on: bool) {
 #[cfg(not(windows))]
 fn rules(_app: &AppHandle, _on: bool) {}
 
-#[cfg_attr(not(windows), allow(dead_code))]
 fn say_trouble(app: &AppHandle, trouble: Option<String>) {
     let tools = tool(app);
     let mut seen = tools.sound.seen.lock().unwrap();
@@ -313,9 +317,9 @@ pub fn choose(app: &AppHandle, id: &str) -> Result<String, String> {
     if !seen(app).plugged.iter().any(|o| o == id) {
         return Err(format!("{name} isn't plugged in"));
     }
-    #[cfg(windows)]
-    if let Err(e) = super::sound_windows::set_default(id) {
-        let why = format!("Windows didn't let the output change: {}", e.message());
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Err(e) = system::set_default(id) {
+        let why = format!("{} didn't let the output change: {}", if cfg!(windows) { "Windows" } else { "macOS" }, e.message());
         say_trouble(app, Some(why.clone()));
         return Err(why);
     }
@@ -412,7 +416,7 @@ pub fn key(app: &AppHandle, pressed: bool) {
 /// From the first press until the keys are let go
 fn pick(app: &AppHandle, list: &[Out]) {
     let main = seen(app).main;
-    let screen = crate::host::cursor_now(app).and_then(|at| screens::under(app, at)).map(|s| s.1);
+    let screen = screens::cursor(app).and_then(|at| screens::under(app, at)).map(|s| s.1);
     let mut ty = Type::default();
     let mut shown = None;
     let t0 = Instant::now();
@@ -459,7 +463,9 @@ fn modifier_held() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
     [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use super::macos::modifier_held;
+#[cfg(not(any(windows, target_os = "macos")))]
 fn modifier_held() -> bool {
     false
 }
@@ -483,7 +489,7 @@ pub fn state(app: &AppHandle) -> Value {
     let s = seen(app);
     let playing: Vec<Value> = s.playing.iter().map(|a| json!({ "app": a, "name": app_name(a) })).collect();
     let rules: Vec<Value> = p.rules.iter().map(|r| json!({ "app": r.app, "name": app_name(&r.app), "out": r.out, "running": s.playing.iter().any(|a| a.eq_ignore_ascii_case(&r.app)), "plugged": s.plugged.contains(&r.out) })).collect();
-    json!({ "main": s.main, "plugged": s.plugged, "playing": playing, "rules": rules, "trouble": s.trouble, "order": choices(&p, &s.plugged).iter().map(|o| o.id.clone()).collect::<Vec<_>>() })
+    json!({ "rules_too": cfg!(windows), "main": s.main, "plugged": s.plugged, "playing": playing, "rules": rules, "trouble": s.trouble, "order": choices(&p, &s.plugged).iter().map(|o| o.id.clone()).collect::<Vec<_>>() })
 }
 
 #[cfg(test)]

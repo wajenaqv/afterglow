@@ -1,11 +1,13 @@
 // When the sun sets and rises here, near enough for dimming the monitors
-// (monitors.rs), without asking where "here" is: Windows' time zone names a
-// part of the world, and a city in it stands for all of it. In a wide zone
+// (monitors.rs), without asking where "here" is: the time zone names a part
+// of the world, and a city in it stands for all of it (Windows' zones: the
+// list below; a Mac's: the system's own list of its zones' cities). In a wide zone
 // that is up to an hour off at its ends; "my times" is there for exact ones.
 
 use afterglow_native::scenes::{sun_height, utc_offset_minutes};
 
 /// Windows' name for a time zone, and a place in it: degrees north and east
+#[cfg(windows)]
 const PLACES: &[(&str, f64, f64)] = &[
     ("Hawaiian Standard Time", 21.3, -157.9),
     ("Alaskan Standard Time", 61.2, -149.9),
@@ -109,7 +111,7 @@ pub fn local_hours(ms: f64) -> f64 {
 pub fn sunset_and_sunrise(ms: f64) -> (f64, f64) {
     let offset = utc_offset_minutes();
     // a zone that isn't in the list: its clock says the longitude; most people live north
-    let (lat, lon) = PLACES.iter().find(|p| p.0 == zone()).map_or((38.0, offset / 4.0), |p| (p.1, p.2));
+    let (lat, lon) = here().unwrap_or((38.0, offset / 4.0));
     at(ms, offset, lat, lon).unwrap_or((21.0, 7.0))
 }
 
@@ -123,6 +125,11 @@ fn at(ms: f64, offset: f64, lat: f64, lon: f64) -> Option<(f64, f64)> {
 }
 
 #[cfg(windows)]
+fn here() -> Option<(f64, f64)> {
+    PLACES.iter().find(|p| p.0 == zone()).map(|p| (p.1, p.2))
+}
+
+#[cfg(windows)]
 fn zone() -> String {
     use windows::Win32::System::Time::{DYNAMIC_TIME_ZONE_INFORMATION, GetDynamicTimeZoneInformation};
     let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
@@ -130,9 +137,27 @@ fn zone() -> String {
     let end = z.TimeZoneKeyName.iter().position(|c| *c == 0).unwrap_or(0);
     String::from_utf16_lossy(&z.TimeZoneKeyName[..end])
 }
+/// /etc/localtime is a link to the zone's file ("…/zoneinfo/Asia/Dubai"), and
+/// zone.tab beside them has each zone's city
 #[cfg(not(windows))]
-fn zone() -> String {
-    String::new()
+fn here() -> Option<(f64, f64)> {
+    let link = std::fs::read_link("/etc/localtime").ok()?;
+    let zone = link.to_str()?.split_once("zoneinfo/")?.1.to_string();
+    city(&std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").ok()?, &zone)
+}
+
+/// A zone's city in zone.tab: "AE\t+2518+05518\tAsia/Dubai", degrees and
+/// minutes (and seconds, for some)
+#[cfg(any(not(windows), test))]
+fn city(list: &str, zone: &str) -> Option<(f64, f64)> {
+    let place = list.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect::<Vec<_>>()).find(|l| l.get(2) == Some(&zone))?[1];
+    let east = place[1..].find(['+', '-'])? + 1;
+    let degrees = |s: &str, long: usize| -> Option<f64> {
+        let part = |a: usize, b: usize| s.get(a..b).map_or(Some(0.0), |p| p.parse::<f64>().ok());
+        let v = part(1, 1 + long)? + part(1 + long, 3 + long)? / 60.0 + part(3 + long, 5 + long)? / 3600.0;
+        Some(if s.starts_with('-') { -v } else { v })
+    };
+    Some((degrees(&place[..east], 2)?, degrees(&place[east..], 3)?))
 }
 
 #[cfg(test)]
@@ -147,6 +172,14 @@ mod tests {
         // 21 December 2026: 15:53 and 08:04
         let (set, rise) = at(1_797_854_400_000.0, 0.0, 51.5, -0.13).unwrap();
         assert!((set - 15.89).abs() < 0.1 && (rise - 8.06).abs() < 0.1, "{set} {rise}");
+    }
+
+    #[test]
+    fn a_zones_city() {
+        let list = "# comment\nAE\t+2518+05518\tAsia/Dubai\tnote\nUS\t+404251-0740023\tAmerica/New_York\tEastern";
+        let near = |zone: &str, lat: f64, lon: f64| city(list, zone).is_some_and(|c| (c.0 - lat).abs() < 0.01 && (c.1 - lon).abs() < 0.01);
+        assert!(near("Asia/Dubai", 25.3, 55.3) && near("America/New_York", 40.714, -74.006));
+        assert_eq!(city(list, "Mars/Olympus"), None);
     }
 
     #[test]

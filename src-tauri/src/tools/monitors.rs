@@ -355,6 +355,7 @@ fn watch(app: &AppHandle, me: u64) {
 
 /// Monitors plugged in, unplugged or moved?
 fn look(app: &AppHandle) {
+    screens::all(app); // (on a Mac: which unit their places are in)
     let mut found = ddc::found();
     // counted as every tool does: the main one first
     found.sort_by_key(|f| ((f.x, f.y) != (0, 0), f.x, f.y));
@@ -682,7 +683,7 @@ fn one_to(app: &AppHandle, key: &str, level: i32) {
 
 /// The keys: a step up or down on the monitor the cursor is on
 pub fn step(app: &AppHandle, by: i32) {
-    let Some((_, s)) = crate::host::cursor_now(app).and_then(|at| screens::under(app, at)) else { return };
+    let Some((_, s)) = screens::cursor(app).and_then(|at| screens::under(app, at)) else { return };
     let here = {
         let tools = tool(app);
         let list = tools.monitors.list.lock().unwrap();
@@ -866,7 +867,7 @@ pub fn state(app: &AppHandle) -> Value {
         .iter()
         .map(|m| {
             json!({
-                "key": m.found.key, "name": m.found.name, "size": format!("{} × {}", m.found.w, m.found.h),
+                "key": m.found.key, "name": m.found.name, "size": format!("{} × {}", m.found.px.0, m.found.px.1),
                 "answers": m.answers, "level": m.level, "lowest": m.lowest(p.veil), "level_why": m.why.get(&BRIGHTNESS),
                 "contrast": m.percent(CONTRAST), "contrast_why": m.why.get(&CONTRAST),
                 "volume": m.percent(VOLUME), "volume_why": m.why.get(&VOLUME),
@@ -926,7 +927,7 @@ mod tests {
     }
 
     fn mon(key: &str) -> Mon {
-        let found = Found { key: key.into(), name: "x".into(), x: 0, y: 0, w: 1, h: 1, mm: (0, 0), screen: 0 };
+        let found = Found { key: key.into(), name: "x".into(), x: 0, y: 0, w: 1, h: 1, px: (1, 1), mm: (0, 0), screen: 0 };
         let values = BTreeMap::from([(BRIGHTNESS, vcp::Value { now: 50, max: 100 }), (CONTRAST, vcp::Value { now: 60, max: 100 })]);
         Mon { found, answers: Some(true), values, why: BTreeMap::new(), colours: vec![], inputs: vec![], level: 50, by_hand: false, colour_by_hand: false, orders: channel().0 }
     }

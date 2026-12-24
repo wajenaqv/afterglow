@@ -246,6 +246,7 @@ unsafe extern "C" {
 unsafe extern "C" {}
 
 const DESKTOP_WINDOW_LEVEL_KEY: i32 = 2; // kCGDesktopWindowLevelKey
+const DESKTOP_ICON_WINDOW_LEVEL_KEY: i32 = 18; // kCGDesktopIconWindowLevelKey
 // NSWindowCollectionBehavior bits
 pub(crate) const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
 pub(crate) const STATIONARY: usize = 1 << 4;
@@ -401,6 +402,41 @@ fn point_in(frame: &CGRect, p: CGPoint) -> Option<(f32, f32)> {
     (x >= 0.0 && y >= 0.0 && x < frame.size.width && y < frame.size.height).then_some((x as f32, y as f32))
 }
 
+/// Does the wallpaper lie over the desktop's icons (true) or under them?
+static OVER_ICONS: AtomicBool = AtomicBool::new(false);
+
+/// The level of a wallpaper's window: just over Finder's icons, or at the desktop's
+fn level_behind() -> isize {
+    unsafe {
+        if OVER_ICONS.load(Ordering::SeqCst) { CGWindowLevelForKey(DESKTOP_ICON_WINDOW_LEVEL_KEY) as isize + 1 } else { CGWindowLevelForKey(DESKTOP_WINDOW_LEVEL_KEY) as isize }
+    }
+}
+
+/// The icons tool (src-tauri/src/tools/icons.rs): lay the wallpaper over the
+/// desktop's icons, or under them again. At once, and nothing of the system's
+/// changes: Finder doesn't know. Clicks still go through to it. Counts for
+/// walls made later too.
+pub fn over_icons(on: bool) {
+    OVER_ICONS.store(on, Ordering::SeqCst);
+    on_main_later(|| unsafe {
+        let (under, over) = (CGWindowLevelForKey(DESKTOP_WINDOW_LEVEL_KEY) as isize, CGWindowLevelForKey(DESKTOP_ICON_WINDOW_LEVEL_KEY) as isize + 1);
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let windows: *mut AnyObject = msg_send![&*app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let n: usize = msg_send![&*windows, count];
+        for i in 0..n {
+            let w: *mut AnyObject = msg_send![&*windows, objectAtIndex: i];
+            let level: isize = msg_send![&*w, level];
+            // (only the walls stand at either)
+            if level == under || level == over {
+                let _: () = msg_send![&*w, setLevel: level_behind()];
+            }
+        }
+    });
+}
+
 /// Make one wallpaper window and its surface. Main thread.
 unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behind: bool, cover: bool, i: usize) -> Result<Made, String> {
     unsafe {
@@ -432,8 +468,7 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
             let _: () = msg_send![&*window, setHasShadow: false];
         } else if behind {
             // between the system wallpaper and the icons (see the top of this file)
-            let level = CGWindowLevelForKey(DESKTOP_WINDOW_LEVEL_KEY) as isize;
-            let _: () = msg_send![&*window, setLevel: level];
+            let _: () = msg_send![&*window, setLevel: level_behind()];
             let _: () = msg_send![&*window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE];
             let _: () = msg_send![&*window, setIgnoresMouseEvents: true];
             let _: () = msg_send![&*window, setHasShadow: false];

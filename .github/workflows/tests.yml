@@ -175,6 +175,10 @@ jobs:
       - name: unit tests (native)
         run: cargo test --manifest-path native/Cargo.toml --lib --locked
 
+      # the tools' see-through windows: put up, clicked, typed on and taken down
+      - name: the tools' windows
+        run: cargo run --manifest-path native/Cargo.toml --locked --bin afterglow-native -- --glass-check
+
       # skips itself ("skipped: no graphics adapter") when the runner has no Metal device
       - name: hover tests
         run: cargo test --manifest-path native/Cargo.toml --profile pictures --locked --test hover -- --nocapture

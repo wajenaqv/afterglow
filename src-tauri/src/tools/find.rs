@@ -4,6 +4,9 @@
 //
 // The host's cursor loop calls `cursor` 30 times a second. Ctrl counts only on
 // its own: Ctrl+C then Ctrl+V is not "Ctrl twice".
+//
+// A Mac enlarges its pointer by itself when you shake the mouse (System
+// Settings → Accessibility → Display), so there only Ctrl does it at first.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -35,7 +38,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { when: "both".into(), look: "rings".into(), colour: "green".into(), size: "medium".into(), over: true }
+        Prefs { when: if cfg!(target_os = "macos") { "ctrl" } else { "both" }.into(), look: "rings".into(), colour: "green".into(), size: "medium".into(), over: true }
     }
 }
 
@@ -140,14 +143,16 @@ fn other_key_down() -> bool {
     // (0x11, 0xA2 and 0xA3 are Ctrl itself)
     (0x01..0xFF).filter(|k| !matches!(k, 0x11 | 0xA2 | 0xA3)).any(|k| unsafe { GetAsyncKeyState(k) } < 0)
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use super::macos::other_key_down;
+#[cfg(not(any(windows, target_os = "macos")))]
 fn other_key_down() -> bool {
     false
 }
 
 /// Show it where the cursor is now ("try it", "find" in the panel)
 pub fn here(app: &AppHandle) {
-    if let Some(at) = crate::host::cursor_now(app) {
+    if let Some(at) = screens::cursor(app) {
         show(app, &super::prefs(app).find, at);
     }
 }
@@ -156,7 +161,7 @@ fn show(app: &AppHandle, p: &Prefs, at: (f64, f64)) {
     if crate::platform::fullscreen_app_in_front() || crate::platform::session_locked() || crate::screensaver::running() {
         return;
     }
-    if !p.over && !crate::platform::desktop_at(at.0, at.1) {
+    if !p.over && !screens::desktop_at(app, at) {
         return;
     }
     if app.state::<Tools>().find.showing.swap(true, Ordering::SeqCst) {
@@ -196,7 +201,7 @@ fn play(app: &AppHandle, p: &Prefs) {
         if age >= toolart::FIND_SECS {
             break;
         }
-        let Some(at) = crate::host::cursor_now(app) else { break };
+        let Some(at) = screens::cursor(app) else { break };
         let Some((_, s)) = screens::under(app, at) else { break };
         let (x, y, d) = (at.0 as i32, at.1 as i32, s.scale as f32);
         let make = made.is_none_or(|(scale, ..)| scale != s.scale);

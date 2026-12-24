@@ -7,24 +7,25 @@ pub const CONTRAST: u8 = 0x12;
 pub const COLOUR: u8 = 0x14;
 pub const VOLUME: u8 = 0x62;
 pub const INPUT: u8 = 0x60;
-#[cfg_attr(not(windows), allow(dead_code))]
 pub const SETTABLE: &[u8] = &[BRIGHTNESS, CONTRAST, COLOUR, VOLUME, INPUT];
 
-/// One of Windows' monitors, before talking to it
+/// One of the system's monitors, before talking to it
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     /// "SAM75CB#5&15243814&0&UID4353": the model and which of them
     pub key: String,
     /// "Samsung Odyssey G60SD"
     pub name: String,
-    /// where its screen is, physical px
+    /// where its screen is, in the tools' space (screens.rs)
     pub x: i32,
     pub y: i32,
     pub w: u32,
     pub h: u32,
+    /// its picture's real px
+    pub px: (u32, u32),
     /// how large it is, mm as it stands in its box (the longer side first); 0: it doesn't say
     pub mm: (u32, u32),
-    /// Windows' handle of its screen
+    /// the system's handle of its screen (a Mac: its display id)
     pub screen: isize,
 }
 

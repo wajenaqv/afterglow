@@ -6,6 +6,9 @@
 // picture (it lives in memory only while you pick). An all but invisible
 // window over everything takes the click, so whatever is under it isn't
 // clicked too.
+//
+// On a Mac the picker is macOS' own (macos.rs `sample_colour`): a picture of
+// the screen would need the permission to record it.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,10 +23,12 @@ use tauri::{AppHandle, Manager};
 use super::{Tools, glass, screens};
 
 const SHEET: u32 = glass::LENS;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const LENS_PANE: u32 = glass::LENS + 1;
 /// Kept in the panel
 const RECENT: usize = 8;
 /// It gives up by itself after this
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const LONGEST: Duration = Duration::from_secs(120);
 
 /// The last few picked, newest first (settings.json `tools.colour`)
@@ -63,6 +68,7 @@ struct Shot {
     px: Vec<u8>,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 impl Shot {
     /// (black outside every monitor)
     fn at(&self, x: i32, y: i32) -> [u8; 3] {
@@ -114,6 +120,31 @@ fn photograph() -> Option<Shot> {
 }
 
 /// Start picking
+#[cfg(target_os = "macos")]
+pub fn begin(app: &AppHandle) -> Result<(), String> {
+    if app.state::<Tools>().colour.picking.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    forget(app);
+    let a = app.clone();
+    app.run_on_main_thread(move || {
+        super::macos::sample_colour(move |rgb| {
+            // (off the main thread: saving and the panel wait for it)
+            let a = a.clone();
+            std::thread::spawn(move || {
+                a.state::<Tools>().colour.picking.store(false, Ordering::SeqCst);
+                if let Some([r, g, b]) = rgb {
+                    take(&a, &format!("#{r:02x}{g:02x}{b:02x}"));
+                    super::panel::open(&a, None);
+                }
+            });
+        })
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Start picking
+#[cfg(not(target_os = "macos"))]
 pub fn begin(app: &AppHandle) -> Result<(), String> {
     let tools = app.state::<Tools>();
     if tools.colour.picking.swap(true, Ordering::SeqCst) {
@@ -140,6 +171,7 @@ pub fn begin(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 /// Follow the cursor until something is picked or it's called off
 fn lens(app: &AppHandle) {
     let Some(shot) = photograph() else {
@@ -152,7 +184,7 @@ fn lens(app: &AppHandle) {
     glass::with(app, |g| g.put(SHEET, sheet));
     let (mut ty, t0, mut last) = (Type::default(), Instant::now(), None);
     while tools.colour.picking.load(Ordering::SeqCst) && t0.elapsed() < LONGEST {
-        let Some(at) = crate::host::cursor_now(app) else { break };
+        let Some(at) = screens::cursor(app) else { break };
         let here = (at.0 as i32, at.1 as i32);
         if last != Some(here) {
             last = Some(here);
@@ -176,7 +208,7 @@ pub fn heard(app: &AppHandle, e: Event) {
     let took = match e {
         Event::Click(SHEET, x, y) => tools.colour.shot.lock().unwrap().as_ref().map(|s| s.at(s.x + x, s.y + y)),
         Event::Key(_, "enter" | "space") => {
-            let at = crate::host::cursor_now(app);
+            let at = screens::cursor(app);
             tools.colour.shot.lock().unwrap().as_ref().zip(at).map(|(s, at)| s.at(at.0 as i32, at.1 as i32))
         }
         Event::Key(_, "left" | "right") | Event::Click(..) => return,
@@ -261,7 +293,9 @@ fn copy(text: &str) {
         let _ = CloseClipboard();
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use super::macos::copy;
+#[cfg(not(any(windows, target_os = "macos")))]
 fn copy(_text: &str) {}
 
 #[cfg(test)]

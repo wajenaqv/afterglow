@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 use super::screens::{self, Screen};
 use super::{Tools, colour, focus, icons, line, monitors, screentests, sound};
@@ -141,12 +141,13 @@ fn place(area: (i32, i32, u32, u32), full: (i32, i32, u32, u32), size: (i32, i32
 pub fn panel_fit(app: AppHandle, height: f64) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let click = *app.state::<Tools>().panel.at.lock().unwrap();
-    let screen = click.or_else(|| crate::host::cursor_now(&app)).and_then(|at| screens::under(&app, at)).map(|s| s.1).or_else(|| screens::all(&app).first().copied());
-    let Some(Screen { x, y, w, h, scale, area }) = screen else { return };
+    let screen = click.or_else(|| screens::cursor(&app)).and_then(|at| screens::under(&app, at)).map(|s| s.1).or_else(|| screens::all(&app).first().copied());
+    let Some(Screen { x, y, w, h, scale, area, .. }) = screen else { return };
     let height = height.clamp(80.0, area.3 as f64 / scale - 2.0 * AWAY);
     let px = |v: f64| (v * scale).round() as i32;
     let (left, top) = place(area, (x, y, w, h), (px(WIDTH), px(height)), px(AWAY), click.map(|c| c.0 as i32));
-    let _ = window.set_position(PhysicalPosition::new(left, top));
+    // (a Mac takes its points)
+    let _ = if cfg!(target_os = "macos") { window.set_position(LogicalPosition::new(left as f64 / scale, top as f64 / scale)) } else { window.set_position(PhysicalPosition::new(left, top)) };
     let _ = window.set_size(LogicalSize::new(WIDTH, height));
     if !window.is_visible().unwrap_or(true) {
         let _ = window.show();
@@ -161,12 +162,11 @@ pub fn panel_fit(app: AppHandle, height: f64) {
 #[tauri::command(async)]
 pub fn panel_state(app: AppHandle) -> Value {
     let p = super::prefs(&app);
-    let usable: Vec<&str> = super::IDS.iter().copied().filter(|id| super::why_not(id).is_none()).collect();
-    let on: Vec<&str> = usable.iter().copied().filter(|id| p.is_on(id)).collect();
+    let on: Vec<&str> = super::IDS.iter().copied().filter(|id| p.is_on(id)).collect();
     let when = |id: &str, f: &dyn Fn() -> Value| if p.is_on(id) { f() } else { Value::Null };
     json!({
         "on": on,
-        "more": usable.len() - on.len(),
+        "more": super::IDS.len() - on.len(),
         "focus": focus::state(&app),
         "minutes": p.focus.minutes,
         "monitors": when("monitors", &|| {
@@ -180,7 +180,7 @@ pub fn panel_state(app: AppHandle) -> Value {
         "awake": when("awake", &|| json!({ "choice": app.state::<crate::awake::Keeper>().choice(), "word": crate::awake::word(&app) })),
         "icons": when("icons", &|| json!(icons::showing())),
         "tests": when("tests", &|| json!(screentests::names().map(|(id, name)| json!([id, name])).collect::<Vec<_>>())),
-        "colours": super::why_not("colour").is_none().then(|| p.colour.recent.clone()),
+        "colours": p.colour.recent,
         "picked": colour::picked(&app),
     })
 }

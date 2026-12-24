@@ -1,13 +1,13 @@
 // Settings → sound (tools/sound.rs): where sound plays, which apps play
 // somewhere else, and the ways to switch without this page.
 
-import { act, esc, group, status, step, tick } from "./parts.js";
+import { MAC, PC, SYSTEM, act, esc, group, status, step, tick } from "./parts.js";
 import { keyField } from "./keys.js";
 
 export default {
   title: "sound",
-  changes: ["which output Windows and your apps play on", "Off drops the app rules and leaves every app on Windows' own choice"],
-  intro: "Choose where sound plays without digging through Windows. Give an app its own output and only that app moves; everything else stays where it is.",
+  changes: MAC ? ["which output your Mac plays on", "Off leaves it on the one you chose last"] : ["which output Windows and your apps play on", "Off drops the app rules and leaves every app on Windows' own choice"],
+  intro: MAC ? "Choose where sound plays without digging through System Settings." : "Choose where sound plays without digging through Windows. Give an app its own output and only that app moves; everything else stays where it is.",
   view({ prefs: p, now, recording, taken }) {
     const name = (id) => p.outs.find((o) => o.id === id)?.name ?? "an output that's gone";
     const plugged = (id) => now.plugged.includes(id);
@@ -25,7 +25,7 @@ export default {
         })),
         "click a name to change it",
       ) +
-      group("apps with their own output", [
+      group("apps with their own output", now.rules_too === false ? [{ l: "an output per app", s: `only on Windows: ${SYSTEM} has no such setting. Everything on this ${PC} plays on the output above`, off: true }] : [
         ...p.rules.map((r, i) => {
           const live = now.rules.find((x) => x.app === r.app);
           return {
