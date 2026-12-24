@@ -19,6 +19,7 @@ import { clockColours } from "./wallpapers/clockcolours.js";
 import { GROUPS, STYLES, drawings } from "./clockpage.js";
 import { attempt } from "./powerpage.js";
 import { say } from "./terminal.js";
+import * as nav from "./nav.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -642,6 +643,21 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     }
     change(next);
   }
+  // The pickers are a view over the page: back closes one (nav.js)
+  nav.view("picker", (which) => {
+    if ((which ?? "") === picking) return;
+    stopPlay();
+    picking = which ?? "";
+    if (picking) at = "saver";
+    if (!shown()) return;
+    paint();
+    $("main").scrollTop = 0;
+    $(picking ? '#sv-own [data-pick=""]' : "#sv-choices button", root)?.focus({ preventScroll: true });
+  });
+  function closePicker() {
+    picking = "";
+    nav.close("picker");
+  }
   function stopPlay() {
     clearTimeout(playing);
     playing = 0;
@@ -651,7 +667,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       stopPlay();
       return paint();
     }
-    picking = "";
+    closePicker();
     const step = (i) => {
       playing = setTimeout(() => {
         if (i < MOMENTS.length - 1) return step(i + 1);
@@ -677,16 +693,11 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     }
     if (d.at) {
       stopPlay();
-      [at, picking] = [d.at, ""];
+      at = d.at;
+      closePicker();
       return paint();
     }
-    if ("pick" in d) {
-      stopPlay();
-      [at, picking] = ["saver", d.pick];
-      paint();
-      $("main").scrollTop = 0;
-      return $(picking ? '#sv-own [data-pick=""]' : "#sv-choices button", root)?.focus({ preventScroll: true });
-    }
+    if ("pick" in d) return d.pick ? nav.open("picker", d.pick) : nav.close("picker");
     if (d.set === "show") return pickShow(d.v);
     if (d.set) {
       const v = d.v === "true" ? true : d.v === "false" ? false : typeof now(d.set) === "number" ? Number(d.v) : d.v;
@@ -739,10 +750,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       paint();
       $(`button[data-at="${at}"]`, root).focus();
     }
-    if (e.key === "Escape" && picking) {
-      picking = "";
-      paint();
-    }
+    if (e.key === "Escape" && picking) nav.close("picker");
   });
   // (a click anywhere on the status line clicks the switch: main.js)
   $("#ss-act").addEventListener("click", () => save({ on: !st.prefs.on }));

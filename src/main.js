@@ -43,6 +43,7 @@ import { startReports } from "./reportspage.js";
 import { startScreensaver, DEFAULTS as SCREENSAVER_DEFAULTS } from "./screensaverpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
+import * as nav from "./nav.js";
 import "./wallpage.css";
 import markSvg from "../assets/icon/mark.svg?raw";
 import { startTerminal, paintStatus } from "./terminal.js";
@@ -380,12 +381,11 @@ function show() {
   const old = FOLDED[first];
   if (old) {
     cornersPage?.pick(old);
-    return location.replace("#corners");
+    return nav.replace("#corners");
   }
   // #reports: general, at its problem reports
   if (first === "reports") {
-    history.replaceState(null, "", "#general");
-    show();
+    nav.replace("#general");
     $("#reports").scrollIntoView({ block: "start" });
     return;
   }
@@ -396,13 +396,22 @@ function show() {
   for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
   $("#cmd").textContent = page;
   document.body.dataset.page = page;
-  $("main").scrollTop = 0;
   // #wallpaper/<id>: that wallpaper's own page (wallpage.js); anything else closes it
   wallPage.route(page === "wallpaper" ? decodeURIComponent(sub ?? "") || null : null);
+  nav.restoreScroll();
+  const card = document.activeElement?.closest("#cards .card"); // the one you came back from
+  card?.scrollIntoView({ block: "nearest" });
   syncPreviews(); // the cards' previews, if they're showing now
   document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage
 }
-addEventListener("hashchange", show);
+nav.start(show); // back, forward and links (nav.js)
+// already on a wallpaper's own page: "wallpaper" in the sidebar goes up to the
+// list, like "< all wallpapers"
+$('.side a[data-page="wallpaper"]').addEventListener("click", (e) => {
+  if (!location.hash.startsWith("#wallpaper/")) return;
+  e.preventDefault();
+  nav.up("#wallpaper");
+});
 
 let settings = { wallpaper: "jellyfish", options: {}, renderer: "auto", favourites: [] };
 
@@ -770,7 +779,7 @@ welcomePage = startWelcome({
   choose: (id) => choose(id),
   settings: () => settings,
   done: () => {
-    location.hash = "#wallpaper";
+    nav.finish("#wallpaper"); // back doesn't return to the setup
     load().catch(() => {});
   },
 }); // welcomepage.js
@@ -988,6 +997,7 @@ async function load() {
 }
 addEventListener("focus", () => load().catch(() => {}));
 show();
+nav.sync();
 
 // ---- the terminal look (terminal.js): text controls, the command on the
 // prompt line and the status bar ----

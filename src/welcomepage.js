@@ -12,6 +12,7 @@
 // opens the wallpaper page. The sidebar is hidden while it's open.
 
 import { WALLPAPERS } from "./wallpapers/catalog.js";
+import * as nav from "./nav.js";
 import sidebarSvg from "../assets/icon/mark.svg?raw";
 
 // The sidebar has the same AG inline, and url(#ag-fade) finds the first
@@ -190,12 +191,16 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     <div class="wl-opts"><label class="wl-opt" data-c="login"><span class="wl-x ${S.login ? "on" : ""}">${S.login ? "[x]" : "[ ]"}</span><span>start AfterGlow when I log in</span></label></div>
     <p class="dim wl-after">Settings opens on the wallpaper page next. Close it any time: AfterGlow keeps running.</p>`;
 
+  // each step is a view over the page: back goes to the step before (nav.js)
+  nav.view("setup", (step) => {
+    if (page.hidden || (step ?? 0) === S.step) return;
+    S.step = step ?? 0;
+    paint();
+  });
+
   async function next() {
     if (S.step === 3) await saveCorners();
-    if (S.step < STEPS.length - 1) {
-      S.step++;
-      return paint();
-    }
+    if (S.step < STEPS.length - 1) return nav.open("setup", S.step + 1);
     await invoke("set_autostart", { on: S.login }).catch(() => {});
     await invoke("finish_setup").catch(() => {});
     done();
@@ -203,14 +208,8 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
 
   page.addEventListener("click", async (e) => {
     if (e.target.closest("#wl-next")) return next();
-    if (e.target.closest("#wl-back")) {
-      S.step = Math.max(0, S.step - 1);
-      return paint();
-    }
-    if (e.target.closest("#wl-skip")) {
-      S.step = STEPS.length - 1;
-      return paint();
-    }
+    if (e.target.closest("#wl-back")) return nav.close("setup");
+    if (e.target.closest("#wl-skip")) return nav.open("setup", STEPS.length - 1);
     const tile = e.target.closest(".wl-tile");
     if (tile) {
       await choose(tile.dataset.wall);
