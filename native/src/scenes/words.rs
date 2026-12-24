@@ -362,6 +362,7 @@ mod tests {
     use crate::apps::{Apps, Reaction};
 
     fn painter(opts: &[(&str, &str)]) -> Words {
+        crate::motion::force(false); // (written, not simply there)
         let opts = opts.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         Words::new(None, Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: 960, px_h: 540, dpr: 1.0 }, &opts)
     }
