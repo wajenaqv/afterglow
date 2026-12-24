@@ -3,7 +3,8 @@
 //   - any page throws a script error or logs one,
 //   - a page doesn't show when its link is followed,
 //   - a choice (a `.seg` button, a checkbox) doesn't take when clicked,
-//   - a choice isn't still there after reloading (it was saved and loaded).
+//   - a choice isn't still there after reloading (it was saved and loaded),
+//   - the mouse's back or forward button doesn't go where it should (src/nav.js).
 // Run: bun run test:settings. The browser: CHROME_PATH, else Chrome or Edge
 // where they're usually installed.
 
@@ -220,6 +221,68 @@ async function tools(page, settle, url) {
   await settle(600);
 }
 
+/** The mouse's back and forward buttons, pressed for real, through every kind of page and view */
+async function backAndForward(page) {
+  // where the window is: the page, and the view open over it
+  const where = () =>
+    page.evaluate(() => {
+      const setup = document.querySelector("#wl-steps .now")?.textContent;
+      const view = !document.querySelector(".wp-full").hidden ? " full" : !document.querySelector("#page-screensaver").hidden && !document.querySelector("#sv-own").hidden ? " picker" : location.hash === "#welcome" ? ` ${setup}` : "";
+      const open = document.querySelector("main > section:not([hidden])").dataset.page;
+      return location.hash.slice(1) + (location.hash.slice(1).split("/")[0] === open ? "" : ` (showing ${open})`) + view;
+    });
+  const act = {
+    back: () => page.mouse.click(700, 400, { button: "back" }),
+    forward: () => page.mouse.click(700, 400, { button: "forward" }),
+    esc: () => page.keyboard.press("Escape"),
+    reload: () => page.reload({ waitUntil: "load" }),
+  };
+  // each walk: what's done, then where that should lead
+  const side = (p) => `.side a[data-page="${p}"]`;
+  const card = (id) => `#cards .card[data-id="${id}"]`;
+  const walks = {
+    "a wallpaper and back": [[side("apps"), "apps"], [side("wallpaper"), "wallpaper"], [card("ink"), "wallpaper/ink"], ["back", "wallpaper"], ["forward", "wallpaper/ink"], ["back", "wallpaper"], ["back", "apps"]],
+    "leaving by Esc, the link or the sidebar adds nothing": [[side("apps"), "apps"], [side("wallpaper"), "wallpaper"], [card("ink"), "wallpaper/ink"], ["esc", "wallpaper"], [card("pond"), "wallpaper/pond"], [".wp-back", "wallpaper"], [card("satin"), "wallpaper/satin"], [side("wallpaper"), "wallpaper"], ["back", "apps"]],
+    "the full window": [[side("wallpaper"), "wallpaper"], [card("satin"), "wallpaper/satin"], [".wp-fs", "wallpaper/satin full"], ["back", "wallpaper/satin"], ["forward", "wallpaper/satin full"], ["esc", "wallpaper/satin"], ["back", "wallpaper"]],
+    "the screensaver's pickers": [[side("screensaver"), "screensaver"], ['#sv [data-at="saver"]', "screensaver"], ['#sv [data-pick="clock"]', "screensaver picker"], ["back", "screensaver"], ['#sv [data-pick="wall"]', "screensaver picker"], [side("edge"), "edge"], ["back", "screensaver picker"], ["esc", "screensaver"]],
+    "the setup's steps": [[side("general"), "general"], ['a[href="#welcome"]', "welcome welcome"], ["#wl-next", "welcome wallpaper"], ["#wl-next", "welcome your apps"], ["back", "welcome wallpaper"], ["#wl-skip", "welcome done"], ["#wl-back", "welcome wallpaper"], ["#wl-skip", "welcome done"], ["#wl-next", "wallpaper"], ["back", "general"]],
+    "after a reload": [[side("wallpaper"), "wallpaper"], [card("ink"), "wallpaper/ink"], ["reload", "wallpaper/ink"], ["back", "wallpaper"]],
+  };
+  for (const [name, steps] of Object.entries(walks)) {
+    for (const [what, want] of steps) {
+      await (act[what]?.() ?? page.click(what));
+      let got = "";
+      for (let i = 0; i < 40 && (got = await where()) !== want; i++) await new Promise((r) => setTimeout(r, 50));
+      if (got !== want) {
+        fail(`back: ${name}: ${what} should lead to "${want}", got "${got}"`);
+        break;
+      }
+    }
+  }
+  // stepping in the full window: closing it stays on the wallpaper stepped to,
+  // and one more back is still the list, scrolled to where it was
+  await page.click(side("apps"));
+  await page.click(side("wallpaper"));
+  await page.$eval(card("ink"), (x) => x.scrollIntoView({ block: "center" }));
+  const top = () => page.$eval("main", (x) => Math.round(x.scrollTop));
+  const before = await top();
+  await page.click(card("ink"));
+  const settled = async (test) => {
+    for (let i = 0; i < 40 && !test(await where()); i++) await new Promise((r) => setTimeout(r, 50));
+    return where();
+  };
+  await page.click(".wp-fs");
+  await page.keyboard.press("ArrowRight");
+  const full = await settled((w) => w.endsWith(" full") && !w.includes("/ink"));
+  await act.back();
+  const under = await settled((w) => !w.endsWith(" full"));
+  if (!full.endsWith(" full") || `${under} full` !== full) fail(`back: closing the full window on "${full}" led to "${under}"`);
+  await act.back();
+  const last = await settled((w) => w === "wallpaper");
+  if (last !== "wallpaper") fail(`back: from a wallpaper stepped to, back led to "${last}"`);
+  if (Math.abs((await top()) - before) > 300) fail(`back: the list was at ${before}, came back at ${await top()}`);
+}
+
 const failures = [];
 const fail = (what) => {
   failures.push(what);
@@ -230,6 +293,9 @@ const fail = (what) => {
 const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "error", optimizeDeps: { entries: ["index.html", "panel.html"] } });
 await server.listen();
 const url = server.resolvedUrls.local[0];
+// the first style sheet can take Vite many seconds on a busy computer: get that
+// done before the page's own load timer runs
+await Promise.all(["src/style.css", "src/wallpage.css", "src/main.js"].map((f) => fetch(url + f).then((r) => r.text())));
 const browser = await puppeteer.launch({ executablePath: findBrowser(), headless: true, args: ["--no-first-run", "--mute-audio"] });
 
 try {
@@ -342,6 +408,10 @@ try {
   if (!pickers) fail("pickers: found none on the wallpapers' pages");
   takeErrors("pickers");
 
+  console.log("back and forward");
+  await backAndForward(page);
+  takeErrors("back and forward");
+
   // what was picked must come back after a reload (saved, then loaded)
   console.log("reload");
   await page.evaluate(() => (location.hash = "general"));
@@ -354,6 +424,33 @@ try {
   takeErrors("reload");
   const kept = await page.evaluate(() => document.querySelector("#syswall button[data-v=black]")?.getAttribute("aria-pressed"));
   if (kept !== "true") fail(`general: the system wallpaper choice wasn't there after a reload`);
+
+  // the words wallpaper's box: typed words are kept (in a spelling that is safe
+  // in a query), come back after a reload, and stay out of "copy details"
+  console.log("your own words");
+  const TYPED = "50% & done?\nété ж";
+  await page.evaluate(() => (location.hash = "wallpaper/words"));
+  await settle(300);
+  await page.type(".wall-detail:not([hidden]) textarea", TYPED);
+  await page.$eval(".wall-detail:not([hidden]) .use", (b) => b.click());
+  await settle(800);
+  const words = () => page.evaluate(() => ({ box: document.querySelector(".wall-detail:not([hidden]) textarea").value, note: document.querySelector(".wall-detail:not([hidden]) .typed-note").textContent, kept: JSON.parse(localStorage.getItem("afterglow:settings")).options?.words?.text }));
+  let w = await words();
+  if (!/^[a-zA-Z0-9-]+$/.test(w.kept ?? "")) fail(`words: kept as ${JSON.stringify(w.kept)}`);
+  if (!w.note.includes("can't write ж") || !w.note.includes("JetBrains Mono can")) fail(`words: the letter it can't write should be named, got "${w.note}"`);
+  await page.reload({ waitUntil: "load" });
+  await settle(800);
+  w = await words();
+  if (w.box !== TYPED) fail(`words: after a reload the box says ${JSON.stringify(w.box)}`);
+  const copied = await page.evaluate(async () => {
+    let said = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => void (said = t) } });
+    document.querySelector("#copy-details").click();
+    await new Promise((r) => setTimeout(r, 400));
+    return said;
+  });
+  if (!copied.includes("wallpaper: words") || !copied.includes("(your own words)") || copied.includes("done")) fail(`words: "copy details" says ${JSON.stringify(copied.split("\n")[2])}`);
+  takeErrors("your own words");
 
   // problem reports: the two sample reports show word for word, "never ask"
   // is kept, and discard leaves nothing (the tray line opens #reports)

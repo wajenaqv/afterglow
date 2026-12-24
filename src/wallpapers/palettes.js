@@ -177,6 +177,17 @@ export const BLACKCAT = {
   green: { a: [0.85, 1, 0.93], b: [0.2, 1, 0.6], eye: [0.78, 1, 0.35] },
 };
 
+// Words: the ink where it is dim (deep), lit (ink) and brightest (hot). gold,
+// by candlelight, is the default; green is the brand's
+export const WORDS = {
+  gold: { deep: [0.431, 0.18, 0.039], ink: [0.98, 0.659, 0.243], hot: [1, 0.933, 0.784] },
+  moon: { deep: [0.149, 0.22, 0.431], ink: [0.588, 0.706, 0.961], hot: [0.933, 0.957, 1] },
+  pink: { deep: [0.361, 0.157, 0.745], ink: [0.941, 0.431, 0.804], hot: [1, 0.871, 0.949] },
+  teal: { deep: [0.031, 0.29, 0.471], ink: [0.157, 0.804, 0.804], hot: [0.843, 1, 0.965] },
+  red: { deep: [0.471, 0.055, 0.078], ink: [0.98, 0.314, 0.188], hot: [1, 0.863, 0.745] },
+  green: { deep: [0.071, 0.361, 0.227], ink: [0.2, 1, 0.6], hot: [0.882, 1, 0.941] },
+};
+
 // Planet: two colours, the first at the top of the globe and the rings' rim,
 // the second at the bottom and the inner rings. natural = the jellies' pink to violet
 export const PLANET = {
@@ -293,10 +304,10 @@ export const STAR = {
 };
 
 // Caustics: the light on the pool's floor where it is thin (deep), on the net's
-// lines, and at their brightest (hi). Natural is moonlit: navy and white
+// lines, and at their brightest (hi). Natural is called
+// "pool" in Settings: turquoise and warm white
 export const CAUSTICS = {
-  natural: { deep: C(18, 58, 104), line: C(150, 186, 214), hi: C(250, 250, 255) },
-  pool: { deep: C(10, 92, 128), line: C(92, 214, 222), hi: C(255, 244, 214) },
+  natural: { deep: C(10, 92, 128), line: C(92, 214, 222), hi: C(255, 244, 214) },
   cool: { deep: C(22, 58, 150), line: C(96, 164, 255), hi: C(226, 240, 255) },
   warm: { deep: C(134, 48, 22), line: C(255, 158, 72), hi: C(255, 238, 200) },
   grey: { deep: C(66, 70, 80), line: C(176, 182, 194), hi: C(248, 249, 252) },

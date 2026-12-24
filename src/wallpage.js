@@ -15,6 +15,8 @@
 // buttons, wired to the cards) once; they live in this page's `details` box and
 // only the open one shows.
 
+import * as nav from "./nav.js";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // try it on the preview (only the preview hears these, never the desktop)
@@ -89,7 +91,7 @@ export function startWallPage({ cards, invoke, query, fps, choose, name }) {
     const list = order();
     const i = list.indexOf(openId);
     const id = list[(i + by + list.length) % list.length];
-    location.replace(`#wallpaper/${id}`); // stepping doesn't pile up history
+    nav.replace(`#wallpaper/${id}`); // stepping doesn't pile up history
   }
 
   // ---- the picture: one live at a time, the preview's or the full window's ----
@@ -222,7 +224,8 @@ export function startWallPage({ cards, invoke, query, fps, choose, name }) {
     tryNote();
   }
 
-  // ---- full window ----
+  // ---- full window (a view over the page: back closes it, nav.js) ----
+  nav.view("full", (on) => !!on !== fullOn && openId && showFull(!!on));
   function showFull(on) {
     fullOn = on;
     full.hidden = !on;
@@ -246,7 +249,7 @@ export function startWallPage({ cards, invoke, query, fps, choose, name }) {
 
   // ---- open / close (from the URL: main.js show() calls route) ----
   function route(id) {
-    if (id && !cards.has(id)) return location.replace("#wallpaper");
+    if (id && !cards.has(id)) return nav.replace("#wallpaper");
     const was = openId;
     if (!id) {
       openId = null;
@@ -270,13 +273,13 @@ export function startWallPage({ cards, invoke, query, fps, choose, name }) {
     if (!was) root.focus({ preventScroll: true }); // Tab goes on from here; no ring on a button nobody chose
   }
 
-  $(".wp-back", root).addEventListener("click", () => (location.hash = "#wallpaper"));
+  $(".wp-back", root).addEventListener("click", () => nav.up("#wallpaper"));
   $(".wp-prev", root).addEventListener("click", () => step(-1));
   $(".wp-next", root).addEventListener("click", () => step(1));
-  $(".wp-fs", root).addEventListener("click", () => showFull(true));
+  $(".wp-fs", root).addEventListener("click", () => nav.open("full"));
   $(".wp-fprev", full).addEventListener("click", () => step(-1));
   $(".wp-fnext", full).addEventListener("click", () => step(1));
-  $(".wp-fclose", full).addEventListener("click", () => showFull(false));
+  $(".wp-fclose", full).addEventListener("click", () => nav.close("full"));
   $(".wp-fuse", full).addEventListener("click", async () => {
     await choose(openId);
     paint();
@@ -291,8 +294,8 @@ export function startWallPage({ cards, invoke, query, fps, choose, name }) {
     if (e.target.closest?.("select, input, textarea, [contenteditable]")) return;
     if (e.key === "Escape") {
       e.preventDefault();
-      if (fullOn) showFull(false);
-      else location.hash = "#wallpaper";
+      if (fullOn) nav.close("full");
+      else nav.up("#wallpaper");
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       step(e.key === "ArrowLeft" ? -1 : 1);

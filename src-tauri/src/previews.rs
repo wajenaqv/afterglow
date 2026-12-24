@@ -96,6 +96,14 @@ mod imp {
         query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
+    /// The same for a picture that shows its wallpaper as it stands (words: already
+    /// written); a card under the cursor starts from the beginning instead
+    fn standing(query: &str) -> Opts {
+        let mut o = opts(query);
+        o.insert("written".into(), "1".into());
+        o
+    }
+
     pub fn still(id: &str, query: &str, w: u32, h: u32, dpr: f32, at: f64) -> Result<Vec<u8>, String> {
         let shot = Offscreen::on_walls().still(id, &opts(query), w, h, dpr, at)?;
         offscreen::png(shot.w, shot.h, &shot.rgba)
@@ -128,7 +136,7 @@ mod imp {
     }
 
     fn saver(off: &mut Offscreen, s: &Shot) -> Result<(Corners, Told), String> {
-        let mut c = off.corners_on(&s.id, &opts(&s.query), s.w, s.h, s.screen, Box::new(|_| Ok(String::new())))?;
+        let mut c = off.corners_on(&s.id, &standing(&s.query), s.w, s.h, s.screen, Box::new(|_| Ok(String::new())))?;
         let mut told = Told::default();
         told.all(&mut c, &s.prefs, &s.list);
         Ok((c, told))
@@ -189,7 +197,7 @@ mod imp {
                     let mut off = Offscreen::on_walls();
                     let said = labels.clone();
                     let act = Box::new(move |action: &str| Ok(said.lock().ok().and_then(|l| l[action].as_str().map(String::from)).unwrap_or_else(|| format!("{action} (just trying)"))));
-                    let made = off.corners(&id, &opts(&query), w, h, act);
+                    let made = off.corners(&id, &standing(&query), w, h, act);
                     let _ = reply.send(made.map(|c| {
                         let hue = c.hue();
                         live = Some((off, Showing::Corners(Box::new(c), None), Instant::now()));
@@ -262,7 +270,7 @@ mod imp {
                 Job::Wall { id, query, w, h, dpr, reply } => {
                     live = None;
                     let mut off = Offscreen::on_walls();
-                    let made = off.preview(&id, &opts(&query), w, h, dpr);
+                    let made = off.preview(&id, &standing(&query), w, h, dpr);
                     let _ = reply.send(made.map(|p| {
                         let hue = p.hue();
                         live = Some((off, Showing::Wall(p, Rest::default()), Instant::now()));

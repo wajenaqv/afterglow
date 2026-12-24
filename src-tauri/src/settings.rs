@@ -33,7 +33,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a scene in native/src/scenes.rs.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("manta", "Manta"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("caustics", "Caustics"), ("silk", "Silk"), ("drape", "Drape"), ("fluted", "Fluted glass"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("galaxy", "Galaxy"), ("star", "Star"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("blackcat", "Cat"), ("sakura", "Sakura"), ("murmuration", "Murmuration"), ("constellation", "Constellation"), ("rings", "Rings"), ("taillight", "Tail light"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("eventhorizon", "Event horizon")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("manta", "Manta"), ("clock", "Clock"), ("words", "Words"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("caustics", "Caustics"), ("silk", "Silk"), ("drape", "Drape"), ("fluted", "Fluted glass"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("galaxy", "Galaxy"), ("star", "Star"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("blackcat", "Cat"), ("sakura", "Sakura"), ("murmuration", "Murmuration"), ("constellation", "Constellation"), ("rings", "Rings"), ("taillight", "Tail light"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("eventhorizon", "Event horizon")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -194,7 +194,7 @@ impl Settings {
         let mut parts: Vec<String> = self
             .options
             .get(&self.wallpaper)
-            .map(|opts| opts.iter().filter(|(k, v)| safe(k) && safe(v)).map(|(k, v)| format!("{k}={v}")).collect())
+            .map(|opts| opts.iter().filter(|(k, v)| safe_option(k, v)).map(|(k, v)| format!("{k}={v}")).collect())
             .unwrap_or_default();
         if self.fps != 30 && FPS_CHOICES.contains(&self.fps) {
             parts.push(format!("fps={}", self.fps));
@@ -247,6 +247,13 @@ pub fn safe(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
 }
 
+/// An option that can be kept. `text` (the words wallpaper: what someone typed,
+/// as src/wallpapers/words.js `encode` writes it, which is letters, digits and
+/// dashes only) may be longer than the others.
+pub fn safe_option(key: &str, value: &str) -> bool {
+    safe(key) && (safe(value) || (key == "text" && value.len() <= 800 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')))
+}
+
 fn path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|dir| dir.join("settings.json"))
 }
@@ -288,6 +295,7 @@ fn tidy(mut s: Settings) -> Settings {
     crate::apps::migrate(&mut s);
     move_scramble(&mut s);
     split_listings(&mut s);
+    pool_is_the_default(&mut s);
     retire(&mut s);
     s.edge = s.edge.tidy();
     s.jobs = s.jobs.tidy();
@@ -329,6 +337,18 @@ fn tidy(mut s: Settings) -> Settings {
 fn split_listings(s: &mut Settings) {
     split_option(s, "silk", "shape", &[("drape", "drape")]);
     split_option(s, "silicon", "board", &[("processor", "silicon-processor"), ("dark", "silicon-dark")]);
+}
+
+/// Caustics' "pool" palette was a choice beside the default in 0.3.8, and looked
+/// much like it; now it is the default, saved as no choice at all.
+fn pool_is_the_default(s: &mut Settings) {
+    for options in [&mut s.options, &mut s.screensaver.options] {
+        if let Some(own) = options.get_mut("caustics") {
+            if own.get("tint").is_some_and(|t| t == "pool") {
+                own.remove("tint");
+            }
+        }
+    }
 }
 
 /// Takes `key` out of wallpaper `from`'s saved options. Where its value names a
@@ -380,7 +400,7 @@ pub fn choose(app: &AppHandle, id: &str, options: Option<BTreeMap<String, String
         let mut s = host.settings.lock().unwrap();
         s.wallpaper = id.to_string();
         if let Some(opts) = options {
-            let clean = opts.into_iter().filter(|(k, v)| safe(k) && safe(v)).collect();
+            let clean = opts.into_iter().filter(|(k, v)| safe_option(k, v)).collect();
             s.options.insert(id.to_string(), clean);
         }
         s.clone()
@@ -618,6 +638,16 @@ mod migration {
     }
 
     #[test]
+    fn typed_words_are_kept_and_told_to_the_wallpaper() {
+        let long = "one-20-small-20-thing-20-at-20-a-20-time-a--436--2c-";
+        let s = load_text(&serde_json::json!({ "wallpaper": "words", "options": { "words": { "text": long, "font": "line" } } }).to_string());
+        assert_eq!(s.query(), format!("font=line&text={long}"));
+        // nothing that could change the query gets through, nor a long value of another option
+        assert!(!safe_option("text", "a&tint=red") && !safe_option("text", "a b") && !safe_option("text", "é"));
+        assert!(!safe_option("text", &"a".repeat(801)) && !safe_option("tint", long));
+    }
+
+    #[test]
     fn a_0_1_24_file_keeps_every_choice() {
         let s = load_text(V0_1_24);
         assert_eq!(s.wallpaper, "satin");
@@ -738,6 +768,17 @@ mod migration {
             let s = load_text(&format!(r#"{{"wallpaper": "{w}"}}"#));
             assert_eq!(s.wallpaper, now);
         }
+    }
+
+    #[test]
+    fn a_saved_pool_becomes_the_default_palette() {
+        let s = load_text(r#"{"wallpaper": "caustics", "options": {"caustics": {"tint": "pool"}}, "screensaver": {"options": {"caustics": {"tint": "pool"}}}}"#);
+        assert_eq!(s.wallpaper, "caustics");
+        assert!(!s.options["caustics"].contains_key("tint"));
+        assert!(!s.screensaver.options["caustics"].contains_key("tint"));
+        // the other palettes stay
+        let s = load_text(r#"{"options": {"caustics": {"tint": "warm"}}}"#);
+        assert_eq!(s.options["caustics"]["tint"], "warm");
     }
 
     #[test]

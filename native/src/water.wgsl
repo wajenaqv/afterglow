@@ -10,10 +10,15 @@ fn fs_screen(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 // ---- the water both shimmer and pond look at (the arrays LAM KK DX DY ST PX PY come from glow.rs) ----
 // how strong a point's cross of light is, beside its round glow (glow.wgsl bloomAt)
 const FLARE = 0.55;
+const WHITE_IN_ALPHA = true;
 const NW = 12;
 const NSWELL = 5;
 const FOV = 0.808;
 const CAMH = 6.0;
+// a tall screen sees wider water: the view is fitted between its height and its width (TALL from glow.rs)
+fn viewH() -> f32 {
+  return u.res.y / clamp(u.res.y / u.res.x, 1.0, TALL);
+}
 
 struct Water {
   dir: vec3f, // this cell's ray
@@ -28,12 +33,12 @@ struct Water {
 fn water(c: vec2i, rip: f32) -> Water {
   var o: Water;
   o.px = (vec2f(c) + 0.5) * u.cell;
-  var p = (o.px - 0.5 * u.res) / u.res.y;
+  var p = (o.px - 0.5 * u.res) / viewH();
   p.y = -p.y;
   o.dir = normalize(vec3f(p.x * FOV, -0.7071 + p.y * FOV * 0.7071, 0.7071 + p.y * FOV * 0.7071));
   o.tH = CAMH / -o.dir.y;
   o.w = o.dir.xz * o.tH;
-  o.fw = o.tH * u.cell.y / u.res.y * FOV / -o.dir.y;
+  o.fw = o.tH * u.cell.y / viewH() * FOV / -o.dir.y;
   let w = o.w;
   let T = u.t;
   let ww = w + 0.7 * vec2f(sin(w.y * 0.31 + T * 0.07), sin(w.x * 0.27 - T * 0.05)) + 0.3 * vec2f(sin(w.y * 0.83 + w.x * 0.4 + 1.3), sin(w.x * 0.71 - w.y * 0.3 + T * 0.04));

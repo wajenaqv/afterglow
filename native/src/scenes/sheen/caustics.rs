@@ -155,17 +155,16 @@ fn frame(d: &Dims, look: &Look, set: &Setup) -> Out {
 fn setup(opts: &Opts) -> Setup {
     let c = |r: u8, g: u8, b: u8| [r, g, b].map(|v| v as f32 / 255.0);
     let colours = match opts.get("tint").map_or("natural", String::as_str) {
-        "pool" => [c(10, 92, 128), c(92, 214, 222), c(255, 244, 214)],
         "cool" => [c(22, 58, 150), c(96, 164, 255), c(226, 240, 255)],
         "warm" => [c(134, 48, 22), c(255, 158, 72), c(255, 238, 200)],
         "grey" => [c(66, 70, 80), c(176, 182, 194), c(248, 249, 252)],
         "green" => [c(8, 96, 70), c(51, 255, 153), c(218, 255, 236)],
-        _ => [c(18, 58, 104), c(150, 186, 214), c(250, 250, 255)],
+        _ => [c(10, 92, 128), c(92, 214, 222), c(255, 244, 214)],
     };
     Setup { colours, ..Default::default() }
 }
 
-/// ?tint=natural|pool|cool|warm|grey|green
+/// ?tint=natural (pool)|cool|warm|grey|green
 pub fn caustics(gpu: &Gpu, to: Target, opts: &Opts) -> Box<dyn Painter> {
     let dims = Dims::new(to.px_w, to.px_h, to.dpr, size(to));
     let net = Net::new(gpu, &dims);

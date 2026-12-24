@@ -1,3 +1,26 @@
+### New in 0.3.9
+
+- **A new wallpaper, words:** type your own text and see it written in the dark, with a candle drifting over it. Ten fonts, from big ASCII letters to blackletter, and six palettes. Waiting apps light the first letters of your lines. What you type stays on your computer. Settings → wallpaper → words.
+
+### New in 0.3.8
+
+- **Five new wallpapers**, each in its natural colours, cool, warm, grey or AfterGlow green:
+  - **Murmuration:** a great flock of starlings at dusk, folding and stretching as one over a low line of trees.
+  - **Caustics:** sunlight on the floor of a pool, gathered by the waves into a slow net of bright lines. It has a pool palette too.
+  - **Galaxy:** a spiral galaxy of glowing specks, tilted and slowly turning.
+  - **Star:** the burning curve of a star seen up close, with fine arches rising from its edge now and then.
+  - **Manta:** a glowing manta ray gliding through dark water, its wings beating slowly.
+- **A light that stays on now always means something is waiting for you.**
+  - **A finished job glows green once** and stays in the waiting list, instead of leaving a green light on your wallpaper. A job that needs you (amber) or failed (red) stays lit until you've seen it.
+  - **One light for one event.** When a coding agent's job and the agent's own notification say the same thing within a few seconds, only the job shows.
+  - **Opening the app counts as seeing it.** Bring an app, or a job's window, to the front and its light goes out (if several jobs in one window are waiting for you, theirs stay lit). Resting the cursor on the light still works.
+  - Apps without a colour of their own are soft white now, so green only means done.
+- **Windows: your own lock screen and desktop picture come back** when an installer or signing out closes AfterGlow, as they already did when you quit it.
+- Settings:
+  - The arrows beside a choice stay under your mouse while you click through, instead of moving with the length of each name.
+  - Unticking "as lights" on the screensaver page fades the lights out of the preview for good. They used to come back as solid white.
+- The cat is now listed after paw prints.
+
 ### New in 0.3.7
 
 - **Three new wallpapers:**
@@ -71,9 +94,9 @@ A round of polish.
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.7. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.8. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.7 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.8 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

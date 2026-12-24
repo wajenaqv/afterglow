@@ -175,6 +175,23 @@ mod imp {
         query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
+    /// What the walls showed when they were last opened or switched (wallpaper
+    /// and options), to tell coming back from a change
+    static LAST: Mutex<String> = Mutex::new(String::new());
+
+    /// The options for showing `wall` now. The same wallpaper with the same
+    /// options as before means the walls are only coming back (they close after a
+    /// while covered, and open anew when a monitor changes): `written` tells the
+    /// words wallpaper to stand there already instead of being written again.
+    fn options_now(wall: &str, query: &str) -> afterglow_native::scenes::Opts {
+        let mut opts = options(query);
+        let what = format!("{wall}?{query}");
+        if std::mem::replace(&mut *LAST.lock().unwrap(), what.clone()) == what {
+            opts.insert("written".into(), "1".into());
+        }
+        opts
+    }
+
     /// `label`: the wall's name in host.rs's list (its pause reasons are kept under it).
     /// False: the walls couldn't even start, and drawing is now off until
     /// AfterGlow restarts.
@@ -183,7 +200,7 @@ mod imp {
         *SHOWING.lock().unwrap() = wall.to_string();
         crate::reports::showing(wall, Some(screens.len()));
         let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
-        let options = Options { scene: wall.to_string(), opts: options(query), monitors, behind_icons: true, cover: None, fps: fps.max(1), stats: false };
+        let options = Options { scene: wall.to_string(), opts: options_now(wall, query), monitors, behind_icons: true, cover: None, fps: fps.max(1), stats: false };
         // the walls' thread calls this when the cursor has rested on a waiting app
         let a = app.clone();
         let on_seen = Box::new(move |source: &str| {
@@ -302,7 +319,7 @@ mod imp {
             return false;
         }
         crate::alog!("afterglow: native wall switched to {wall}");
-        send(Msg::Scene(wall.to_string(), options(query)));
+        send(Msg::Scene(wall.to_string(), options_now(wall, query)));
         send(Msg::Fps(fps.max(1)));
         true
     }

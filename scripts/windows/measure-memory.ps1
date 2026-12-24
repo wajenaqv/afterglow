@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 $base = "http://127.0.0.1:$Port"
 
-$walls = @("jellyfish", "big-jellyfish", "manta", "blackcat", "clock", "silk", "drape", "currents", "magnet", "paws", "sakura", "murmuration",
+$walls = @("jellyfish", "big-jellyfish", "manta", "blackcat", "clock", "words", "silk", "drape", "currents", "magnet", "paws", "sakura", "murmuration",
     "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "dashboard", "cloudsea", "shimmer", "pond", "undersea", "caustics", "marble", "satin", "fluted", "rings", "taillight", "startrails", "blackhole", "planet", "galaxy", "star", "worldmap", "ink")
 if ($Only.Count) { $walls = $Only }
 

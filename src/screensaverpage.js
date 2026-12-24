@@ -14,11 +14,13 @@
 // is no app to draw: black, with the clock and the list written by this page.
 
 import { WALLPAPERS, TAGS, HUE_NAMES } from "./wallpapers/catalog.js";
+import { decode, encode } from "./wallpapers/words.js";
 import { clockGrid, weightOf } from "./wallpapers/clockstyles.js";
 import { clockColours } from "./wallpapers/clockcolours.js";
 import { GROUPS, STYLES, drawings } from "./clockpage.js";
 import { attempt } from "./powerpage.js";
 import { say } from "./terminal.js";
+import * as nav from "./nav.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -298,6 +300,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       all
         .map((x) => {
           if (x.type === "color") return colourBox(x.label, `data-opt-colour="${x.key}"`, `#${o[x.key] ?? x.value.slice(1)}`);
+          if (x.type === "text") return `<div class="sv-opt"><span class="sv-lab">${x.label}</span><textarea rows="3" maxlength="${x.most}" spellcheck="false" data-opt-text="${x.key}" placeholder="${esc(x.placeholder)}" aria-label="${x.label}">${esc(decode(o[x.key] ?? ""))}</textarea></div>`;
           const hues = x.hues ? HUE_NAMES[o.tint ?? ""] : null;
           const choices = hues ? [["", "random"], ...hues.map((n, i) => [String(i + 1), n])] : x.choices;
           return pills(x.label, `data-opt="${x.key}" data-v`, choices, o[x.key] ?? "");
@@ -642,6 +645,21 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     }
     change(next);
   }
+  // The pickers are a view over the page: back closes one (nav.js)
+  nav.view("picker", (which) => {
+    if ((which ?? "") === picking) return;
+    stopPlay();
+    picking = which ?? "";
+    if (picking) at = "saver";
+    if (!shown()) return;
+    paint();
+    $("main").scrollTop = 0;
+    $(picking ? '#sv-own [data-pick=""]' : "#sv-choices button", root)?.focus({ preventScroll: true });
+  });
+  function closePicker() {
+    picking = "";
+    nav.close("picker");
+  }
   function stopPlay() {
     clearTimeout(playing);
     playing = 0;
@@ -651,7 +669,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       stopPlay();
       return paint();
     }
-    picking = "";
+    closePicker();
     const step = (i) => {
       playing = setTimeout(() => {
         if (i < MOMENTS.length - 1) return step(i + 1);
@@ -677,16 +695,11 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     }
     if (d.at) {
       stopPlay();
-      [at, picking] = [d.at, ""];
+      at = d.at;
+      closePicker();
       return paint();
     }
-    if ("pick" in d) {
-      stopPlay();
-      [at, picking] = ["saver", d.pick];
-      paint();
-      $("main").scrollTop = 0;
-      return $(picking ? '#sv-own [data-pick=""]' : "#sv-choices button", root)?.focus({ preventScroll: true });
-    }
+    if ("pick" in d) return d.pick ? nav.open("picker", d.pick) : nav.close("picker");
     if (d.set === "show") return pickShow(d.v);
     if (d.set) {
       const v = d.v === "true" ? true : d.v === "false" ? false : typeof now(d.set) === "number" ? Number(d.v) : d.v;
@@ -721,6 +734,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     } else if (name === "oled") change({ oled: checked });
     else if (name === "over_fullscreen") change({ over_fullscreen: checked });
     else if (d.optColour) setOpt(d.optColour, value.slice(1));
+    else if (d.optText) setOpt(d.optText, value.trim() ? encode(value) : "");
     else if ("mine" in d) change({ clock_colour: value });
   });
   // the picture follows while you choose a colour; it's saved once you have
@@ -739,10 +753,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       paint();
       $(`button[data-at="${at}"]`, root).focus();
     }
-    if (e.key === "Escape" && picking) {
-      picking = "";
-      paint();
-    }
+    if (e.key === "Escape" && picking) nav.close("picker");
   });
   // (a click anywhere on the status line clicks the switch: main.js)
   $("#ss-act").addEventListener("click", () => save({ on: !st.prefs.on }));

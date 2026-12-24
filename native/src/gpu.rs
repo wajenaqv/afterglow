@@ -180,6 +180,39 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
             }
             continue;
         }
+        // the double lines round block letters (words): two thin lines that meet
+        // the next cell's, so a run of them is unbroken
+        if let Some(k) = "═║╔╗╚╝".chars().position(|c| c == chr) {
+            let (w, h) = ((d.cw * d.dpr).round(), (d.ch * d.dpr).round());
+            // which ways it goes on: left, right, up, down
+            let [left, right, up, down] = [[1, 1, 0, 0], [0, 0, 1, 1], [0, 1, 0, 1], [1, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 0]][k];
+            let (gap, half) = (w * 0.17, (w * 0.065).max(0.5));
+            for y in 0..slot_h {
+                for x in 0..slot_w {
+                    // from the cell's middle, turned so a corner always goes right and down
+                    let (mut u, mut v) = (x as f32 + 0.5 - pad as f32 - w / 2.0, y as f32 + 0.5 - pad as f32 - h / 2.0);
+                    let far = match (left + right, up + down) {
+                        (2, _) => v.abs() - gap,
+                        (_, 2) => u.abs() - gap,
+                        _ => {
+                            if left == 1 {
+                                u = -u;
+                            }
+                            if up == 1 {
+                                v = -v;
+                            }
+                            // the outer corner and the inner one: how far from each
+                            let corner = |at: f32| u.min(v) - at;
+                            let (outer, inner) = (corner(-gap), corner(gap));
+                            if outer.abs() < inner.abs() { outer } else { inner }
+                        }
+                    };
+                    let cover = (half + 0.5 - far.abs()).clamp(0.0, 1.0);
+                    pixels[y * aw + slot * slot_w + x] = (cover * 255.0).round() as u8;
+                }
+            }
+            continue;
+        }
         // the big round dot is not in the bundled font either (a browser takes it
         // from another font): drawn here as a disc, centred where '•' has its ink
         if chr == '●' {
