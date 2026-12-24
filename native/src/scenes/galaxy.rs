@@ -62,7 +62,10 @@ struct Place {
 }
 impl Place {
     fn on(aspect: f64) -> Place {
-        Place { size: 0.7 * (0.74 * aspect).min(1.0), cx: if aspect < 1.0 { 0.5 } else { 0.55 } * aspect, cy: 0.5 }
+        // the larger near side reaches further down than the far one does up: the
+        // core sits above the middle, so the space over and under the galaxy is even
+        let size = 0.66 * (0.74 * aspect).min(1.0);
+        Place { size, cx: 0.5 * aspect, cy: 0.5 - 0.09 * size }
     }
     /// The middle of a waiting app's stretch of arm on the screen, in screen heights: it turns with the arms (galaxy.wgsl `seen`)
     fn seat(&self, i: usize, turn: f64) -> (f64, f64) {
