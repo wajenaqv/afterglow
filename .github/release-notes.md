@@ -1,3 +1,7 @@
+### New in 0.3.9
+
+- **A new wallpaper, words:** type your own text and see it written in the dark, with a candle drifting over it. Ten fonts, from big ASCII letters to blackletter, and six palettes. Waiting apps light the first letters of your lines. What you type stays on your computer. Settings → wallpaper → words.
+
 ### New in 0.3.8
 
 - **Five new wallpapers**, each in its natural colours, cool, warm, grey or AfterGlow green:
