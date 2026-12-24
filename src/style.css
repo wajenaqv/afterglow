@@ -1281,6 +1281,33 @@ input[type="password"]:focus {
   border-color: var(--accent);
   outline: none;
 }
+/* a box for a few lines of your own (the words wallpaper) */
+textarea {
+  font: inherit;
+  color: var(--fg);
+  width: 100%;
+  max-width: 34ch;
+  box-sizing: border-box;
+  border: 1px solid var(--ctl-edge);
+  background: var(--ctl-faint);
+  padding: 5px 8px;
+  resize: none;
+}
+textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+textarea::placeholder {
+  color: var(--dim);
+  opacity: 0.8;
+}
+.typed-note {
+  margin: 0;
+  font-size: 12px;
+}
+.typed-note:empty {
+  display: none;
+}
 /* a checkbox or radio line lights up under the cursor */
 label:has(> input[type="checkbox"]):hover,
 label:has(> input[type="radio"]):hover {

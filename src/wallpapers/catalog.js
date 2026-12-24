@@ -8,6 +8,7 @@
 // out of the query).
 
 import { WALL_STYLES } from "./clockstyles.js";
+import { DEFAULT as WORDS_TEXT, MOST as WORDS_MOST } from "./words.js";
 
 const PALETTE = {
   key: "tint",
@@ -290,6 +291,12 @@ export const DETAILS = {
     flash: "The digits flare.",
     hover: "The heywajih style glitches under a moving cursor; the others don't react.",
   },
+  words: {
+    about: "Type anything you like, a name, a line, a reminder, and pick one of twelve fonts, from big ASCII letters to blackletter. Your words are written in the dark, with a candle drifting over them, and written again every ten minutes.",
+    message: "The app's colour runs along the writing, then fades.",
+    waiting: "Each app colours the first letter of a line, then of a word. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The words flare.",
+  },
 };
 
 // The techy wallpapers (radar, circuit, silicon, impossible): the phosphor, and the CRT overlay
@@ -347,6 +354,19 @@ export const WALLPAPERS = [
       { key: "fill", label: "fill", choices: [["", "gradient"], ["solid", "solid"]] },
       { key: "hours", label: "hours", choices: [["", "like my system"], ["12", "12-hour"], ["24", "24-hour"]] },
       fx("glitch (heywajih)"),
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "words",
+    name: "words",
+    about: "Type your own words, lit by candlelight.",
+    tag: "abstract",
+    options: [
+      // what you type stays on this computer (words.js encode keeps it query-safe)
+      { key: "text", label: "your words", type: "text", placeholder: WORDS_TEXT, most: WORDS_MOST },
+      { key: "font", label: "font", choices: [["", "Slant"], ["big", "Big"], ["doom", "Doom"], ["larry", "Larry 3D"], ["colossal", "Colossal"], ["alligator", "Alligator"], ["shadow", "Block shadow"], ["black", "blackletter"], ["italic", "italic"], ["brush", "brush"], ["line", "one line"], ["mono", "JetBrains Mono"]] },
+      { key: "tint", label: "palette", choices: [["", "candle gold"], ["moon", "moonlight"], ["pink", "purple pink"], ["teal", "turquoise"], ["red", "vermilion"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },

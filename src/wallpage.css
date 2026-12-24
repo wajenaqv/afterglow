@@ -176,6 +176,14 @@ button.wp-link {
   align-items: center;
   gap: 2px 12px;
 }
+.wall-detail .opts label.typed {
+  align-items: start;
+}
+.wall-detail .opts .typed-note {
+  /* under the box: the labels' 12ch in this smaller type */
+  margin-left: calc(14ch + 12px);
+  max-width: 44ch;
+}
 .wall-detail .opts label[hidden] {
   display: none;
 }
@@ -272,5 +280,8 @@ button.wp-link {
   }
   .wall-detail .opts label {
     grid-template-columns: 10ch minmax(0, 1fr) 5ch;
+  }
+  .wall-detail .opts .typed-note {
+    margin-left: calc(11.7ch + 12px);
   }
 }

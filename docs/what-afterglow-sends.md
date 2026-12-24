@@ -35,7 +35,7 @@ A report holds these twelve things and nothing else:
 | `monitors` | how many monitors |
 | `times` | how often it happened before you sent it |
 
-Nothing about your apps, messages, files or settings. An error's message is written by the code that failed, so read it before you send: if it names something you would rather keep, discard it. At most ten reports are kept; the same problem again is counted, not kept twice.
+Nothing about your apps, messages, files or settings. (Words you typed for the words wallpaper are a setting: they stay in the settings file on your computer, and "copy details" leaves them out.) An error's message is written by the code that failed, so read it before you send: if it names something you would rather keep, discard it. At most ten reports are kept; the same problem again is counted, not kept twice.
 
 [The counter](../counter/) stores the report with the day it arrived. To turn away floods it counts reports per day against a salted hash of the IP address, deleted when the day ends, like the update counts.
 

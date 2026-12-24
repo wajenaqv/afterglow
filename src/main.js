@@ -27,6 +27,7 @@
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/700.css";
 import { WALLPAPERS, HUE_NAMES, TAGS, DETAILS, queryFor } from "./wallpapers/catalog.js";
+import { check, decode, encode } from "./wallpapers/words.js";
 import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
@@ -425,9 +426,18 @@ function optionsOf(card) {
       // a colour only counts while its menu asks for it; without the #, it's URL-safe
       const [other, value] = sel.when;
       if (card.selects.get(other)?.value === value) o[key] = sel.value.slice(1);
+    } else if (sel.matches("textarea")) {
+      // typed words, in the settings' own spelling (words.js); an empty box is the default
+      if (sel.value.trim()) o[key] = encode(sel.value);
     } else if (sel.value) o[key] = sel.value;
   }
   return o;
+}
+
+// The words wallpaper: what its font can't write, under the box
+function noteTyped(card) {
+  const box = card.selects.get("text"), font = card.selects.get("font");
+  if (box) $(".typed-note", card.detail).textContent = check(box.value, font.value, font.selectedOptions[0]?.textContent ?? "");
 }
 
 // The big jellyfish's colour menu names the colours of the chosen palette
@@ -582,6 +592,7 @@ function positions(card) {
       sel.closest("label").hidden = card.selects.get(other)?.value !== value;
       continue;
     }
+    if (!sel.matches("select")) continue; // a box to type in has no choices to count
     const shown = [...sel.options].filter((o) => !o.hidden);
     sel.closest("label").dataset.pos = `${shown.indexOf(sel.selectedOptions[0]) + 1}/${shown.length}`;
   }
@@ -621,12 +632,20 @@ for (const w of WALLPAPERS) {
   for (const o of w.options) {
     const label = document.createElement("label");
     label.innerHTML = `<span class="dim">${o.label}</span>`;
-    const sel = document.createElement(o.type === "color" ? "input" : "select");
+    const sel = document.createElement({ color: "input", text: "textarea" }[o.type] ?? "select");
     if (o.type === "color") Object.assign(sel, { type: "color", value: o.value, when: o.when });
+    else if (o.type === "text") Object.assign(sel, { rows: 3, maxLength: o.most, placeholder: o.placeholder, spellcheck: false });
     else for (const [value, text] of o.choices) sel.add(new Option(text, value));
     label.append(sel);
     opts.append(label);
     selects.set(o.key, sel);
+    if (o.type === "text") {
+      label.className = "typed";
+      const note = document.createElement("p");
+      note.className = "dim typed-note";
+      note.setAttribute("role", "status");
+      opts.append(note);
+    }
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
@@ -637,8 +656,20 @@ for (const w of WALLPAPERS) {
   el.addEventListener("focus", () => goLive(card));
   el.addEventListener("blur", () => stopLive(card));
   cards.set(w.id, card);
+  const typed = selects.get("text");
+  if (typed) {
+    // shown as you type, once you pause (and at once when you leave the box)
+    let pause = 0;
+    typed.addEventListener("input", () => {
+      noteTyped(card);
+      clearTimeout(pause);
+      pause = setTimeout(() => typed.dispatchEvent(new Event("change")), 600);
+    });
+    typed.addEventListener("change", () => clearTimeout(pause));
+  }
   for (const sel of selects.values())
     sel.addEventListener("change", () => {
+      noteTyped(card);
       nameHues(card);
       positions(card);
       setPreview(card, optionsOf(card));
@@ -884,10 +915,13 @@ $("#copy-details").addEventListener("click", async () => {
     const p = await invoke("power_state");
     const connectors = await invoke("connectors_state");
     const d = await invoke("wall_drawing").catch(() => null);
+    // typed words are nobody else's business
+    const { text, ...shown } = s.options?.[s.wallpaper] ?? {};
+    if (text) shown.text = "(your own words)";
     const lines = [
       $("#about-version").textContent,
       `system: ${p.os}, ${navigator.userAgent}`,
-      `wallpaper: ${s.wallpaper} ${JSON.stringify(s.options?.[s.wallpaper] ?? {})}, ${s.fps} fps, rendering ${s.renderer}`,
+      `wallpaper: ${s.wallpaper} ${JSON.stringify(shown)}, ${s.fps} fps, rendering ${s.renderer}`,
       ...p.screens.map((m, i) => `monitor ${i + 1}: ${m.w}x${m.h}, ${m.renderer || "no renderer"}, ${m.reason || "running"}`),
       `motion: ${p.still ? `held still: ${p.still}` : "moving"}`,
       `graphics: ${!d ? "not drawing now" : d.renderer === "gpu" ? `GPU, ${d.on}` : `CPU: ${d.why || "no usable graphics card"}`}`,
@@ -982,10 +1016,12 @@ async function load() {
     for (const [id, card] of cards) {
       const mine = settings.options[id] ?? {};
       for (const [key, sel] of card.selects) {
-        if (sel.type !== "color") sel.value = mine[key] ?? "";
+        if (sel.matches("textarea")) sel.value = decode(mine[key] ?? "");
+        else if (sel.type !== "color") sel.value = mine[key] ?? "";
         else if (mine[key]) sel.value = `#${mine[key]}`;
       }
       nameHues(card);
+      noteTyped(card);
       positions(card);
       setPreview(card, optionsOf(card));
     }

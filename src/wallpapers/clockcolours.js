@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, RINGS, TAILLIGHT, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON, FLOCK, GALAXY, STAR, MANTA, CAUSTICS } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, FLUTED, RINGS, TAILLIGHT, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON, FLOCK, GALAXY, STAR, MANTA, CAUSTICS, WORDS } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -39,6 +39,11 @@ const WALLS = {
     // the rim's moonlit top into its colour at the cat's feet
     const p = BLACKCAT[tint] ?? BLACKCAT.lucky;
     return [bytes(p.a), readable(bytes(p.b))];
+  },
+  words: (tint) => {
+    // the brightest of the ink into the ink itself
+    const p = WORDS[tint] ?? WORDS.gold;
+    return [bytes(p.hot), readable(bytes(p.ink))];
   },
   paws: (tint) => {
     const { tints } = PAWS[tint] ?? PAWS.natural;

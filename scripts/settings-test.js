@@ -327,6 +327,33 @@ try {
   const kept = await page.evaluate(() => document.querySelector("#syswall button[data-v=black]")?.getAttribute("aria-pressed"));
   if (kept !== "true") fail(`general: the system wallpaper choice wasn't there after a reload`);
 
+  // the words wallpaper's box: typed words are kept (in a spelling that is safe
+  // in a query), come back after a reload, and stay out of "copy details"
+  console.log("your own words");
+  const TYPED = "50% & done?\nété ж";
+  await page.evaluate(() => (location.hash = "wallpaper/words"));
+  await settle(300);
+  await page.type(".wall-detail:not([hidden]) textarea", TYPED);
+  await page.$eval(".wall-detail:not([hidden]) .use", (b) => b.click());
+  await settle(800);
+  const words = () => page.evaluate(() => ({ box: document.querySelector(".wall-detail:not([hidden]) textarea").value, note: document.querySelector(".wall-detail:not([hidden]) .typed-note").textContent, kept: JSON.parse(localStorage.getItem("afterglow:settings")).options?.words?.text }));
+  let w = await words();
+  if (!/^[a-zA-Z0-9-]+$/.test(w.kept ?? "")) fail(`words: kept as ${JSON.stringify(w.kept)}`);
+  if (!w.note.includes("can't write ж") || !w.note.includes("JetBrains Mono can")) fail(`words: the letter it can't write should be named, got "${w.note}"`);
+  await page.reload({ waitUntil: "load" });
+  await settle(800);
+  w = await words();
+  if (w.box !== TYPED) fail(`words: after a reload the box says ${JSON.stringify(w.box)}`);
+  const copied = await page.evaluate(async () => {
+    let said = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => void (said = t) } });
+    document.querySelector("#copy-details").click();
+    await new Promise((r) => setTimeout(r, 400));
+    return said;
+  });
+  if (!copied.includes("wallpaper: words") || !copied.includes("(your own words)") || copied.includes("done")) fail(`words: "copy details" says ${JSON.stringify(copied.split("\n")[2])}`);
+  takeErrors("your own words");
+
   // problem reports: the two sample reports show word for word, "never ask"
   // is kept, and discard leaves nothing (the tray line opens #reports)
   console.log("reports");

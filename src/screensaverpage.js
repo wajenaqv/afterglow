@@ -14,6 +14,7 @@
 // is no app to draw: black, with the clock and the list written by this page.
 
 import { WALLPAPERS, TAGS, HUE_NAMES } from "./wallpapers/catalog.js";
+import { decode, encode } from "./wallpapers/words.js";
 import { clockGrid, weightOf } from "./wallpapers/clockstyles.js";
 import { clockColours } from "./wallpapers/clockcolours.js";
 import { GROUPS, STYLES, drawings } from "./clockpage.js";
@@ -299,6 +300,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       all
         .map((x) => {
           if (x.type === "color") return colourBox(x.label, `data-opt-colour="${x.key}"`, `#${o[x.key] ?? x.value.slice(1)}`);
+          if (x.type === "text") return `<div class="sv-opt"><span class="sv-lab">${x.label}</span><textarea rows="3" maxlength="${x.most}" spellcheck="false" data-opt-text="${x.key}" placeholder="${esc(x.placeholder)}" aria-label="${x.label}">${esc(decode(o[x.key] ?? ""))}</textarea></div>`;
           const hues = x.hues ? HUE_NAMES[o.tint ?? ""] : null;
           const choices = hues ? [["", "random"], ...hues.map((n, i) => [String(i + 1), n])] : x.choices;
           return pills(x.label, `data-opt="${x.key}" data-v`, choices, o[x.key] ?? "");
@@ -732,6 +734,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     } else if (name === "oled") change({ oled: checked });
     else if (name === "over_fullscreen") change({ over_fullscreen: checked });
     else if (d.optColour) setOpt(d.optColour, value.slice(1));
+    else if (d.optText) setOpt(d.optText, value.trim() ? encode(value) : "");
     else if ("mine" in d) change({ clock_colour: value });
   });
   // the picture follows while you choose a colour; it's saved once you have

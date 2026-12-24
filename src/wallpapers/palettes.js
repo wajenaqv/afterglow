@@ -177,6 +177,17 @@ export const BLACKCAT = {
   green: { a: [0.85, 1, 0.93], b: [0.2, 1, 0.6], eye: [0.78, 1, 0.35] },
 };
 
+// Words: the ink where it is dim (deep), lit (ink) and brightest (hot). gold,
+// by candlelight, is the default; green is the brand's
+export const WORDS = {
+  gold: { deep: [0.431, 0.18, 0.039], ink: [0.98, 0.659, 0.243], hot: [1, 0.933, 0.784] },
+  moon: { deep: [0.149, 0.22, 0.431], ink: [0.588, 0.706, 0.961], hot: [0.933, 0.957, 1] },
+  pink: { deep: [0.361, 0.157, 0.745], ink: [0.941, 0.431, 0.804], hot: [1, 0.871, 0.949] },
+  teal: { deep: [0.031, 0.29, 0.471], ink: [0.157, 0.804, 0.804], hot: [0.843, 1, 0.965] },
+  red: { deep: [0.471, 0.055, 0.078], ink: [0.98, 0.314, 0.188], hot: [1, 0.863, 0.745] },
+  green: { deep: [0.071, 0.361, 0.227], ink: [0.2, 1, 0.6], hot: [0.882, 1, 0.941] },
+};
+
 // Planet: two colours, the first at the top of the globe and the rings' rim,
 // the second at the bottom and the inner rings. natural = the jellies' pink to violet
 export const PLANET = {

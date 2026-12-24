@@ -32,7 +32,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a scene in native/src/scenes.rs.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("manta", "Manta"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("caustics", "Caustics"), ("silk", "Silk"), ("drape", "Drape"), ("fluted", "Fluted glass"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("galaxy", "Galaxy"), ("star", "Star"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("blackcat", "Cat"), ("sakura", "Sakura"), ("murmuration", "Murmuration"), ("constellation", "Constellation"), ("rings", "Rings"), ("taillight", "Tail light"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("eventhorizon", "Event horizon")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("manta", "Manta"), ("clock", "Clock"), ("words", "Words"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("caustics", "Caustics"), ("silk", "Silk"), ("drape", "Drape"), ("fluted", "Fluted glass"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("galaxy", "Galaxy"), ("star", "Star"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("blackcat", "Cat"), ("sakura", "Sakura"), ("murmuration", "Murmuration"), ("constellation", "Constellation"), ("rings", "Rings"), ("taillight", "Tail light"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("eventhorizon", "Event horizon")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -189,7 +189,7 @@ impl Settings {
         let mut parts: Vec<String> = self
             .options
             .get(&self.wallpaper)
-            .map(|opts| opts.iter().filter(|(k, v)| safe(k) && safe(v)).map(|(k, v)| format!("{k}={v}")).collect())
+            .map(|opts| opts.iter().filter(|(k, v)| safe_option(k, v)).map(|(k, v)| format!("{k}={v}")).collect())
             .unwrap_or_default();
         if self.fps != 30 && FPS_CHOICES.contains(&self.fps) {
             parts.push(format!("fps={}", self.fps));
@@ -240,6 +240,13 @@ pub fn is_known(id: &str) -> bool {
 /// is dropped, so nothing odd ever reaches a page URL.
 pub fn safe(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+}
+
+/// An option that can be kept. `text` (the words wallpaper: what someone typed,
+/// as src/wallpapers/words.js `encode` writes it, which is letters, digits and
+/// dashes only) may be longer than the others.
+pub fn safe_option(key: &str, value: &str) -> bool {
+    safe(key) && (safe(value) || (key == "text" && value.len() <= 800 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')))
 }
 
 fn path(app: &AppHandle) -> Option<PathBuf> {
@@ -387,7 +394,7 @@ pub fn choose(app: &AppHandle, id: &str, options: Option<BTreeMap<String, String
         let mut s = host.settings.lock().unwrap();
         s.wallpaper = id.to_string();
         if let Some(opts) = options {
-            let clean = opts.into_iter().filter(|(k, v)| safe(k) && safe(v)).collect();
+            let clean = opts.into_iter().filter(|(k, v)| safe_option(k, v)).collect();
             s.options.insert(id.to_string(), clean);
         }
         s.clone()
@@ -622,6 +629,16 @@ mod migration {
 
     fn load_text(text: &str) -> Settings {
         tidy(parse(text).expect("parses"))
+    }
+
+    #[test]
+    fn typed_words_are_kept_and_told_to_the_wallpaper() {
+        let long = "one-20-small-20-thing-20-at-20-a-20-time-a--436--2c-";
+        let s = load_text(&serde_json::json!({ "wallpaper": "words", "options": { "words": { "text": long, "font": "line" } } }).to_string());
+        assert_eq!(s.query(), format!("font=line&text={long}"));
+        // nothing that could change the query gets through, nor a long value of another option
+        assert!(!safe_option("text", "a&tint=red") && !safe_option("text", "a b") && !safe_option("text", "é"));
+        assert!(!safe_option("text", &"a".repeat(801)) && !safe_option("tint", long));
     }
 
     #[test]
