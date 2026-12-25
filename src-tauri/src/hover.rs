@@ -2,7 +2,7 @@
 // src/cornerspage.js). The clock, the now-playing card and DeskPet keep
 // their own settings (settings.clock, settings.now_playing,
 // settings.deskpet: on and corner say where they are); everything else is
-// here, in `hover.corners`. `layout` puts them together and `set_corner` changes them as one, so two things never
+// here, in `hover.corners` (batteries is also a tool: tools/batteries.rs). `layout` puts them together and `set_corner` changes them as one, so two things never
 // share a corner.
 //
 // The hover corners: rest the cursor in a corner and something happens
@@ -31,9 +31,9 @@ use crate::signals;
 use crate::extras::CORNERS;
 
 /// What a corner can do ("" = nothing)
-pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "batteries", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
+pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "batteries", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// The calendar corner's choices: which meetings, what happens before one,
 /// and whether titles show
 pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
@@ -232,6 +232,8 @@ pub struct HoverState {
     /// why there are none ("" when fine)
     pub meetings: Vec<crate::calendar::Meeting>,
     pub calendar_status: String,
+    /// The batteries corner (tools/batteries.rs)
+    pub batteries: crate::tools::batteries::Corner,
     pub prefs: Hover,
     /// Every job, for DeskPet (overlay/pet.rs)
     pub jobs: Vec<crate::jobs::PetJob>,
@@ -295,6 +297,7 @@ pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
         list: waiting_list(&app),
         meetings,
         calendar_status,
+        batteries: crate::tools::batteries::for_corner(&app),
         prefs,
         jobs: crate::jobs::snapshot(&app),
     }
@@ -454,6 +457,10 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
         (s.clone(), layout(&s))
     };
     settings::save(&app, &snapshot);
+    // batteries is a tool: in a corner, it's on
+    if thing == "batteries" {
+        crate::tools::set_tool(app.clone(), thing, true)?;
+    }
     host::emit_to_walls(&app, "clock", snapshot.clock.clone());
     host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
     host::emit_to_walls(&app, "hover", snapshot.hover.clone());

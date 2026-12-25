@@ -322,7 +322,7 @@ function standIn(cmd, a) {
         count: 4,
       };
     case "hover_state":
-      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], meetings: (() => { const n = Date.now(), m = 60000; return [{ start: n - 120 * m, end: n - 90 * m, title: "inbox zero", all_day: false, day: "" }, { start: n + 12 * m, end: n + 27 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "standup", all_day: false, day: "" }, { start: n + 100 * m, end: n + 160 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "design review", all_day: false, day: "" }]; })(), calendar_status: "", prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
+      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, batteries: toolsStandIn("batteries_corner", {}, s, save), list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], meetings: (() => { const n = Date.now(), m = 60000; return [{ start: n - 120 * m, end: n - 90 * m, title: "inbox zero", all_day: false, day: "" }, { start: n + 12 * m, end: n + 27 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "standup", all_day: false, day: "" }, { start: n + 100 * m, end: n + 160 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "design review", all_day: false, day: "" }]; })(), calendar_status: "", prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
     case "set_awake":
       s.awake = a.awake;
       return save();
@@ -375,7 +375,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", "align", "awake", "find", "focus", "icons", "monitors", "tests", "sound", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", "align", "awake", "batteries", "find", "focus", "icons", "monitors", "tests", "sound", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 // (or on "reports": the tray's "a problem report is waiting" line)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && [...PAGES, "reports"].includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);

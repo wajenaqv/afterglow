@@ -3,6 +3,8 @@
 //
 //   align.rs     one line across the monitors, to line them up
 //   ../awake.rs  keep the computer awake
+//   batteries.rs how full your wireless devices are, for a corner
+//                (batteries_logitech.rs, _windows.rs and _macos.rs read them)
 //   find.rs      a light closes in on the cursor (Ctrl twice, a shake)
 //   focus.rs     focus rounds and breaks, and the plain timer
 //   icons.rs     the desktop's icons hidden until you need them
@@ -27,6 +29,12 @@
 // ddc.rs, sound_windows.rs). Only an output per app (sound.rs) is Windows' alone.
 
 pub mod align;
+pub mod batteries;
+mod batteries_logitech;
+#[cfg(target_os = "macos")]
+mod batteries_macos;
+#[cfg(windows)]
+mod batteries_windows;
 pub mod colour;
 #[cfg(windows)]
 mod ddc;
@@ -63,7 +71,7 @@ use crate::settings;
 
 /// The tools with a page and a switch, A to Z. The ids are the page's name in
 /// Settings (letters only: tray.rs show_settings_on).
-pub const IDS: &[&str] = &["align", "awake", "find", "focus", "icons", "monitors", "tests", "sound"];
+pub const IDS: &[&str] = &["align", "awake", "batteries", "find", "focus", "icons", "monitors", "tests", "sound"];
 /// The ones that change something on the computer itself
 const CHANGES: &[&str] = &["align", "awake", "icons", "monitors", "sound"];
 /// The key that opens the panel, unless another is chosen
@@ -78,6 +86,7 @@ pub struct Prefs {
     /// The key that opens the panel ("" = none)
     pub panel_key: String,
     pub align: align::Prefs,
+    pub batteries: batteries::Prefs,
     pub find: find::Prefs,
     pub focus: focus::Prefs,
     pub icons: icons::Prefs,
@@ -93,6 +102,7 @@ impl Default for Prefs {
             on: BTreeMap::new(),
             panel_key: PANEL_KEY.into(),
             align: Default::default(),
+            batteries: Default::default(),
             find: Default::default(),
             focus: Default::default(),
             icons: Default::default(),
@@ -120,6 +130,7 @@ impl Prefs {
         self.on.retain(|id, _| IDS.contains(&id.as_str()));
         self.panel_key = keys_or(&self.panel_key, PANEL_KEY);
         self.align = self.align.tidy();
+        self.batteries = self.batteries.tidy();
         self.find = self.find.tidy();
         self.focus = self.focus.tidy();
         self.icons = self.icons.tidy();
@@ -172,6 +183,7 @@ pub fn changed(app: &AppHandle) {
 pub struct Tools {
     pub glass: glass::Panes,
     pub align: align::State,
+    pub batteries: batteries::State,
     pub colour: colour::State,
     pub find: find::State,
     pub focus: focus::State,
@@ -211,6 +223,7 @@ fn switched(app: &AppHandle, id: &str, on: bool) {
     match id {
         "align" => align::switch(app, on),
         "awake" => crate::awake::tool(app, on),
+        "batteries" => batteries::switch(app, on),
         "focus" if !on => focus::stop(app),
         "icons" => icons::switch(app, on),
         "monitors" => monitors::switch(app, on),
@@ -252,6 +265,7 @@ fn word(app: &AppHandle, id: &str) -> (String, bool) {
     match id {
         "align" => (align::word(app), false),
         "awake" => (crate::awake::word(app), true),
+        "batteries" => (batteries::word(app), false),
         "focus" => focus::word(app),
         "icons" => (if icons::showing() { "showing" } else { "hidden" }.into(), false),
         "monitors" => (monitors::word(app), false),
@@ -281,6 +295,7 @@ pub fn tool_state(app: AppHandle, id: String) -> Result<Value, String> {
     let p = prefs(&app);
     let (prefs, now) = match id.as_str() {
         "align" => (json!(p.align), align::state(&app)),
+        "batteries" => (json!(p.batteries), batteries::state(&app)),
         "find" => (json!(p.find), Value::Null),
         "focus" => (json!(p.focus), focus::state(&app)),
         "icons" => (json!(p.icons), json!({ "showing": icons::showing() })),
@@ -323,6 +338,10 @@ pub fn set_tool_prefs(app: AppHandle, id: String, prefs: Value) -> Result<(), St
             let new: align::Prefs = read(prefs)?;
             change(&app, |p| p.align = new.keep(&p.align).tidy());
             align::draw(&app);
+        }
+        "batteries" => {
+            let new: batteries::Prefs = read(prefs)?;
+            change(&app, |p| p.batteries = new.tidy());
         }
         "find" => {
             let new: find::Prefs = read(prefs)?;
@@ -370,6 +389,7 @@ pub fn tool_do(app: AppHandle, id: String, what: String, value: Option<Value>) -
     }
     let done = match id.as_str() {
         "align" => align::act(&app, &what, &value),
+        "batteries" => batteries::act(&app, &what),
         "find" => {
             find::here(&app);
             Ok(Value::Null)
@@ -428,7 +448,7 @@ mod tests {
     #[test]
     fn what_changes_the_computer_starts_off() {
         let p = Prefs::default();
-        for id in CHANGES.iter().chain(&["tests"]) {
+        for id in CHANGES.iter().chain(&["batteries", "tests"]) {
             assert!(!p.is_on(id), "{id} is on in a new install");
         }
         assert!(p.is_on("focus") && p.is_on("find"));

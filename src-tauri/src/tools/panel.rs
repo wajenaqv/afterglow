@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 use super::screens::{self, Screen};
-use super::{Tools, colour, focus, icons, line, monitors, screentests, sound};
+use super::{Tools, batteries, colour, focus, icons, line, monitors, screentests, sound};
 use crate::tray;
 
 const LABEL: &str = "panel";
@@ -178,6 +178,7 @@ pub fn panel_state(app: AppHandle) -> Value {
             json!({ "main": s["main"], "outs": sound::shown(&app), "rules": s["rules"], "names": p.sound.outs.iter().map(|o| json!([o.id, o.name])).collect::<Vec<_>>() })
         }),
         "awake": when("awake", &|| json!({ "choice": app.state::<crate::awake::Keeper>().choice(), "word": crate::awake::word(&app) })),
+        "batteries": when("batteries", &|| json!(batteries::for_corner(&app).list)),
         "icons": when("icons", &|| json!(icons::showing())),
         "tests": when("tests", &|| json!(screentests::names().map(|(id, name)| json!([id, name])).collect::<Vec<_>>())),
         "colours": p.colour.recent,

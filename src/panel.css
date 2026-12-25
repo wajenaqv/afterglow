@@ -77,6 +77,10 @@ small {
   color: var(--dim);
   font-size: 11.5px;
 }
+/* a battery that's low */
+small.low {
+  color: #ffb340;
+}
 
 /* a tool: its name, then what you can do with it */
 #rows {

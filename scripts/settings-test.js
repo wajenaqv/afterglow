@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "vite";
 import puppeteer from "puppeteer-core";
 
-const TOOLS = ["align", "awake", "find", "focus", "icons", "monitors", "tests", "sound"];
+const TOOLS = ["align", "awake", "batteries", "find", "focus", "icons", "monitors", "tests", "sound"];
 const PAGES = ["wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", ...TOOLS, "activity", "performance", "general", "welcome"];
 
 function findBrowser() {

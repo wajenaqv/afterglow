@@ -121,11 +121,16 @@ fn stand_in_state() -> serde_json::Value {
         "list": [{ "source": "whatsapp", "name": "WhatsApp", "colour": "#25d366", "count": 3, "kind": "", "at": now - 4.0 * 60_000.0 }, { "source": "gmail", "name": "Gmail", "colour": "#ea4335", "count": 12, "kind": "", "at": now - 70.0 * 60_000.0 }, { "source": "job:site", "name": "build the site", "colour": "#33ff99", "count": null, "kind": "done", "at": now - 2.0 * 60_000.0 }],
         "jobs": [{ "id": "site", "name": "build the site", "state": "done", "secs": 120, "ran": 30 }],
         "meetings": [meeting(-90.0, "standup"), meeting(12.0, "design review"), meeting(200.0, "1:1 with sam")], "calendar_status": "",
+        "batteries": { "status": "", "warn": "mark", "list": [
+            { "name": "mouse", "level": 9, "rough": false, "charging": false, "low": true, "ago": "" },
+            { "name": "headset", "level": 41, "rough": false, "charging": true, "low": false, "ago": "" },
+            { "name": "controller", "level": 60, "rough": true, "charging": false, "low": false, "ago": "2 h ago" },
+        ] },
     })
 }
 
 /// --corners: the clock top right, hover corners on the left, a sample song bottom right.
-/// --clock style, --clock-hover, --corner-look white|green, --list calendar, --oled, --quiet,
+/// --clock style, --clock-hover, --corner-look white|green, --list calendar|batteries, --oled, --quiet,
 /// --pet corner: the desk pet there (the sample song then stays away)
 fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
     let args: Vec<String> = std::env::args().collect();

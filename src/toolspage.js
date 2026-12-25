@@ -14,6 +14,7 @@ import { drawCompanion } from "./companions.js";
 import { MAC, PC, esc, status } from "./tools/parts.js";
 import { keyField, recorder } from "./tools/keys.js";
 import align from "./tools/align.js";
+import batteries from "./tools/batteries.js";
 import find from "./tools/find.js";
 import focus from "./tools/focus.js";
 import icons from "./tools/icons.js";
@@ -23,12 +24,13 @@ import tests from "./tools/tests.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const awake = { title: "keep awake", changes: ["whether the computer may sleep", "Off lets it sleep as usual"] };
-const VIEWS = { align, awake, find, focus, icons, monitors, tests, sound };
+const VIEWS = { align, awake, batteries, find, focus, icons, monitors, tests, sound };
 
 /** id, name, what it does: A to Z by name */
 export const TOOLS = [
   ["align", "align", "line up monitors of different sizes"],
   ["awake", "awake", "keep the computer from sleeping"],
+  ["batteries", "batteries", "how full your wireless devices are"],
   ["find", "find cursor", "shake the mouse or press Ctrl twice"],
   ["focus", "focus", "rounds and breaks; messages wait"],
   ["icons", "icons", "hide desktop icons until you need them"],

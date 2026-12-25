@@ -54,6 +54,7 @@ function tools() {
     if (moved.length) out.push(line("", moved.slice(0, 3).map((r) => `<small>${esc(r.name)} → ${esc(name(r.out))}</small>`).join("")));
   }
   if (s.awake) out.push(line("awake", [["off", "awake off", "off"], ["1 hour", "awake 1 hour", "60"], ["until off", "awake", "on"]].map(([w, l, v]) => run(w, l, s.awake.choice === v)).join("") + (s.awake.word ? `<small>${s.awake.word === "on" ? "on now" : `${esc(s.awake.word)} so far`}</small>` : "")));
+  if (s.batteries) out.push(line("batteries", s.batteries.slice(0, 4).map((d) => `<small${d.low ? ' class="low"' : ""}>${esc(d.name)} ${d.rough ? "~" : ""}${d.level}%${d.charging ? " +" : ""}</small>`).join("") || "<small>no wireless devices found</small>"));
   if (s.icons !== null) out.push(line("icons", run(`[${s.icons ? "x" : " "}] showing`, "icons", s.icons)));
   if (s.colours) {
     out.push(line("colour", run("pick from screen", "pick") + s.colours.map((c) => `<button type="button" class="dot" data-take="${esc(c)}" style="background:${esc(c)}" aria-label="copy ${esc(c)}" title="${esc(c)}"></button>`).join("")));
