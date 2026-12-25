@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The settings window (the walls and edge strips are native windows, not webviews)",
-  "windows": ["main"],
+  "description": "The settings window and the tools' panel (the walls and edge strips are native windows, not webviews)",
+  "windows": ["main", "panel"],
   "permissions": ["core:default"]
 }

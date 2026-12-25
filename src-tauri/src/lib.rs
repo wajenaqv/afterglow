@@ -12,6 +12,7 @@
 //   awake.rs     keep the computer awake, by hand or while chosen apps run
 //   hover.rs     hover corners (rest in a corner: quiet, all seen, pause, ...) and quiet
 //   shortcuts.rs optional global shortcuts: pause the wallpaper, clear the edge and the pet
+//   tools/       the tools: focus, monitors, sound and the rest, and their panel by the tray icon
 //   winstate.rs  where the Settings window was last left
 //   calendar.rs  your meetings, for the calendar corner (Google, Outlook)
 //   nowplaying.rs  what's playing, for the corner card (cover, title, rest to pause)
@@ -59,7 +60,9 @@ mod settings;
 mod shortcuts;
 mod syswall;
 mod signals;
+mod tools;
 mod tray;
+mod webviews;
 mod updates;
 mod winstate;
 
@@ -90,6 +93,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(shortcuts::plugin())
         .manage(shortcuts::Shortcuts::default())
+        .manage(tools::Tools::default())
         .manage(updates::Updates::default())
         .manage(host::Host::default())
         .manage(awake::Keeper::default())
@@ -184,6 +188,18 @@ pub fn run() {
             shortcuts::shortcuts_state,
             shortcuts::set_shortcut,
             shortcuts::shortcuts_listen,
+            tools::tools_state,
+            tools::tool_state,
+            tools::set_tool,
+            tools::set_tool_prefs,
+            tools::tool_do,
+            tools::panel::panel_state,
+            tools::panel::panel_suggest,
+            tools::panel::panel_run,
+            tools::panel::panel_fit,
+            tools::panel::panel_take,
+            tools::panel::panel_page,
+            tools::panel::panel_close,
             syswall::set_system_wallpaper,
             settings::set_oled,
             settings::set_echo,
@@ -224,6 +240,7 @@ pub fn run() {
             updates::start(app.handle());
             reports::start(app.handle());
             shortcuts::start(app.handle());
+            tools::start(app.handle());
             // Windows' screensaver setting as it should be; then our own timer
             screensaver::sync_windows(app.handle(), false);
             screensaver::start_loop(app.handle());
@@ -253,6 +270,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 crate::alog!("afterglow: exiting");
                 winstate::save(app);
+                tools::stop(app);
                 host::stop(app)
             }
             _ => {}

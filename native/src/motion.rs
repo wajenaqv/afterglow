@@ -18,8 +18,24 @@ thread_local! {
     static CACHE: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// For a test about motion: this thread has it on or off, whatever the
+/// system says (GitHub's machines ask for less motion)
+#[cfg(test)]
+pub(crate) fn force(reduced: bool) {
+    FORCED.set(Some(reduced));
+}
+
 /// Is reduce motion on? Asked at most every 2 s per thread.
 pub fn reduced() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FORCED.get() {
+        return on;
+    }
     CACHE.with(|c| {
         if let Some((at, on)) = c.get() {
             if at.elapsed() < LOOK_EVERY {

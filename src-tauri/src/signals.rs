@@ -262,9 +262,13 @@ impl Bus {
 }
 
 /// How many are waiting in all (the jellies): not blocked apps, nor those
-/// whose count is switched off. 0 while quiet.
+/// whose count is switched off. 0 while quiet or while a focus round holds them.
 pub fn total(app: &AppHandle) -> u32 {
     if crate::hover::quiet(app) {
+        return 0;
+    }
+    // (they wait for the break of a focus round)
+    if crate::tools::focus::holding(app) {
         return 0;
     }
     let mut n = 0;
@@ -318,6 +322,9 @@ pub fn agent_told(app: &AppHandle, source: &str) {
         }
         !echo
     });
+    if !same.is_empty() && crate::tools::focus::holding(app) {
+        crate::tools::focus::held_fewer(app, same.len() as u32);
+    }
     for entry in same {
         settle(app, entry, "job");
     }
@@ -448,8 +455,11 @@ fn process(app: &AppHandle, sig: Signal, real: bool) -> Result<(), String> {
     // Pulses and flashes wait while Do Not Disturb is on or you're away, and
     // are replayed after (counts and lanterns still update)
     if matches!(reaction, Reaction::Pulse { .. } | Reaction::Flash) {
-        let why = if quiet(app) { Some("held-dnd") } else if !watching(app) { Some("held-away") } else { None };
+        let why = if quiet(app) { Some("held-dnd") } else if crate::tools::focus::holding(app) { Some("held-focus") } else if !watching(app) { Some("held-away") } else { None };
         if let Some(why) = why {
+            if why == "held-focus" {
+                crate::tools::focus::held_one(app);
+            }
             hold(app, &sig, &source, reaction, why);
             return Ok(());
         }
@@ -488,12 +498,17 @@ pub fn announce(app: &AppHandle, source: &str, name: &str, colour: [u8; 3]) {
 
 // ---- lanterns ----
 
-/// The lanterns to show: none while quiet
+/// The lanterns to show: none while quiet, and only jobs' while a focus round
+/// holds messages (a job that needs you is part of the work)
 pub fn lanterns(app: &AppHandle) -> Vec<Lantern> {
     if crate::hover::quiet(app) {
         return Vec::new();
     }
-    waits_for_you(all_lanterns(app))
+    let mut all = waits_for_you(all_lanterns(app));
+    if crate::tools::focus::holding(app) {
+        all.retain(|l| l.source.starts_with(crate::jobs::PREFIX));
+    }
+    all
 }
 
 /// A finished job wants nothing from you: it had its pulse
@@ -599,7 +614,7 @@ pub fn watching(app: &AppHandle) -> bool {
 /// missed, one after another, so the first thing you see is what happened
 pub fn replay_missed(app: &AppHandle) {
     let bus = app.state::<Bus>();
-    if bus.missed.lock().unwrap().is_empty() || !watching(app) || quiet(app) || crate::hover::quiet(app) {
+    if bus.missed.lock().unwrap().is_empty() || !watching(app) || quiet(app) || crate::hover::quiet(app) || crate::tools::focus::holding(app) {
         return;
     }
     let held: Vec<Missed> = std::mem::take(&mut *bus.missed.lock().unwrap());

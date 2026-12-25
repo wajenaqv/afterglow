@@ -2,8 +2,9 @@
 //! corner of a monitor and its action runs. Nothing happens unseen: an L grows
 //! in the very corner with a soft light behind it while a label, "[ quiet ]",
 //! lights up letter by letter; when it's full the corner flashes and the label
-//! says what happened. Leave first and nothing happened. "list" and "calendar"
-//! run nothing: they show what is waiting, or your meetings, while you stay.
+//! says what happened. Leave first and nothing happened. "list", "calendar" and
+//! "batteries" run nothing: they show what is waiting, your meetings, or how
+//! full your devices are, while you stay.
 //! An action that leaves something on (quiet, pause, keep awake) keeps a small
 //! mark in its corner.
 //!
@@ -48,9 +49,14 @@ pub struct Out {
     pub ask: Vec<Wants>,
 }
 
+/// The ones that run nothing and show something while you stay
+pub fn shows(action: &str) -> bool {
+    matches!(action, "list" | "calendar" | "batteries")
+}
+
 /// Actions that leave something on: their corner keeps a mark while it is
 pub fn has_mark(action: &str) -> bool {
-    matches!(action, "quiet" | "pause" | "awake" | "calendar")
+    matches!(action, "quiet" | "pause" | "awake" | "calendar" | "batteries")
 }
 
 /// The colours the corners are drawn in (hover.rs: colour, unlit)
@@ -68,6 +74,12 @@ fn inks(s: &Shared, wall: [Rgb; 2]) -> Inks {
     match s.hover.colour.as_str() {
         "green" => Inks { fg: BRAND, glow: BRAND, glow_a: 0.45, unlit, pair: None },
         "white" => Inks { fg: WHITE, glow: [220.0, 228.0, 224.0], glow_a: 0.3, unlit, pair: None },
+        // a colour of the user's own, readable whatever it is
+        c if c.starts_with('#') => {
+            let v = u32::from_str_radix(&c[1..], 16).unwrap_or(0x33ff99);
+            let own = crate::wallcolours::legible([(v >> 16) as u8, (v >> 8) as u8, v as u8]).map(|v| v as f32);
+            Inks { fg: own, glow: own, glow_a: 0.45, unlit, pair: None }
+        }
         _ => {
             let pair = wall.map(|c| crate::wallcolours::legible(c.map(|v| v.round() as u8)).map(|v| v as f32));
             Inks { fg: pair[1], glow: pair[1], glow_a: 0.45, unlit, pair: Some(pair) }
@@ -122,6 +134,21 @@ fn calendar_mark(st: &Value, warn: &str, now: f64) -> String {
     }
 }
 
+/// The batteries corner's mark: the ones that are low, "mouse 9%"
+fn batteries_mark(st: &Value) -> String {
+    let b = &st["batteries"];
+    if b["warn"].as_str().is_none_or(|w| w == "none") {
+        return String::new();
+    }
+    let low = b["list"].as_array().into_iter().flatten().filter(|d| d["low"].as_bool() == Some(true));
+    low.take(3).map(|d| format!("{} {}", d["name"].as_str().unwrap_or(""), percent(d))).collect::<Vec<_>>().join(" · ")
+}
+
+/// "66%", or "~60%" from a device that only says full, medium or low
+fn percent(d: &Value) -> String {
+    format!("{}{}%", if d["rough"].as_bool() == Some(true) { "~" } else { "" }, d["level"].as_u64().unwrap_or(0))
+}
+
 /// What a corner's mark says now ("" = no mark)
 fn mark_text(action: &str, st: &Value, s: &Shared) -> String {
     let on = |key: &str| st[key].as_bool().unwrap_or(false);
@@ -133,6 +160,7 @@ fn mark_text(action: &str, st: &Value, s: &Shared) -> String {
         "pause" if on("paused") => "paused".into(),
         "awake" if on("awake") => "keeping awake".into(),
         "calendar" => calendar_mark(st, &s.hover.cal_warn, epoch_ms()),
+        "batteries" => batteries_mark(st),
         _ => String::new(),
     }
 }
@@ -277,6 +305,65 @@ fn calendar_lines(st: &Value, s: &Shared, ink: &Inks) -> Vec<Vec<Piece>> {
     out
 }
 
+/// A battery's bar in characters
+const BAR: usize = 12;
+
+/// The batteries corner: a line per device, its bar filling as the list opens
+/// (`age`: seconds since; None: still). While one charges a brighter
+/// character runs along its bar.
+fn battery_lines(st: &Value, ink: &Inks, age: Option<f64>) -> Vec<Vec<Piece>> {
+    let none = Vec::new();
+    let b = &st["batteries"];
+    let list = b["list"].as_array().unwrap_or(&none);
+    let lit = Some((ink.glow, ink.glow_a));
+    if list.is_empty() {
+        let why = b["status"].as_str().filter(|s| !s.is_empty()).unwrap_or("no wireless devices found");
+        return vec![vec![(format!("[ {why} ]"), ink.fg, 1.0, lit)]];
+    }
+    let grow = age.map_or(1.0, |a| 1.0 - (1.0 - (a / 0.9).min(1.0)).powi(3));
+    let name_of = |d: &Value| cut(d["name"].as_str().unwrap_or(""), 22);
+    let width = list.iter().map(|d| name_of(d).chars().count()).max().unwrap_or(0);
+    let mut out = vec![vec![("batteries".to_string(), ink.fg, 1.0, lit)]];
+    for d in list {
+        let is = |key: &str| d[key].as_bool() == Some(true);
+        let ago = d["ago"].as_str().unwrap_or("");
+        // amber when low, dim when it's asleep
+        let (on, a, glow, off, off_a) = if !ago.is_empty() {
+            (ink.glow, 0.45, None, ink.glow, ink.unlit * 0.6)
+        } else if is("low") {
+            (AMBER, 1.0, Some((AMBER, 0.5)), AMBER, 0.4)
+        } else {
+            (ink.fg, 1.0, lit, ink.glow, ink.unlit)
+        };
+        let full = ((BAR as f64 * d["level"].as_f64().unwrap_or(0.0) / 100.0 * grow).round() as usize).clamp(1, BAR);
+        let run = age.filter(|_| is("charging")).map(|a| (a * 5.0) as usize % (full + 5)).filter(|r| *r < full);
+        let mut line = vec![(format!("{:<width$}  ", name_of(d)), on, a, glow)];
+        match run {
+            Some(r) => line.extend([("#".repeat(r), on, a, glow), ("#".into(), WHITE, 1.0, glow), ("#".repeat(full - r - 1), on, a, glow)]),
+            None => line.push(("#".repeat(full), on, a, glow)),
+        }
+        line.push(("·".repeat(BAR - full), off, off_a, None));
+        line.push((format!("  {:>5}", percent(d)), on, a, glow));
+        let tail = if !ago.is_empty() { ago } else if is("charging") { "charging" } else { "" };
+        if !tail.is_empty() {
+            line.push((format!("  {tail}"), if ago.is_empty() { ink.glow } else { on }, if ago.is_empty() { 0.65 } else { a }, None));
+        }
+        line.retain(|p| !p.0.is_empty());
+        out.push(line);
+    }
+    out
+}
+
+/// What a corner that `shows` has to say
+fn lines_of(action: &str, st: &Value, s: &Shared, ink: &Inks, age: Option<f64>) -> Vec<Vec<Piece>> {
+    let lines = match action {
+        "calendar" => calendar_lines(st, s, ink),
+        "batteries" => battery_lines(st, ink, age),
+        _ => list_lines(st, s, ink),
+    };
+    if s.hover.fade { faded(lines, ink) } else { lines }
+}
+
 /// A list's lines faded top to bottom in the wallpaper's colours, like the clock's digits
 fn faded(lines: Vec<Vec<Piece>>, ink: &Inks) -> Vec<Vec<Piece>> {
     let Some(pair) = ink.pair else { return lines };
@@ -334,6 +421,8 @@ pub struct Corner {
     list_due: Option<f64>,
     list_ask: Option<f64>,
     list_shown: bool,
+    /// since when the list has been up
+    opened: f64,
     pic: Option<Placed>,
     at: (f32, f32),
     key: String,
@@ -409,7 +498,7 @@ impl Corner {
 
     fn leave(&mut self) {
         self.away = None;
-        let listed = matches!(self.action.as_str(), "list" | "calendar");
+        let listed = shows(&self.action);
         (self.list_due, self.list_ask) = (None, None);
         self.ask += 1;
         self.corner = None;
@@ -436,7 +525,7 @@ impl Corner {
         if hidden {
             return;
         }
-        if matches!(self.action.as_str(), "list" | "calendar") {
+        if shows(&self.action) {
             self.listing = Some(st.clone());
             self.list_due = Some(now.max(self.since + WAIT));
             return;
@@ -519,6 +608,9 @@ impl Corner {
         }
         // a list: shown while you stay, looked at again every so often
         if self.list_due.is_some_and(|due| now >= due) && self.corner.is_some() {
+            if !self.list_shown {
+                self.opened = now;
+            }
             (self.list_due, self.list_shown, self.on, self.hide_at) = (None, true, true, None);
             self.list_ask = Some(now + LIST_EVERY);
         }
@@ -533,13 +625,11 @@ impl Corner {
 
         // the label's picture, made again when what it says changes
         if self.a > 0.0 || self.on {
-            let listed = matches!(self.action.as_str(), "list" | "calendar") && self.list_shown;
+            let listed = shows(&self.action) && self.list_shown;
             let (px, line) = if listed { (13.0 * d, 19.5 * d) } else if self.big { (15.0 * d, 18.0 * d) } else { (13.0 * d, 15.6 * d) };
             let pieces: Option<Vec<Vec<Piece>>> = if listed {
-                self.listing.as_ref().map(|st| {
-                    let lines = if self.action == "calendar" { calendar_lines(st, s, &ink) } else { list_lines(st, s, &ink) };
-                    if h.fade { faded(lines, &ink) } else { lines }
-                })
+                let age = (!crate::motion::reduced()).then_some(now - self.opened);
+                self.listing.as_ref().map(|st| lines_of(&self.action, st, s, &ink, age))
             } else if let Some(why) = &self.blocked {
                 Some(vec![vec![(format!("[ {why} ]"), ink.glow, 0.6, None)]])
             } else {
@@ -627,7 +717,7 @@ impl Corner {
             let m = self.marks.entry(corner.clone()).or_default();
             let show = !text.is_empty() && self.corner.as_deref() != Some(corner);
             if !text.is_empty() {
-                (m.text, m.amber) = (text, action == "calendar");
+                (m.text, m.amber) = (text, shows(action));
             }
             out.changed |= ease(&mut m.a, if show { 1.0 } else { 0.0 }, dt, 0.6);
             if m.a > 0.0 {
@@ -696,10 +786,9 @@ impl Board {
         let mut parts = Vec::new();
         // (the middle is the screensaver's: its list sits under the clock there)
         for (corner, action) in h.corners.iter().filter(|(c, _)| *c == super::layout::CENTRE || !s.taken(c)) {
-            let listed = matches!(action.as_str(), "list" | "calendar");
+            let listed = shows(action);
             let pieces = if listed {
-                let lines = if action == "calendar" { calendar_lines(st, s, &ink) } else { list_lines(st, s, &ink) };
-                if h.fade { faded(lines, &ink) } else { lines }
+                lines_of(action, st, s, &ink, None)
             } else {
                 let label = label_for(action, st).map_or_else(|| action.clone(), String::from);
                 vec![vec![(format!("[ {label} ]"), ink.fg, 1.0, Some((ink.glow, ink.glow_a)))]]
@@ -839,6 +928,29 @@ mod tests {
         assert_eq!(zone, (110.0, 90.0, 140.0));
         assert_eq!(super::super::layout::corner_at(v, (109.0, 89.0), zone).as_deref(), Some("top-left"));
         assert_eq!(super::super::layout::corner_at(v, (1811.0, 941.0), zone).as_deref(), Some("bottom-right"));
+    }
+
+    #[test]
+    fn battery_bars_and_the_mark_for_a_low_one() {
+        let ink = Inks { fg: WHITE, glow: BRAND, glow_a: 0.4, unlit: 0.3, pair: None };
+        let d = |name: &str, level: u32| serde_json::json!({ "name": name, "level": level, "rough": false, "charging": false, "low": false, "ago": "" });
+        let (mut mouse, mut headset, mut pad) = (d("mouse", 9), d("headset", 50), d("controller", 60));
+        mouse["low"] = true.into();
+        headset["charging"] = true.into();
+        pad["rough"] = true.into();
+        pad["ago"] = "2 h ago".into();
+        let mut st = serde_json::json!({ "batteries": { "list": [mouse, headset, pad], "status": "", "warn": "mark" } });
+        let text = |st: &Value, age| battery_lines(st, &ink, age).iter().map(|l| l.iter().map(|p| p.0.as_str()).collect::<String>()).collect::<Vec<_>>();
+        let still = text(&st, None);
+        assert_eq!(still, ["batteries", "mouse       #···········     9%", "headset     ######······    50%  charging", "controller  #######·····   ~60%  2 h ago"]);
+        // opening: short bars, then the same as still; charging moves a colour, not the text
+        assert!(text(&st, Some(0.0))[2].contains("  #···········"));
+        assert_eq!(text(&st, Some(3.3)), still);
+        assert_eq!(battery_lines(&st, &ink, None)[1][0].1, AMBER);
+        assert_eq!(batteries_mark(&st), "mouse 9%");
+        st["batteries"]["warn"] = "none".into();
+        assert_eq!(batteries_mark(&st), "");
+        assert_eq!(text(&serde_json::json!({ "batteries": { "list": [], "status": "looking for devices" } }), None), ["[ looking for devices ]"]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // src/cornerspage.js). The clock, the now-playing card and DeskPet keep
 // their own settings (settings.clock, settings.now_playing,
 // settings.deskpet: on and corner say where they are); everything else is
-// here, in `hover.corners`. `layout` puts them together and `set_corner` changes them as one, so two things never
+// here, in `hover.corners` (batteries is also a tool: tools/batteries.rs). `layout` puts them together and `set_corner` changes them as one, so two things never
 // share a corner.
 //
 // The hover corners: rest the cursor in a corner and something happens
@@ -31,9 +31,9 @@ use crate::signals;
 use crate::extras::CORNERS;
 
 /// What a corner can do ("" = nothing)
-pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "batteries", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
+pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "batteries", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// The calendar corner's choices: which meetings, what happens before one,
 /// and whether titles show
 pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
@@ -73,7 +73,7 @@ pub struct Hover {
     pub cal_warn: String,
     pub cal_titles: String,
     /// What the corners are drawn in: wallpaper (its palette, made readable)
-    /// | white | green (the brand's). `fade`: the wallpaper's colours top to
+    /// | white | green (the brand's) | one of your own, "#rrggbb" (tools/colour.rs). `fade`: the wallpaper's colours top to
     /// bottom like the clock, instead of one. `haze`: a soft dark patch
     /// behind the text (the now-playing card's), none | soft | strong | dark.
     /// `unlit`: the not-yet-lit part of a label and the list's counts, faint |
@@ -124,7 +124,7 @@ impl Hover {
         if !CAL_TITLES.contains(&self.cal_titles.as_str()) {
             self.cal_titles = d.cal_titles;
         }
-        if !COLOURS.contains(&self.colour.as_str()) {
+        if !COLOURS.contains(&self.colour.as_str()) && !(self.colour.starts_with('#') && crate::apps::parse_colour(&self.colour).is_some()) {
             self.colour = d.colour;
         }
         if !HAZES.contains(&self.haze.as_str()) {
@@ -232,6 +232,8 @@ pub struct HoverState {
     /// why there are none ("" when fine)
     pub meetings: Vec<crate::calendar::Meeting>,
     pub calendar_status: String,
+    /// The batteries corner (tools/batteries.rs)
+    pub batteries: crate::tools::batteries::Corner,
     pub prefs: Hover,
     /// Every job, for DeskPet (overlay/pet.rs)
     pub jobs: Vec<crate::jobs::PetJob>,
@@ -295,6 +297,7 @@ pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
         list: waiting_list(&app),
         meetings,
         calendar_status,
+        batteries: crate::tools::batteries::for_corner(&app),
         prefs,
         jobs: crate::jobs::snapshot(&app),
     }
@@ -306,6 +309,11 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
     // DeskPet: the pet was clicked, so its job's window comes forward
     if let Some(id) = action.strip_prefix("job-open:") {
         crate::jobs::open(&app, id);
+        return Ok(String::new());
+    }
+    // the now-playing card: another output was chosen
+    if let Some(id) = action.strip_prefix("sound:") {
+        crate::tools::sound::from_card(&app, id);
         return Ok(String::new());
     }
     crate::alog!("afterglow: hover corner: {action}");
@@ -449,6 +457,10 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
         (s.clone(), layout(&s))
     };
     settings::save(&app, &snapshot);
+    // batteries is a tool: in a corner, it's on
+    if thing == "batteries" {
+        crate::tools::set_tool(app.clone(), thing, true)?;
+    }
     host::emit_to_walls(&app, "clock", snapshot.clock.clone());
     host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
     host::emit_to_walls(&app, "hover", snapshot.hover.clone());

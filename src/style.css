@@ -2850,3 +2850,359 @@ button.sv-tick:hover:not(:disabled) { color: #fff; }
   #rp-status { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; }
   #rp-status .rp-acts { grid-column: 2; }
 }
+
+/* ---- tools (toolspage.js, src/tools/): the list, and a page for each ---- */
+/* more than a few lines in the sidebar: closer together, so it stays calm */
+.side.tight .mark {
+  margin-bottom: 14px;
+}
+.side.tight a {
+  padding-block: 2px;
+}
+.side.tight ul + .side-head {
+  margin-top: 12px;
+}
+.statusbar .st-tools {
+  color: var(--on);
+}
+
+.t-back {
+  display: inline-block;
+  margin: 0 0 8px;
+  color: var(--dim);
+  font-size: 12px;
+  text-decoration: none;
+}
+.t-back:hover {
+  color: var(--on);
+}
+.t-page h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  max-width: 880px;
+}
+/* a tool's own switch, beside its name: the status lines' [x] on */
+button.t-switch,
+button.t-switch:hover:not(:disabled) {
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font-size: 15px;
+  font-weight: 700;
+}
+button.t-switch::before {
+  content: "[ ] ";
+  white-space: pre;
+}
+button.t-switch[aria-checked="true"] {
+  color: var(--on);
+  text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
+}
+button.t-switch[aria-checked="true"]::before {
+  content: "[x] ";
+}
+button.t-switch:hover:not(:disabled) {
+  color: var(--bright);
+}
+.t-touches {
+  max-width: 880px;
+  margin: 0 0 14px;
+  font-size: 12px;
+}
+.t-touches b {
+  color: var(--fg);
+  font-weight: 400;
+}
+/* off: its choices stay in view, greyed */
+.t-body.off {
+  opacity: 0.38;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+.t-body.off .status-line {
+  display: none;
+}
+.t-body > .hint:first-child {
+  max-width: 78ch;
+}
+.t-note {
+  min-height: 1.5em;
+  margin-top: 14px;
+}
+.t-acts {
+  display: flex;
+  gap: 8px;
+}
+.t-big {
+  font-variant-numeric: tabular-nums;
+}
+.status-line .sl-what b .t-big {
+  display: inline;
+  color: inherit;
+  font-size: inherit;
+}
+.status-line.t-ask {
+  margin-top: 14px;
+}
+
+/* rows: words on the left, the control on the right */
+.t-group {
+  max-width: 880px;
+}
+.t-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  align-items: center;
+  min-height: 46px;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--dim) 22%, var(--bg));
+}
+.t-row:last-child {
+  border-bottom: 0;
+}
+.t-row.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.t-row.wide .t-c {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.t-row.t-sub {
+  min-height: 38px;
+  margin-left: 2ch;
+  padding-left: 14px;
+  border-left: 1px solid color-mix(in srgb, var(--dim) 45%, var(--bg));
+}
+.t-l small,
+.t-tool small {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+}
+.t-c {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.t-off {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.t-tick {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.t-on {
+  color: var(--on);
+}
+.t-warn {
+  color: #ffb340;
+}
+.t-num {
+  min-width: 4ch;
+  color: var(--quiet);
+  text-align: right;
+}
+.t-val {
+  min-width: 7ch;
+  padding: 1px 0.6ch;
+  color: var(--bright);
+  text-align: center;
+}
+button.cyc-b {
+  border: 0;
+  background: none;
+}
+.t-keyrow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.t-keyrow .t-warn {
+  flex-basis: 100%;
+  font-size: 12px;
+  text-align: right;
+}
+.t-keys {
+  display: inline-flex;
+  gap: 4px;
+}
+.t-keys:focus-visible,
+.bar10:focus-visible {
+  outline: 1px solid var(--on);
+  outline-offset: 3px;
+}
+input.t-type,
+input.t-name {
+  width: 18ch;
+  font: inherit;
+}
+input.t-name {
+  width: 25ch;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--dim) 60%, var(--bg));
+  background: none;
+  color: var(--fg);
+}
+button.t-radio,
+button.t-radio:hover:not(:disabled) {
+  padding: 0 10px 0 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+}
+button.t-radio:hover:not(:disabled) {
+  color: var(--bright);
+}
+button.t-radio[aria-pressed="true"] {
+  color: var(--on);
+  text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
+}
+
+/* a level: ten characters */
+.bar10 {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.bar10 i {
+  padding: 0 1px;
+  color: color-mix(in srgb, var(--dim) 70%, var(--bg));
+  font-style: normal;
+}
+.bar10 i.on {
+  color: var(--on);
+  text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
+}
+.bar10 i:hover {
+  color: var(--bright);
+}
+/* the day's brightness, an hour a character */
+.t-dayb {
+  display: inline-block;
+}
+.t-day {
+  color: var(--on);
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: 1px;
+}
+.t-day .now {
+  color: var(--bright);
+}
+.t-hours {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* the focus companions, always on black like the wallpapers */
+.t-comps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+button.t-comp,
+button.t-comp:hover:not(:disabled) {
+  padding: 0 0 8px;
+  border: 1px solid color-mix(in srgb, var(--dim) 45%, var(--bg));
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  white-space: normal;
+}
+button.t-comp:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+button.t-comp[aria-pressed="true"] {
+  border-color: var(--on);
+}
+.t-comp canvas {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  background: #000;
+}
+.t-comp b {
+  padding: 0 10px;
+  font-weight: 400;
+}
+.t-comp[aria-pressed="true"] b {
+  color: var(--on);
+}
+.t-comp small {
+  display: block;
+  padding: 0 10px;
+  color: var(--dim);
+}
+
+/* the list of them all */
+.t-tools {
+  max-width: 880px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.t-tool {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--dim) 22%, var(--bg));
+}
+.t-tool > label {
+  padding: 14px 14px 14px 6px;
+}
+.t-tool > a {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 2ch;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 7px 6px 7px 0;
+  color: var(--fg);
+  text-decoration: none;
+}
+.t-tool:hover {
+  background: var(--ctl-faint);
+}
+.t-tool a:hover {
+  color: var(--bright);
+}
+.t-tool i {
+  color: var(--dim);
+  font-size: 12px;
+  font-style: normal;
+}
+.t-tool i.on {
+  color: var(--on);
+}
+.t-isoff > a {
+  color: var(--dim);
+}
+@media (max-width: 860px) {
+  .t-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .t-c,
+  .t-keyrow {
+    justify-content: flex-start;
+  }
+}
+@media (min-width: 1500px) {
+  .t-page .t-body .status-line,
+  .t-page .t-head .status-line {
+    max-width: 880px;
+  }
+}

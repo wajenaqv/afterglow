@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 
 // Tauri loads the dev server in dev and the built `dist/` in release. Only the
-// Settings window is a web page: the wallpapers and the edge strips are native
+// Settings window and the tools' panel are web pages: the wallpapers and the edge strips are native
 // (native/). The web wallpapers 0.1.x built here, and the dev server's
 // reference-still tool, are in git history (the tag v0.1.25).
 export default defineConfig({
@@ -16,5 +16,7 @@ export default defineConfig({
   build: {
     target: "es2022",
     outDir: "dist",
+    // the Settings window, and the tools' panel by the tray icon
+    rollupOptions: { input: ["index.html", "panel.html"] },
   },
 });

@@ -10,6 +10,7 @@
 //!   afterglow-native --edge [look] [side]      edge strips on every monitor, three apps waiting
 //!                                              (--jobs: three jobs instead, two of them running)
 //!                                              (rest the cursor on one: seen)
+//!   afterglow-native --glass-check             (Mac) the tools' see-through windows, checked and taken down
 //!   afterglow-native --cpu-cost [w h]          CPU time a frame of each CPU wallpaper, headless [--frames N]
 //!   afterglow-native --trails-trial [w h]      an early trial of the black hole trails on the CPU
 //!   afterglow-native --window [w h]            an ordinary window (hover works in it)
@@ -38,7 +39,7 @@ fn demo_apps() -> Vec<(String, [u8; 3])> {
 
 /// The demo apps as the edge is told them, named for their tags
 fn demo_app_items() -> Vec<afterglow_native::edge::Item> {
-    demo_apps().into_iter().map(|(source, colour)| afterglow_native::edge::Item { name: source[..1].to_uppercase() + &source[1..], source, colour, kind: String::new() }).collect()
+    demo_apps().into_iter().map(|(source, colour)| afterglow_native::edge::Item { name: source[..1].to_uppercase() + &source[1..], source, colour, kind: String::new(), ..Default::default() }).collect()
 }
 
 fn main() {
@@ -68,6 +69,14 @@ fn main() {
         Some("--trails-trial") => trails_trial(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames()),
         Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
         Some("--edge-still") if args.len() >= 2 => edge_still(&args[1], args.get(2).map_or("thread", String::as_str), args.get(3).map_or("bottom", String::as_str), num(4, 1600.0) as usize, num(5, 130.0) as usize, num(6, 1.0) as f64, num(7, 2500.0) as f64, num(8, 40.0) as u8, flag("--jobs"), args.iter().position(|a| a == "--rest").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok())),
+        #[cfg(target_os = "macos")]
+        Some("--glass-check") => afterglow_native::wall::run_app(|| match afterglow_native::glass::check() {
+            Ok(seen) => println!("glass: ok: {seen}"),
+            Err(e) => {
+                eprintln!("glass: FAILED: {e}");
+                std::process::exit(1);
+            }
+        }),
         #[cfg(windows)]
         Some("--edge") => edge_live(args.get(1).filter(|a| !a.starts_with("--")).map_or("thread", String::as_str), args.get(2).filter(|a| !a.starts_with("--")).map_or("bottom", String::as_str), seconds, flag("--jobs")),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
@@ -112,11 +121,16 @@ fn stand_in_state() -> serde_json::Value {
         "list": [{ "source": "whatsapp", "name": "WhatsApp", "colour": "#25d366", "count": 3, "kind": "", "at": now - 4.0 * 60_000.0 }, { "source": "gmail", "name": "Gmail", "colour": "#ea4335", "count": 12, "kind": "", "at": now - 70.0 * 60_000.0 }, { "source": "job:site", "name": "build the site", "colour": "#33ff99", "count": null, "kind": "done", "at": now - 2.0 * 60_000.0 }],
         "jobs": [{ "id": "site", "name": "build the site", "state": "done", "secs": 120, "ran": 30 }],
         "meetings": [meeting(-90.0, "standup"), meeting(12.0, "design review"), meeting(200.0, "1:1 with sam")], "calendar_status": "",
+        "batteries": { "status": "", "warn": "mark", "list": [
+            { "name": "mouse", "level": 9, "rough": false, "charging": false, "low": true, "ago": "" },
+            { "name": "headset", "level": 41, "rough": false, "charging": true, "low": false, "ago": "" },
+            { "name": "controller", "level": 60, "rough": true, "charging": false, "low": false, "ago": "2 h ago" },
+        ] },
     })
 }
 
 /// --corners: the clock top right, hover corners on the left, a sample song bottom right.
-/// --clock style, --clock-hover, --corner-look white|green, --list calendar, --oled, --quiet,
+/// --clock style, --clock-hover, --corner-look white|green, --list calendar|batteries, --oled, --quiet,
 /// --pet corner: the desk pet there (the sample song then stays away)
 fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
     let args: Vec<String> = std::env::args().collect();
@@ -544,7 +558,7 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>, jobs: bool) {
         // one failed and two at work, as the app sends them (jobs.rs), and the apps after them
         items = [("drift", "failed", [255, 70, 60]), ("render", "running", [190, 225, 255]), ("notes", "running", [190, 225, 255])]
             .iter()
-            .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string() })
+            .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string(), ..Default::default() })
             .chain(demo_app_items())
             .collect();
     }

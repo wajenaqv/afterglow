@@ -1,0 +1,177 @@
+/* The tools' panel by the tray icon (panel.html): one small window in the
+   Settings window's look. Colours come from brand.css and themes.css only. */
+@import "./brand.css";
+@import "./themes.css";
+
+:root {
+  --edge: color-mix(in srgb, var(--dim) 55%, var(--bg));
+  --line: color-mix(in srgb, var(--dim) 28%, var(--bg));
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+}
+body {
+  color: var(--fg);
+  font: 12.5px/1.5 "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-variant-ligatures: none;
+  overflow-x: hidden;
+  user-select: none;
+}
+#panel {
+  width: 100%;
+  max-width: 440px;
+  border: 1px solid var(--edge);
+}
+.cmd {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--line);
+}
+.cmd b {
+  color: var(--on);
+  font-weight: 400;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--bright);
+  font: inherit;
+}
+input::placeholder {
+  color: var(--dim);
+}
+button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover {
+  color: var(--on);
+}
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 1px solid var(--on);
+  outline-offset: 2px;
+}
+button[aria-pressed="true"],
+.live {
+  color: var(--on);
+  text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
+}
+small {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+/* a battery that's low */
+small.low {
+  color: #ffb340;
+}
+
+/* a tool: its name, then what you can do with it */
+#rows {
+  padding: 5px 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  min-height: 31px;
+  padding: 3px 13px;
+}
+.row > span:first-child {
+  color: var(--dim);
+}
+.do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  align-items: center;
+  min-width: 0;
+}
+.outs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.outs button {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.bar10 {
+  cursor: pointer;
+}
+.bar10 i {
+  padding: 0 1px;
+  color: var(--edge);
+  font-style: normal;
+}
+.bar10 i.on {
+  color: var(--on);
+  text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
+}
+.dot {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 1px solid var(--edge);
+}
+
+/* while typing: what the line could become */
+.hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 5px 13px;
+  text-align: left;
+}
+.hint small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hint.at,
+.hint:hover {
+  background: color-mix(in srgb, var(--on) 14%, var(--bg));
+  color: var(--bright);
+}
+.none {
+  padding: 5px 13px;
+  color: var(--dim);
+}
+
+#note {
+  min-height: 29px;
+  margin: 0;
+  padding: 5px 13px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.link {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 13px 7px;
+  border-top: 1px solid var(--line);
+}
