@@ -85,7 +85,7 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib --locked
       # here, not in a job of their own: GitHub is short of free Macs. release.yml
-      # runs them again before it builds the Mac app
+      # runs them again before it makes a draft
       - name: test (native, macOS)
         if: runner.os == 'macOS'
         run: scripts/macos/ci-tests.sh

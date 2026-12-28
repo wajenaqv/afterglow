@@ -1,8 +1,8 @@
 #!/bin/bash
 # The native tests CI runs on a Mac: the unit tests, then the reaction tests on
 # Metal (they skip themselves, "skipped: no graphics adapter", when the machine
-# has no Metal device). Run by the Mac jobs of build.yml (main) and release.yml,
-# so each needs one of GitHub's Macs, not two.
+# has no Metal device). Run inside build.yml's Mac job on main, so a push there
+# needs one of GitHub's few free Macs, not two, and by release.yml before it makes a draft.
 #
 # On your own Mac run scripts/macos/native-check.sh instead: it tests far more.
 set -euo pipefail

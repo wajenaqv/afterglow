@@ -9,9 +9,8 @@ name: release
 # system, and latest.json (signed with the TAURI_SIGNING_PRIVATE_KEY secret).
 # Only once the tests workflow (tests.yml) has passed on the tagged commit:
 # it runs on every push to main, so tag a commit on main (the tested job waits
-# for a run still going). Those tests run on Windows; the macos job runs the Mac's
-# before it builds, so if one fails there is no Mac app and no latest.json: don't
-# publish that draft. Review the draft and press Publish. install.sh (the macOS one-liner) always
+# for a run still going). Those tests run on Windows; the tested_mac job here
+# runs the Mac's. No draft is made until both have passed. Review the draft and press Publish. install.sh (the macOS one-liner) always
 # fetches the latest PUBLISHED release, so nothing reaches users before that.
 # Steps and the optional macOS certificate: docs/releasing.md.
 
@@ -63,10 +62,34 @@ jobs:
           echo "and tag it once they pass, or re-run them: Actions -> tests -> the run for this commit -> Re-run." >&2
           exit 1
 
+  # The Mac's tests: tests.yml has none, so that a push to main waits for one of
+  # GitHub's few free Macs, not two. One fails, or no Mac is free: no draft is made.
+  tested_mac:
+    needs: tested
+    # (the same choice as the macos job below)
+    runs-on: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          # saved by build.yml on main, which runs the same tests
+          shared-key: macos-universal
+          save-if: false
+
+      - name: test (native, macOS)
+        run: scripts/macos/ci-tests.sh
+
   # One draft release that both builds upload to (two jobs each creating
   # their own draft would race and make two drafts).
   draft:
-    needs: tested
+    needs: [tested, tested_mac]
     runs-on: ubuntu-latest
     outputs:
       id: ${{ steps.release.outputs.id }}
@@ -167,11 +190,6 @@ jobs:
           save-if: false
 
       - run: bun install --frozen-lockfile
-
-      # The Mac's tests, before anything is built or uploaded: tests.yml has none
-      # (GitHub is short of free Macs, and this job needs one anyway)
-      - name: test (native, macOS)
-        run: scripts/macos/ci-tests.sh
 
       # Signing. No Apple Developer account (hobby project), so no notarization.
       # With the APPLE_CERTIFICATE secrets set (a self-signed certificate, see
