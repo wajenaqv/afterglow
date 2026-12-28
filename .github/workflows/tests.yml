@@ -135,7 +135,11 @@ jobs:
       - name: settings tests
         run: bun run test:settings
 
+  # not on pull requests: GitHub is short of free Macs, and waiting for one took
+  # longer than the tests. main always runs it, so no release goes without it;
+  # for a Mac change, run this workflow on its branch first (see the top)
   macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
