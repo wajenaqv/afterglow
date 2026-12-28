@@ -158,6 +158,16 @@ impl Scene {
     }
 }
 
+/// Wallpapers the app no longer offers (src-tauri/src/settings.rs `RETIRED`):
+/// their code stays, so one can come back, but the tests leave them out unless
+/// asked for by name
+pub const RETIRED: [&str; 1] = ["blackhole"];
+
+/// Every wallpaper the app offers
+pub fn offered() -> impl Iterator<Item = &'static Scene> {
+    ALL.iter().filter(|s| !RETIRED.contains(&s.name))
+}
+
 pub const ALL: &[Scene] = &[
     Scene { name: "jellyfish", fps: 30, make: jellyfish::jellyfish, cpu: Some(Cpu { make: jellyfish::jellyfish_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "big-jellyfish", fps: 30, make: jellyfish::big_jellyfish, cpu: Some(Cpu { make: jellyfish::big_jellyfish_cpu, fps: 15, slowed: false, by_look: None }) },
@@ -238,13 +248,10 @@ mod tests {
         apps.on(Reaction::Lanterns(vec![("whatsapp".into(), [37, 211, 102]), ("gmail".into(), [234, 67, 53])]), 0.0);
         apps.on(Reaction::Pulse { source: "discord".into(), colour: [88, 101, 242], afterglow: 6.0 }, 8.0);
         let mut drawn = 0;
-        for scene in ALL.iter().filter(|s| s.cpu.is_some()) {
+        for scene in offered().filter(|s| s.cpu.is_some()) {
             for (w, h, dpr) in [(480, 270, 1.0), (270, 480, 1.0), (640, 360, 2.0)] {
                 // (a still: a wallpaper that fades in shows its whole picture at once)
-                let mut opts = Opts::from([("still".to_string(), "1".to_string())]);
-                if scene.name == "blackhole" {
-                    opts.insert("view".into(), "gargantua".into());
-                }
+                let opts = Opts::from([("still".to_string(), "1".to_string())]);
                 let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: w, px_h: h, dpr };
                 let mut painter = scene.make_cpu(to, &opts).unwrap_or_else(|| panic!("{} has no CPU painter", scene.name));
                 let mut frame = Frame::new(w as usize, h as usize);
@@ -256,14 +263,5 @@ mod tests {
             }
         }
         assert!(drawn >= 30);
-    }
-
-    #[test]
-    fn every_black_hole_view_has_a_cpu_version() {
-        let to = Target { format: wgpu::TextureFormat::Rgba8Unorm, px_w: 64, px_h: 64, dpr: 1.0 };
-        for view in ["trails", "sweep", "gargantua"] {
-            let opts: Opts = [("view".to_string(), view.to_string())].into();
-            assert!(by_name("blackhole").and_then(|s| s.make_cpu(to, &opts)).is_some(), "{view}");
-        }
     }
 }

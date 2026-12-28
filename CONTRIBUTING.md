@@ -29,7 +29,7 @@ CI runs the first five on every pull request and every push to main (not for cha
 | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | the app's unit tests |
 | `bun run test:logic` | the wallpapers' logic: waiting apps, hover-to-dismiss on a simulated clock, corners layout, cursor mapping, old settings files |
 | `bun run test:pictures` | every wallpaper's stills, GPU and CPU, against the reference pictures ([test-references/README.md](test-references/README.md)) |
-| `bun run test:reactions` | messages, waiting apps and flashes drawn where and when they should be |
+| `bun run test:reactions` | on the graphics card: messages, waiting apps and flashes drawn where and when they should be, hover-to-dismiss |
 | `bun run test:settings` | the Settings window in headless Chrome or Edge (`CHROME_PATH` to pick one): every page shows, every choice takes and is still there after a reload, no script errors |
 | `bun run test:app -- -Exe <copy> -Identifier <id>` | Windows: a release build driven through the local endpoint (start, every wallpaper, signals, pause, quit) |
 | `bun run test:perf -- -Exe <copy> -Identifier <id>` | Windows: memory and CPU per wallpaper, to a CSV |

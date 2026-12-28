@@ -48,6 +48,11 @@ opt-level = 3
 panic = "unwind"
 strip = true
 
+# The unit tests draw whole pictures on the CPU: without optimising they took a
+# minute to run, with it a few seconds (debug checks stay on)
+[profile.test]
+opt-level = 1
+
 # The picture and reaction tests' builds: optimised (some wallpapers do a lot
 # of work on the CPU) but quick to build
 [profile.pictures]

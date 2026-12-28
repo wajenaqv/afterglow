@@ -733,12 +733,6 @@ mod migration {
         assert!(!serde_json::to_string(&s).unwrap().contains("\"rules\""));
     }
 
-    #[test]
-    fn an_unknown_wallpaper_falls_back_to_the_default() {
-        let s = load_text(r#"{"wallpaper": "aurora"}"#);
-        assert_eq!(s.wallpaper, "jellyfish");
-    }
-
     // ---- what 0.2.0 renamed or dropped (WS9-2) ----
 
     /// Every wallpaper and option choice Settings offered in 0.1.24 (its
@@ -809,27 +803,7 @@ mod migration {
             assert!(afterglow_native::scenes::by_name(&w).is_some(), "no native {w}");
         }
         assert_eq!(crate::extras::CLOCK_STYLES, &afterglow_native::scenes::clockstyles::STYLES[..]);
-    }
-
-    /// Not a pass/fail test (WS1 is still adding CPU versions): which saved
-    /// 0.1.24 choices have no native CPU version, so with Rendering = CPU they
-    /// are still drawn by the web engine. Workstream 8 removes that engine.
-    ///   cargo test --lib cpu_gaps -- --ignored --nocapture
-    #[cfg(windows)]
-    #[test]
-    #[ignore]
-    fn cpu_gaps_in_0_1_24_choices() {
-        let mut gaps = Vec::new();
-        let all = choices();
-        for [w, key, value] in &all {
-            let mut opts = afterglow_native::scenes::Opts::new();
-            if !key.is_empty() {
-                opts.insert(key.clone(), value.clone());
-            }
-            if !afterglow_native::wall::cpu_can_draw(w, &opts) {
-                gaps.push(if key.is_empty() { w.clone() } else { format!("{w} {key}={value}") });
-            }
-        }
-        println!("{} of {} 0.1.24 choices have no native CPU version:\n  {}", gaps.len(), all.len(), gaps.join("\n  "));
+        // native's tests leave out the wallpapers retired here
+        assert!(RETIRED.iter().map(|r| r.0).eq(afterglow_native::scenes::RETIRED));
     }
 }

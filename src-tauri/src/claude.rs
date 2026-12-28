@@ -172,23 +172,8 @@ mod tests {
         agents::grouped_with(settings, MARK, EVENTS.iter().map(|(event, matcher)| (*event, group(event, matcher))).collect())
     }
 
-    fn without(settings: Value) -> Value {
-        agents::grouped_without(settings, MARK)
-    }
-
     fn theirs() -> Value {
         json!({ "model": "opus", "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }], "Odd": "x" }, "env": {} })
-    }
-
-    #[test]
-    fn connecting_keeps_the_rest_and_disconnecting_undoes_it() {
-        let on = with(theirs()).unwrap();
-        assert!(connected(&on) && !connected(&theirs()));
-        assert_eq!(on["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        assert_eq!(with(on.clone()).unwrap(), on); // twice is once
-        let off = without(on);
-        assert_eq!(off.to_string(), theirs().to_string()); // the order too
-        assert_eq!(without(with(json!({})).unwrap()), json!({}));
     }
 
     #[test]

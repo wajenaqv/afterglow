@@ -144,7 +144,7 @@ run_step "app live tests (power, media)" app-live cargo test --manifest-path src
 
 if [ $QUICK -eq 0 ]; then
     # both have known failures (native/tests/reactions.rs KNOWN, the pictures' list on the board): the counts matter
-    KNOWN=1 run_step "reaction tests on Metal" reactions cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --test-threads 1 --nocapture
+    KNOWN=1 run_step "reaction tests on Metal" reactions cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --nocapture
     KNOWN=1 run_step "picture tests on Metal" pictures cargo run --manifest-path native/Cargo.toml --profile pictures --bin pictures -- --out "$OUT/pictures"
     record INFO "pictures: how many pass (Windows: 173 of 238)" "$(grep -E "stills pass" "$OUT/pictures.txt" | tail -1 | cut -d";" -f1)"
     run_step "test program behind the icons, 30 s" program-wallpaper cargo run --release --manifest-path native/Cargo.toml --bin afterglow-native -- --wallpaper --demo --scene jellyfish --seconds 30

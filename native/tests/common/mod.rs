@@ -1,11 +1,11 @@
-//! What the hover and reaction tests share: a wallpaper run headless on a
+//! What the reaction tests are made of: a wallpaper run headless on a
 //! simulated clock, the spot that answers for a waiting app, and how two
 //! frames differ.
-#![allow(dead_code)]
 
-use afterglow_native::apps::{Apps, Reaction};
+use afterglow_native::apps::{Apps, Reaction, Rest};
 use afterglow_native::headless::{FORMAT, Headless};
 use afterglow_native::scenes::{self, Look, Opts, Target};
+use std::collections::HashSet;
 
 pub const W: u32 = 480;
 pub const H: u32 = 270;
@@ -23,18 +23,14 @@ pub fn device() -> Option<Headless> {
     }
 }
 
-/// The wallpapers to test: all of them, or the ones AFTERGLOW_SCENE names
-/// (one name, or several with commas between them: CI names a short list)
+/// The wallpapers to test: every one the app offers, or the ones AFTERGLOW_SCENE
+/// names (one name, or several with commas between them: CI names a short list)
 pub fn scenes_to_test() -> Vec<&'static scenes::Scene> {
     let Ok(only) = std::env::var("AFTERGLOW_SCENE") else {
-        return scenes::ALL.iter().collect();
+        return scenes::offered().collect();
     };
-    let names: Vec<&str> = only.split(',').map(str::trim).collect();
-    for name in &names {
-        // a misspelt name would quietly test less
-        assert!(scenes::ALL.iter().any(|s| s.name == *name), "AFTERGLOW_SCENE names no wallpaper: {name}");
-    }
-    scenes::ALL.iter().filter(|s| names.contains(&s.name)).collect()
+    // a misspelt name would quietly test less
+    only.split(',').map(|n| scenes::by_name(n.trim()).unwrap_or_else(|| panic!("AFTERGLOW_SCENE names no wallpaper: {n}"))).collect()
 }
 
 /// Options that keep a run repeatable: the big jelly's hue is random otherwise,
@@ -54,16 +50,30 @@ pub fn opts_for(scene: &scenes::Scene) -> Opts {
     o
 }
 
+/// One run's frames, RGBA, by the second each was drawn at
+pub struct Shots(Vec<(f64, Vec<u8>)>);
+
+impl Shots {
+    pub fn at(&self, t: f64) -> &[u8] {
+        &self.0.iter().find(|s| s.0 == t).unwrap_or_else(|| panic!("no frame was kept at {t} s")).1
+    }
+}
+
+/// How `with` differs from `without` at `t`
+pub fn diff_at(with: &Shots, without: &Shots, t: f64) -> Diff {
+    diff(with.at(t), without.at(t))
+}
+
 /// Run `scene` from 0 s at FPS: the reactions in `script` arrive at their
-/// times; returns the frames at each of `at` (seconds, rising), RGBA
-pub fn run(h: &Headless, scene: &scenes::Scene, script: &[(f64, Reaction)], at: &[f64], cursor: Option<(f32, f32)>) -> Vec<Vec<u8>> {
+/// times; keeps the frames at each of `at` (seconds, rising)
+pub fn run(h: &Headless, scene: &scenes::Scene, script: &[(f64, Reaction)], at: &[f64]) -> Shots {
     // the clocks read a frozen now (test-only), so two runs are the same
-    afterglow_native::scenes::clocktime::freeze(Some(afterglow_native::scenes::clocktime::reference_moment()));
+    scenes::clocktime::freeze(Some(scenes::clocktime::reference_moment()));
     let gpu = h.gpu();
-    let mut painter = (scene.make)(&gpu, Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }, &opts_for(scene));
+    let mut painter = (scene.make)(&gpu, target(), &opts_for(scene));
     let picture = h.picture(W, H);
     let mut apps = Apps::default();
-    let (mut next, mut out) = (0, Vec::new());
+    let mut out = Vec::new();
     let last = at.iter().copied().fold(0.0, f64::max);
     let mut k = 0u32;
     loop {
@@ -77,46 +87,76 @@ pub fn run(h: &Headless, scene: &scenes::Scene, script: &[(f64, Reaction)], at: 
             }
         }
         apps.tidy(now);
-        painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps: &apps, cursor });
-        if at.iter().any(|a| (a - now).abs() < 0.5 / FPS) {
-            out.push(h.read(&picture));
-            next += 1;
+        painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps: &apps, cursor: None });
+        if let Some(a) = at.iter().find(|a| (**a - now).abs() < 0.5 / FPS) {
+            out.push((*a, h.read(&picture)));
         } else if k % 100 == 0 {
             h.settle();
         }
         k += 1;
     }
-    assert_eq!(next, at.len(), "every frame asked for was drawn");
-    out
+    assert_eq!(out.len(), at.len(), "every frame asked for was drawn");
+    Shots(out)
 }
 
-/// Where the cursor is on a waiting app at `now`: the hit nearest the middle
-/// of every probe (every `step` px) that answers for it
-pub fn find(h: &Headless, scene: &scenes::Scene, apps: &Apps, now: f64, (w, hh): (u32, u32), step: u32) -> Option<(f32, f32)> {
+fn target() -> Target {
+    Target { format: FORMAT, px_w: W, px_h: H, dpr: 1.0 }
+}
+
+/// Where the cursor is on a waiting app at `now`: looks every `step` px,
+/// outwards from `near` (where its light is) until a spot answers, then at
+/// what lies round that spot; the middle of the spots that answer
+pub fn find(h: &Headless, scene: &scenes::Scene, apps: &Apps, now: f64, near: (f64, f64), step: u32) -> Option<(f32, f32)> {
     let gpu = h.gpu();
-    let mut painter = (scene.make)(&gpu, Target { format: FORMAT, px_w: w, px_h: hh, dpr: 1.0 }, &opts_for(scene));
-    let picture = h.picture(w, hh);
-    let mut hits = Vec::new();
+    let mut painter = (scene.make)(&gpu, target(), &opts_for(scene));
+    let picture = h.picture(W, H);
     let mut n = 0;
-    for y in (step / 2..hh).step_by(step as usize) {
-        for x in (step / 2..w).step_by(step as usize) {
-            let cursor = Some((x as f32, y as f32));
-            if painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps, cursor }).is_some() {
-                hits.push((x as f32, y as f32));
-            }
-            n += 1;
-            if n % 200 == 0 {
-                h.settle();
+    let mut answers = |cursor: Option<(u32, u32)>| {
+        n += 1;
+        if n % 200 == 0 {
+            h.settle();
+        }
+        let cursor = cursor.map(|(x, y)| (x as f32, y as f32));
+        painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps, cursor }).is_some()
+    };
+    answers(None); // the first frame lays things out
+    let away = |p: &(u32, u32), from: (f64, f64)| (p.0 as f64 - from.0).hypot(p.1 as f64 - from.1);
+    let mut spots: Vec<(u32, u32)> = (step / 2..H).step_by(step as usize).flat_map(|y| (step / 2..W).step_by(step as usize).map(move |x| (x, y))).collect();
+    spots.sort_by(|a, b| away(a, near).total_cmp(&away(b, near)));
+    let first = spots.into_iter().find(|&p| answers(Some(p)))?;
+    let (mut hits, mut tried) = (vec![first], HashSet::from([first]));
+    let mut i = 0;
+    while i < hits.len() {
+        let (x, y) = hits[i];
+        for p in [(x + step, y), (x.wrapping_sub(step), y), (x, y + step), (x, y.wrapping_sub(step))] {
+            if p.0 < W && p.1 < H && tried.insert(p) && answers(Some(p)) {
+                hits.push(p);
             }
         }
+        i += 1;
     }
     h.settle();
-    if hits.is_empty() {
-        return None;
-    }
-    let (mx, my) = hits.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-    let m = (mx / hits.len() as f32, my / hits.len() as f32);
-    hits.into_iter().min_by(|a, b| (a.0 - m.0).hypot(a.1 - m.1).total_cmp(&(b.0 - m.0).hypot(b.1 - m.1)))
+    let count = hits.len() as f64;
+    let middle = (hits.iter().map(|p| p.0 as f64).sum::<f64>() / count, hits.iter().map(|p| p.1 as f64).sum::<f64>() / count);
+    // (a ring's middle may be off it)
+    hits.into_iter().min_by(|a, b| away(a, middle).total_cmp(&away(b, middle))).map(|p| (p.0 as f32, p.1 as f32))
+}
+
+/// Rest the cursor at `at` from `from` on a fresh painter: how long until the
+/// walls mark the app there seen (apps::Rest, as wall.rs does)? None: not in 2 s
+pub fn rest(h: &Headless, scene: &scenes::Scene, mut apps: Apps, at: (f32, f32), from: f64) -> Option<f64> {
+    let gpu = h.gpu();
+    let mut painter = (scene.make)(&gpu, target(), &opts_for(scene));
+    let picture = h.picture(W, H);
+    // the cursor comes to a wallpaper that is already showing
+    painter.paint(&gpu, &picture.view, &Look { t: from - 1.0 / FPS + 20.0, now: from - 1.0 / FPS, apps: &apps, cursor: None });
+    let mut rest = Rest::default();
+    (0..40).map(|k| k as f64 / FPS).find(|after| {
+        let now = from + after;
+        apps.tidy(now);
+        let over = painter.paint(&gpu, &picture.view, &Look { t: now + 20.0, now, apps: &apps, cursor: Some(at) });
+        rest.step(over, now).is_some()
+    })
 }
 
 /// How one frame differs from another
@@ -161,35 +201,37 @@ pub fn leans(d: &Diff) -> usize {
     (0..3).max_by(|a, b| d.added[*a].total_cmp(&d.added[*b])).unwrap()
 }
 
-/// Keeps a test's problems and its known failures apart
+/// Keeps a check's problems and its known failures apart
 pub struct Problems {
-    pub list: Vec<String>,
-    pub known: &'static [(&'static str, &'static str)],
-    pub seen_known: Vec<String>,
+    /// which check, for its lines
+    check: &'static str,
+    list: Vec<String>,
+    known: &'static [(&'static str, &'static str)],
+    seen_known: Vec<String>,
 }
 
 impl Problems {
-    pub fn new(known: &'static [(&'static str, &'static str)]) -> Problems {
-        Problems { list: Vec::new(), known, seen_known: Vec::new() }
+    pub fn new(check: &'static str, known: &'static [(&'static str, &'static str)]) -> Problems {
+        Problems { check, list: Vec::new(), known, seen_known: Vec::new() }
     }
     pub fn add(&mut self, scene: &str, what: String) {
         match self.known.iter().find(|k| k.0 == scene) {
             Some(k) => {
-                println!("known: {scene}: {what} ({})", k.1);
+                println!("known: {scene}: {}: {what} ({})", self.check, k.1);
                 self.seen_known.push(scene.into());
             }
-            None => self.list.push(format!("{scene}: {what}")),
+            None => self.list.push(format!("{scene}: {}: {what}", self.check)),
         }
     }
-    /// Fails with every problem; a known failure that no longer fails is one too
-    pub fn check(mut self) {
+    /// Every problem; a known failure that no longer fails is one too
+    pub fn finish(mut self) -> Vec<String> {
         if std::env::var("AFTERGLOW_SCENE").is_err() {
             for (name, why) in self.known {
                 if !self.seen_known.iter().any(|s| s == name) {
-                    self.list.push(format!("{name} now passes: take it off the known list ({why})"));
+                    self.list.push(format!("{name}: {} now passes: take it off the known list ({why})", self.check));
                 }
             }
         }
-        assert!(self.list.is_empty(), "\n{}", self.list.join("\n"));
+        self.list
     }
 }

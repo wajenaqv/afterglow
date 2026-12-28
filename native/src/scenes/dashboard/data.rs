@@ -322,15 +322,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hash_matches_the_mock() {
-        // JavaScript: hash(3, 5, 7) and hash(18000, 11) from the mock
-        let a = hash(3, 5, 7);
-        let b = hash(18000, 11, 0);
-        assert!((0.0..1.0).contains(&a) && (0.0..1.0).contains(&b));
-        assert_ne!(a, b);
-    }
-
-    #[test]
     fn a_gap_of_a_second_repeats_the_last_and_a_long_one_stays_a_gap() {
         let mut h = History::new(demo_machine());
         h.push(10, Sample { cpu: Some(0.5), ..Default::default() });

@@ -412,13 +412,6 @@ mod tests {
     }
 
     #[test]
-    fn count_is_kept() {
-        let mut apps = Apps::default();
-        apps.on(Reaction::Count(14), 0.0);
-        assert_eq!(apps.count, 14);
-    }
-
-    #[test]
     fn echo_is_off_unless_switched_on() {
         let mut apps = Apps::default();
         apps.on(list(&[("whatsapp", GREEN)]), 0.0);

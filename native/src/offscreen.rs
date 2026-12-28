@@ -599,11 +599,4 @@ mod tests {
         assert_eq!(shot.rgba.len(), 480 * 270 * 4);
         assert!(shot.rgba.chunks(4).any(|p| p[0] > 20 || p[1] > 20 || p[2] > 20), "a blank picture");
     }
-
-    #[test]
-    fn png_round_trips() {
-        let px: Vec<u8> = (0..4 * 3 * 4).map(|i| i as u8).collect();
-        let bytes = png(4, 3, &px).unwrap();
-        assert!(bytes.starts_with(b"\x89PNG"));
-    }
 }

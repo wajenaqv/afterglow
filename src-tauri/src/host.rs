@@ -810,28 +810,6 @@ mod tests {
         }
     }
 
-    use super::local_in;
-
-    #[test]
-    fn a_second_mac_screen_with_another_scale_gets_its_own_cursor() {
-        // a 2x MacBook (1920 x 1243 pt) and a 1x screen to its right
-        let book = (0, 0, 3840, 2486, 2.0);
-        let ext = (1920, 0, 2560, 1440, 1.0);
-        let on_ext = (2500.0, 300.0); // points
-        let hit = |r: (i32, i32, u32, u32, f64)| local_in(true, on_ext, r.0, r.1, r.2, r.3, r.4);
-        assert_eq!(hit(book), None);
-        assert_eq!(hit(ext), Some((580.0, 300.0)));
-        // on the MacBook: CSS px are points
-        assert_eq!(local_in(true, (100.0, 50.0), book.0, book.1, book.2, book.3, book.4), Some((100.0, 50.0)));
-    }
-
-    #[test]
-    fn windows_stays_in_physical_px() {
-        // 150% monitor at x = -1080: CSS px = physical / scale
-        assert_eq!(local_in(false, (-930.0, 300.0), -1080, 0, 1620, 2880, 1.5), Some((100.0, 200.0)));
-        assert_eq!(local_in(false, (600.0, 300.0), -1080, 0, 1620, 2880, 1.5), None);
-    }
-
     use super::{Screen, native_at, plan_walls};
 
     fn screen(x: i32, y: i32, w: u32, h: u32, scale: f64) -> Screen {

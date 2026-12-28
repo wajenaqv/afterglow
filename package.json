@@ -16,7 +16,7 @@
     "test:perf": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/perf-suite.ps1",
     "test:soak": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/soak.ps1",
     "test:settings": "bun scripts/settings-test.js",
-    "test:reactions": "cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --test-threads 1 --nocapture"
+    "test:reactions": "cargo test --manifest-path native/Cargo.toml --profile pictures --test reactions -- --nocapture"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

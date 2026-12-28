@@ -82,26 +82,13 @@ jobs:
       # Unsigned builds: fine for personal use (v1). Signing comes later if ever public.
       - run: bun run tauri build ${{ github.event_name == 'pull_request' && matrix.pr_args || matrix.args }}
 
-      # Unit tests, after the build (the app's tests need the built frontend in dist/).
-      # native/ is tested from src-tauri so both share one target folder and cache.
+      # The app's unit tests, after the build (they need the built frontend in dist/).
+      # native/'s own tests run in tests.yml, on Windows and on a Mac.
       # Live tests (#[ignore]) need real hardware and stay out of CI.
       - name: test (app)
         working-directory: src-tauri
         run: cargo test --lib --locked
-      # its own lockfile: on macOS the app does not depend on native/ (yet), so -p from src-tauri finds nothing
-      - name: test (native)
-        working-directory: native
-        run: cargo test --lib --locked
-      # The app tests on macOS (WS10-7), as far as a runner with no screen goes:
-      # native's integration tests (hover, reactions) and its programs (the
-      # test program, the picture runner) are built here, so they keep
-      # compiling on a Mac, but not run: tests.yml runs the hover test on a
-      # Mac, and running them all here took 50 minutes. The Mac test kit
-      # parses. The rest runs on a Mac: scripts/macos/native-check.sh
-      - name: build the tests (native, every target, macOS)
-        if: runner.os == 'macOS'
-        working-directory: native
-        run: cargo test --locked --all-targets --no-run
+      # The rest of the app tests on macOS (WS10-7) runs on a Mac: scripts/macos/native-check.sh
       - name: check the Mac test kit
         if: runner.os == 'macOS'
         run: bash -n scripts/macos/native-check.sh

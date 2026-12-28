@@ -16,7 +16,7 @@
 //! A failure gets a side-by-side picture (reference, native, difference) in
 //! the report, native/target/pictures/index.html.
 //!
-//!   bun run test:pictures                  every still
+//!   bun run test:pictures                  every still (of the wallpapers the app offers)
 //!   ... -- --only satin                    those whose name has "satin" in it
 //!   ... -- --full <dir>                    the full-size reference PNGs (test-references/full,
 //!                                          git-ignored; also AFTERGLOW_REFS_FULL): pixel
@@ -173,6 +173,10 @@ fn main() {
             continue;
         }
         let wallpaper = item["wallpaper"].as_str().unwrap_or_default().to_string();
+        // a retired wallpaper's stills: only when asked for with --only
+        if only.is_none() && scenes::RETIRED.contains(&wallpaper.as_str()) {
+            continue;
+        }
         // live stills (WS10-12: 2x, the black hole on the GPU, reactions) aren't compared yet
         if item["live"].as_bool() == Some(true) {
             continue;
