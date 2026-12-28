@@ -9,7 +9,9 @@ name: release
 # system, and latest.json (signed with the TAURI_SIGNING_PRIVATE_KEY secret).
 # Only once the tests workflow (tests.yml) has passed on the tagged commit:
 # it runs on every push to main, so tag a commit on main (the tested job waits
-# for a run still going). Review the draft and press Publish. install.sh (the macOS one-liner) always
+# for a run still going). Those tests run on Windows; the macos job runs the Mac's
+# before it builds, so if one fails there is no Mac app and no latest.json: don't
+# publish that draft. Review the draft and press Publish. install.sh (the macOS one-liner) always
 # fetches the latest PUBLISHED release, so nothing reaches users before that.
 # Steps and the optional macOS certificate: docs/releasing.md.
 
@@ -165,6 +167,11 @@ jobs:
           save-if: false
 
       - run: bun install --frozen-lockfile
+
+      # The Mac's tests, before anything is built or uploaded: tests.yml has none
+      # (GitHub is short of free Macs, and this job needs one anyway)
+      - name: test (native, macOS)
+        run: scripts/macos/ci-tests.sh
 
       # Signing. No Apple Developer account (hobby project), so no notarization.
       # With the APPLE_CERTIFICATE secrets set (a self-signed certificate, see

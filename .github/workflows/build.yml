@@ -79,11 +79,16 @@ jobs:
       - run: bun run tauri build ${{ github.event_name == 'pull_request' && '--debug --no-bundle' || runner.os == 'macOS' && '--target universal-apple-darwin' || '' }}
 
       # The app's unit tests, after the build (they need the built frontend in dist/).
-      # native/'s own tests run in tests.yml, on Windows and on a Mac.
+      # native/'s own tests run in tests.yml on Windows, and below on the Mac.
       # Live tests (#[ignore]) need real hardware and stay out of CI.
       - name: test (app)
         working-directory: src-tauri
         run: cargo test --lib --locked
+      # here, not in a job of their own: GitHub is short of free Macs. release.yml
+      # runs them again before it builds the Mac app
+      - name: test (native, macOS)
+        if: runner.os == 'macOS'
+        run: scripts/macos/ci-tests.sh
       # The rest of the app tests on macOS (WS10-7) runs on a Mac: scripts/macos/native-check.sh
       - name: check the Mac test kit
         if: runner.os == 'macOS'
