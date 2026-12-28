@@ -10,7 +10,7 @@ No paid licences: Windows is unsigned, macOS is self-signed (or ad hoc) and not 
    git tag v0.1.0
    git push origin v0.1.0
    ```
-3. `.github/workflows/release.yml` first checks that the tests passed on the tagged commit (its `tested` job waits for a run still going; with no passing run it stops before building anything). Those tests run on Windows; its `tested_mac` job then runs the Mac's. If one fails, or GitHub has no free Mac, it stops there too, with no draft made (no free Mac: re-run the failed job). Then it creates a **draft** release and uploads:
+3. `.github/workflows/release.yml` first checks that the tests passed on the tagged commit (its `tested` job waits for a run still going; with no passing run it stops before building anything). Those tests run on Windows; its `tested_mac` job then runs the Mac's. If one fails, or GitHub has no free Mac, it stops there too, with no draft made (no free Mac: run the workflow by hand on the tag with `intel_mac` ticked). Then it creates a **draft** release and uploads:
    - `AfterGlow_<version>_x64-setup.exe` (Windows)
    - `AfterGlow_<version>_universal.dmg` (macOS, Apple Silicon + Intel)
 4. Download both, try them, then press **Publish** on the draft. The release text comes from `.github/release-notes.md`.

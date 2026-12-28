@@ -20,7 +20,7 @@ on:
   workflow_dispatch: # run it on a tag ("Use workflow from" -> the tag)
     inputs:
       intel_mac:
-        description: Build on an Intel Mac (slower; for when the Apple Silicon ones are busy)
+        description: Build on an Intel Mac (for when the Apple Silicon ones are busy)
         type: boolean
         default: false
 
@@ -164,10 +164,11 @@ jobs:
 
   macos:
     needs: draft
-    # The same machine as build.yml, whose saved libraries only fit that chip.
-    # If GitHub has none free (it happened in Nov 2026: the job is cancelled
-    # unstarted), run this workflow by hand on the tag with intel_mac ticked.
-    # It builds the same universal app; GitHub retires its Intel Macs in 2027.
+    # If GitHub has none free (it happened in Nov and Dec 2026: the job is
+    # cancelled unstarted), run this workflow by hand on the tag with intel_mac
+    # ticked. It builds the same universal app, and is quicker while build.yml uses
+    # an Intel Mac too: the libraries it saves only fit that chip. GitHub keeps its
+    # Intel Macs until August 2027.
     runs-on: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

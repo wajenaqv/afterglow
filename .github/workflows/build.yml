@@ -28,11 +28,6 @@ on:
       - '.github/workflows/site.yml'
       - '.github/workflows/winget.yml'
   workflow_dispatch:
-    inputs:
-      intel_mac:
-        description: Use an Intel Mac (for when the Apple Silicon ones are busy)
-        type: boolean
-        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -47,9 +42,11 @@ jobs:
         # a pull request is built on Windows only: GitHub is short of free Macs,
         # and waiting for one took longer than the tests. main builds both; for a
         # Mac change, run this on its branch (Actions -> build -> Run workflow)
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
-    # (an Intel Mac builds the same universal app; GitHub retires them in 2027)
-    runs-on: ${{ matrix.os == 'macos-latest' && inputs.intel_mac && 'macos-15-intel' || matrix.os }}
+        # The Mac is an Intel one because GitHub's Apple silicon ones are rarely free.
+        # It builds the same universal app. GitHub keeps macos-15-intel until August
+        # 2027 (actions/runner-images issue 13008): to go back, write macos-latest here.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-15-intel"]') }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -107,7 +104,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
-          name: afterglow-${{ matrix.os }}
+          name: afterglow-${{ runner.os }}
           path: |
             src-tauri/target/release/bundle/**/*.msi
             src-tauri/target/release/bundle/**/*.exe
