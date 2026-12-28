@@ -28,6 +28,11 @@ on:
       - '.github/workflows/site.yml'
       - '.github/workflows/winget.yml'
   workflow_dispatch:
+    inputs:
+      intel_mac:
+        description: Use an Intel Mac (for when the Apple Silicon ones are busy)
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -43,7 +48,8 @@ jobs:
         # and waiting for one took longer than the tests. main builds both; for a
         # Mac change, run this on its branch (Actions -> build -> Run workflow)
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    # (an Intel Mac builds the same universal app; GitHub retires them in 2027)
+    runs-on: ${{ matrix.os == 'macos-latest' && inputs.intel_mac && 'macos-15-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -77,6 +83,10 @@ jobs:
       # compiled libraries with the tests below: the release build took most of the
       # wait. For installers of a branch, run this workflow on it by hand.
       - run: bun run tauri build ${{ github.event_name == 'pull_request' && '--debug --no-bundle' || runner.os == 'macOS' && '--target universal-apple-darwin' || '' }}
+
+      - name: the Mac app holds both chips' code
+        if: runner.os == 'macOS'
+        run: lipo src-tauri/target/universal-apple-darwin/release/afterglow -verify_arch arm64 x86_64
 
       # The app's unit tests, after the build (they need the built frontend in dist/).
       # native/'s own tests run in tests.yml on Windows, and below on the Mac.
