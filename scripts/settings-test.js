@@ -175,16 +175,17 @@ async function backAndForward(page) {
   }
   // stepping in the full window: closing it stays on the wallpaper stepped to,
   // and one more back is still the list, scrolled to where it was
-  await page.click(side("apps"));
-  await page.click(side("wallpaper"));
-  await page.$eval(card("ink"), (x) => x.scrollIntoView({ block: "center" }));
-  const top = () => page.$eval("main", (x) => Math.round(x.scrollTop));
-  const before = await top();
-  await page.click(card("ink"));
   const settled = async (test) => {
     for (let i = 0; i < 40 && !test(await where()); i++) await new Promise((r) => setTimeout(r, 50));
     return where();
   };
+  await page.click(side("apps"));
+  await page.click(side("wallpaper"));
+  await settled((w) => w === "wallpaper"); // (a list not drawn yet can't be scrolled)
+  await page.$eval(card("ink"), (x) => x.scrollIntoView({ block: "center" }));
+  const top = () => page.$eval("main", (x) => Math.round(x.scrollTop));
+  const before = await top();
+  await page.click(card("ink"));
   await page.click(".wp-fs");
   await page.keyboard.press("ArrowRight");
   const full = await settled((w) => w.endsWith(" full") && !w.includes("/ink"));
