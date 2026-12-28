@@ -25,6 +25,12 @@ use crate::noise::{hash, smooth, vnoise};
 use lands::{Ground, LIT, Land, Times};
 use std::f32::consts::TAU;
 
+/// How high the sun stands over a place (degrees, all three; under 0 it has
+/// set) at `ms` since 1970: the monitors tool asks for its sunset
+pub fn sun_height(ms: f64, lat: f64, lon: f64) -> f64 {
+    geo::sun(ms).height(lat.to_radians(), lon.to_radians())
+}
+
 type Rgb = [f32; 3];
 
 /// A fine grid: the map needs every cell it can get

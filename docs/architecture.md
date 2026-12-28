@@ -10,11 +10,14 @@ src-tauri/src/
   apps.rs        the apps heard from: allowed or blocked, what each one does
   connectors/    watchers that turn other apps' activity into signals
   awake.rs       keeps the computer awake, by hand or while chosen apps run
+  tools/         small things for the computer: monitors, sound, focus, … (Settings → tools)
   endpoint.rs    the local endpoint (POST 127.0.0.1:47811/signal)
   settings.rs    saved choices; tray.rs, extras.rs, updates.rs, logfile.rs
   reports.rs     problem reports: kept on the computer, sent only by hand
 src/
   main.js        the Settings window (index.html), terminal.js its look
+  toolspage.js   the tools' pages, one file each in tools/
+  panel.js       the tools' panel by the tray icon (panel.html)
   wallpapers/    the catalog, palettes and clock styles Settings shows
 native/          the wallpapers, edge light and corners, drawn natively
   src/scenes/    one file per wallpaper (a Scene), its shaders beside it
@@ -41,6 +44,18 @@ Reactions that arrive while nobody is watching are held and replayed. AfterGlow 
 - Windows behind the icons get no mouse events, so the app polls the cursor and hands it to the walls.
 - Settings' previews, stills and the wallpaper page's live picture are drawn by the same code off screen (`previews.rs`).
 - Add one in `native/src/scenes.rs`, `src/wallpapers/catalog.js` and `WALLPAPERS` in `settings.rs`.
+
+## Tools
+
+`src-tauri/src/tools/`, one file per tool; `mod.rs` lists them (`IDS`) and says the rules they keep:
+
+- Each is switched on by itself, and an off tool does nothing: no thread, no keys, no place in the panel. One that changes something on the computer itself (`CHANGES`) starts off, says so on its page, and puts things back when it's switched off.
+- What a tool draws over windows goes through see-through, click-through windows (`glass.rs`, `native/src/glass.rs`), never over a fullscreen game. What belongs on the wallpaper is drawn by the walls (`native/src/overlay/`).
+- The panel (`panel.rs`) and the local endpoint take the same typed lines ("focus 25", "sound desk"): `line.rs`.
+- Every tool works on Windows and on a Mac. What differs is in files named after the system: `macos.rs`, `ddc_macos.rs` and `sound_macos.rs` beside `ddc.rs` and `sound_windows.rs`. Only an output per app (sound) is Windows' alone: macOS has no such setting. Batteries (`batteries*.rs`) reads Logitech devices the same way on both; Bluetooth devices and controllers come from each system, and Windows isn't told AirPods' or PlayStation controllers' levels. On a Mac an external monitor's settings need Apple silicon and a port that carries them; others get the black veil.
+- All monitors are in one space (`screens.rs`): on a Mac, screens of different sharpness share no pixels otherwise.
+
+To add one: a file here, its id in `IDS`, its state, settings and actions in `mod.rs`, and its page in `src/tools/` (listed in `src/toolspage.js`).
 
 ## Conventions
 

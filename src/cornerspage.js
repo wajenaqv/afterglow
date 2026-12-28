@@ -18,7 +18,7 @@
 
 import { hoverClock } from "./wallpapers/hoverclock.js";
 import { nowPlaying } from "./wallpapers/nowplaying.js";
-import { hoverCorners, labelFor, listHTML, calendarHTML, cornerColours, dress, fadeLines } from "./wallpapers/hovercorners.js";
+import { hoverCorners, labelFor, listHTML, calendarHTML, batteriesHTML, cornerColours, dress, fadeLines } from "./wallpapers/hovercorners.js";
 import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
@@ -35,6 +35,7 @@ export const THINGS = {
   playing: { name: "now playing", kind: "shows" },
   list: { name: "waiting list", kind: "shows" },
   calendar: { name: "calendar", kind: "shows" },
+  batteries: { name: "batteries", kind: "shows" },
   pet: { name: "desk pet", kind: "shows" },
   quiet: { name: "quiet", kind: "does" },
   seen: { name: "all seen", kind: "does", about: "Everything waiting counts as seen: the lanterns go out." },
@@ -66,6 +67,13 @@ const SAMPLE_LIST = [
   { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 },
   { name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 },
 ];
+
+// devices for the picture when none have been found
+const SAMPLE_BATTERIES = {
+  warn: "mark",
+  status: "",
+  list: [["mouse", 66], ["headset", 41], ["keyboard", 12]].map(([name, level]) => ({ name, level, rough: false, charging: false, low: level < 15, ago: "" })),
+};
 
 /** The corners from the saved parts (hover.rs layout) */
 export function layoutOf(s = {}) {
@@ -116,6 +124,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
   };
   const clock = hoverClock([SCREEN], { on: false }, wall(), face);
   const music = nowPlaying([SCREEN], { on: false }, { toggle: () => {}, root: face });
+  const batteries = () => (st.batteries?.list?.length ? st.batteries : SAMPLE_BATTERIES);
   const where = (thing) => Object.keys(layout).find((c) => layout[c] === thing);
   const tryCorners = hoverCorners([SCREEN], { corners: {} }, {
     state: async () => ({ ...st, ...(await invoke("hover_state").catch(() => ({}))) }),
@@ -174,6 +183,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
         ...st,
         list: st.list?.length ? st.list : SAMPLE_LIST,
         meetings: st.meetings?.length ? st.meetings : sampleMeetings(sampleAt),
+        batteries: batteries(),
         try_labels: Object.fromEntries(Object.values(actions).map((a) => [a, `${labelFor(a, st) ?? THINGS[a]?.name ?? a} (just trying)`])),
       });
       tellNative("arrange", arranging);
@@ -190,8 +200,10 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
             ? listHTML(st.list?.length ? st.list : SAMPLE_LIST, { lines: hover.list_lines, jobs: hover.list_jobs })
             : thing === "calendar"
               ? calendarHTML(st.meetings?.length ? st.meetings : sampleMeetings(), { range: hover.cal_range })
-              : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
-        return `<pre class="hover-corner on cn-label" style="${pos}">${thing === "list" || thing === "calendar" ? fadeLines(text, hover, colours) : esc(text)}</pre>`;
+              : thing === "batteries"
+                ? batteriesHTML(batteries())
+                : `[ ${labelFor(thing, st) ?? THINGS[thing].name} ]`;
+        return `<pre class="hover-corner on cn-label" style="${pos}">${["list", "calendar", "batteries"].includes(thing) ? fadeLines(text, hover, colours) : esc(text)}</pre>`;
       })
       .join("");
     for (const el of still.children) dress(el, hover, colours);
@@ -528,6 +540,12 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     if (page.hidden || document.hidden) return;
     const next = await invoke("hover_state").catch(() => null);
     if (next) st = next;
+    // batteries switched off on its own page: its corner is empty
+    const c = where("batteries");
+    if (c && next?.prefs?.corners && next.prefs.corners[c] !== "batteries") {
+      layout = { ...layout };
+      delete layout[c];
+    }
     cal = (await invoke("calendar_state").catch(() => null)) ?? cal;
     paint();
   }

@@ -32,14 +32,19 @@ const GLYPH_PX: f32 = 11.0;
 pub const LOOKS: &[&str] = &["thread", "glyphs", "embers", "tide"];
 
 /// Something waiting
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item {
     pub source: String,
     pub colour: [u8; 3],
-    /// jobs: "running", "needs", "failed", "done"; apps: ""
+    /// jobs: "running", "needs", "failed", "done"; apps: ""; a round of focus
+    /// and a timer: "focus", "break", "timer", then "rang"
     pub kind: String,
     /// what the tag at the cursor calls it
     pub name: String,
+    /// what the tag says after the name ("" = the kind's own word)
+    pub says: String,
+    /// how much of it is lit, 0..1 (None: all of it)
+    pub part: Option<f64>,
 }
 
 /// What a strip is told, every second or so
@@ -346,7 +351,7 @@ pub fn over(bgra: &[u8], under: [u8; 3]) -> Vec<u8> {
 pub fn sample_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64) -> Vec<u8> {
     let items = [("a", [37, 211, 102]), ("b", [224, 30, 90]), ("c", [66, 133, 244])]
         .iter()
-        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new(), name: String::new() })
+        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new(), name: String::new(), ..Default::default() })
         .collect();
     let mut px = vec![0u8; w * h * 4];
     let mut l = Lights::new(false);
@@ -377,8 +382,8 @@ pub fn sample_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f6
 pub fn sample_jobs_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64, rest: Option<(f64, f64)>) -> Vec<u8> {
     let items = [("drift", "failed", [0xff, 0x46, 0x3c]), ("render", "running", [0xbe, 0xe1, 0xff]), ("notes", "needs", [0xff, 0xb4, 0x32]), ("build", "done", [0x33, 0xff, 0x99])]
         .iter()
-        .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string() })
-        .chain([("WhatsApp", [37, 211, 102]), ("Discord", [88, 101, 242])].iter().map(|(name, colour)| Item { source: name.to_lowercase(), colour: *colour, kind: String::new(), name: name.to_string() }))
+        .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string(), ..Default::default() })
+        .chain([("WhatsApp", [37, 211, 102]), ("Discord", [88, 101, 242])].iter().map(|(name, colour)| Item { source: name.to_lowercase(), colour: *colour, kind: String::new(), name: name.to_string(), ..Default::default() }))
         .collect();
     let mut px = vec![0u8; w * h * 4];
     let mut l = Lights::new(false);
@@ -405,7 +410,7 @@ mod tests {
     use super::*;
 
     fn item(s: &str, kind: &str) -> Item {
-        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into(), name: s.into() }
+        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into(), name: s.into(), ..Default::default() }
     }
     fn look(items: Vec<Item>, shown: bool, which: &str) -> Look {
         Look { items, shown, look: which.into(), ..Look::default() }
@@ -501,7 +506,7 @@ mod tests {
 
     #[test]
     fn jobs_at_work_ask_for_no_frames_between_two_glints() {
-        let job = |name: &str, kind: &str| Item { source: format!("job:{name}"), colour: [190, 225, 255], kind: kind.into(), name: name.into() };
+        let job = |name: &str, kind: &str| Item { source: format!("job:{name}"), colour: [190, 225, 255], kind: kind.into(), name: name.into(), ..Default::default() };
         // the gaps between frames over 9 s, drawing exactly when asked to
         let gaps = |items: Vec<Item>, which: &str| {
             let (w, h) = (1000usize, 130usize);
@@ -538,7 +543,7 @@ mod tests {
     /// edge, or a job's new state, must not wait that out
     #[test]
     fn the_wait_between_glints_ends_when_something_changes() {
-        let job = |kind: &str| Item { source: "job:render".into(), colour: [190, 225, 255], kind: kind.into(), name: "render".into() };
+        let job = |kind: &str| Item { source: "job:render".into(), colour: [190, 225, 255], kind: kind.into(), name: "render".into(), ..Default::default() };
         let (w, h) = (1000usize, 130usize);
         let mut px = vec![0u8; w * h * 4];
         let mut l = Lights::new(false);

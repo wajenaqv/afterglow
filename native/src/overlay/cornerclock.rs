@@ -82,8 +82,9 @@ impl CornerClock {
 
     pub fn frame(&mut self, t: &mut Tools, s: &Shared, view: View, cursor: Option<(f32, f32)>, paused: bool, now: f64, dt: f32, wall: [Rgb; 2]) -> bool {
         let c = &s.clock;
-        // never while the clock wallpaper shows (one clock is enough), nor with corners switched off
-        let allowed = c.on && s.wall != "clock" && s.hover.on;
+        // never while the clock wallpaper shows (one clock is enough), nor with corners switched off,
+        // nor where a focus round's time stands in its place
+        let allowed = c.on && s.wall != "clock" && s.hover.on && !s.focus.in_corner();
         let right = c.corner.ends_with("right");
         if allowed && !c.always {
             let inside = cursor.is_some_and(|at| layout::in_zone(view, &c.corner, (ZONE_W, ZONE_H), at));

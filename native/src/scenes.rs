@@ -52,6 +52,9 @@ mod techy;
 mod words;
 mod worldmap;
 
+pub use clocktime::utc_offset_minutes;
+pub use worldmap::sun_height;
+
 /// What a painter is given each frame
 pub struct Look<'a> {
     /// the scene's clock, seconds (starts at 20 like the web versions)

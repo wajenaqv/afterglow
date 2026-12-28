@@ -14,6 +14,7 @@
 //   now_playing      the now-playing corner (nowplaying.rs)
 //   hover            hover corners and how long quiet lasts (hover.rs)
 //   jobs             long work that says when it's done (jobs.rs)
+//   tools            the tools: which are on, and what each does (tools/mod.rs)
 //   deskpet          the ASCII pet that mirrors jobs (deskpet.rs)
 //   fps              frame rate for every wallpaper: 30 (smooth), 20 (light), 15 (eco)
 //   theme            the Settings window's colours: afterglow, dark or light
@@ -110,6 +111,9 @@ pub struct Settings {
     pub system_wallpaper: String,
     /// Optional global shortcuts, none until recorded (shortcuts.rs)
     pub shortcuts: crate::shortcuts::Prefs,
+    /// The tools (tools/mod.rs). A file from before them keeps keep awake on.
+    #[serde(default = "crate::tools::Prefs::before_tools")]
+    pub tools: crate::tools::Prefs,
     /// Where the Settings window was last left (winstate.rs)
     pub window: crate::winstate::Place,
     /// AfterGlow as the screensaver (screensaver.rs)
@@ -176,6 +180,7 @@ impl Default for Settings {
             theme: "dark".into(),
             system_wallpaper: "still".into(),
             shortcuts: Default::default(),
+            tools: Default::default(),
             window: Default::default(),
             screensaver: Default::default(),
         }
@@ -297,6 +302,7 @@ fn tidy(mut s: Settings) -> Settings {
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
     s.deskpet = s.deskpet.clone().tidy();
     s.shortcuts = s.shortcuts.clone().tidy();
+    s.tools = s.tools.clone().tidy();
     s.screensaver.tidy();
     // the screensaver's OLED care starts as the desktop's is
     s.screensaver.oled.get_or_insert(s.oled);
@@ -730,7 +736,8 @@ mod migration {
         assert!(s.setup_done);
         assert_eq!(s.theme, "afterglow");
         // rules are never written back
-        assert!(!serde_json::to_string(&s).unwrap().contains("\"rules\""));
+        // (the sound tool has rules of its own, inside `tools`)
+        assert!(serde_json::to_value(&s).unwrap().get("rules").is_none());
     }
 
     #[test]

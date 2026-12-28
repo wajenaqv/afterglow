@@ -182,6 +182,12 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// The player whose song is on the card: what the system calls it, and its
+/// name (for the sound tool's rules, tools/sound.rs)
+pub fn player(app: &AppHandle) -> Option<String> {
+    app.state::<NowPlaying>().chosen.lock().unwrap().as_ref().map(|s| format!("{} {} {}", s.handle, s.player, s.name))
+}
+
 /// Look again now (a change in Settings, a pause)
 pub fn nudge(app: &AppHandle) {
     let np = app.state::<NowPlaying>();
@@ -239,6 +245,9 @@ fn look(app: &AppHandle, prefs: &Prefs, covers: &mut CoverCache) {
     let before = np.chosen.lock().unwrap().as_ref().map(|s| s.player.clone());
     let chosen = choose(&sessions, account, &prefs.hidden, before.as_deref());
     *np.chosen.lock().unwrap() = chosen.clone();
+    if before != chosen.as_ref().map(|s| s.player.clone()) {
+        crate::tools::sound::card(app);
+    }
     let track = chosen.map(|s| {
         let cover = covers.get(&s);
         Track {

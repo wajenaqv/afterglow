@@ -102,6 +102,11 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: native
         run: cargo test --locked --all-targets --no-run
+      # the tools' see-through windows: put up, clicked, typed on and taken down
+      - name: the tools' windows (macOS)
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: cargo run --locked --bin afterglow-native -- --glass-check
       - name: check the Mac test kit
         if: runner.os == 'macOS'
         run: bash -n scripts/macos/native-check.sh

@@ -18,6 +18,9 @@
 // (calendar.rs), the next one in amber with how long until it starts; with
 // hover.cal_warn on, the corner keeps a mark from 15 minutes before one.
 //
+// "batteries" (tools/batteries.rs) runs nothing: a bar for each wireless
+// device, amber when low, and a mark for a low one while you're elsewhere.
+//
 // "list" is different: it runs nothing. Resting there shows everything
 // waiting (the app's colour, its name, how many, how long ago), kept up to
 // date while you stay, gone when you leave.
@@ -56,7 +59,10 @@ const MARKS = {
   pause: (st) => (st.paused ? "paused" : ""),
   awake: (st) => (st.awake ? "keeping awake" : ""),
   calendar: (st) => calendarMark(st.meetings, st.prefs?.cal_warn, Date.now()),
+  batteries: (st) => (st.batteries?.warn === "none" ? "" : (st.batteries?.list ?? []).filter((d) => d.low).slice(0, 3).map((d) => `${d.name} ${percent(d)}`).join(" · ")),
 };
+const SHOWS = ["list", "calendar", "batteries"]; // run nothing, show something while you stay
+const percent = (d) => `${d.rough ? "~" : ""}${d.level}%`;
 const MARK_BEFORE = 15 * 60_000; // the calendar's mark shows this long before a meeting
 const SOON = 60 * 60_000; // the agenda counts down to a meeting this close
 
@@ -115,6 +121,22 @@ export function calendarHTML(meetings, { range = "two", status = "" } = {}, now 
     else out.push(`• <b>${hhmm(m.start)}</b>  ${title}`);
   }
   return out.join("\n");
+}
+const BAR = 12; // a battery's bar in characters
+/** The batteries corner's text: a line per device (corners.rs battery_lines) */
+export function batteriesHTML({ list = [], status = "" } = {}) {
+  if (!list.length) return `<b>[ ${esc(status || "no wireless devices found")} ]</b>`;
+  const width = Math.max(...list.map((d) => d.name.length));
+  const lines = list.map((d) => {
+    const full = Math.max(1, Math.round((BAR * d.level) / 100));
+    const name = esc(d.name.padEnd(width));
+    const [bar, rest, level] = ["#".repeat(full), "·".repeat(BAR - full), percent(d).padStart(5)];
+    const tail = d.ago || (d.charging ? "charging" : "");
+    const line = (t) => `${t(name)}  ${t(bar)}${rest}  ${t(level)}${tail ? `  ${tail}` : ""}`;
+    if (d.ago) return `<span class="cal-past">${line((x) => x)}</span>`;
+    return d.low ? `<span class="cal-soon">${line((x) => x)}</span>` : line((x) => `<b>${x}</b>`);
+  });
+  return ["<b>batteries</b>", ...lines].join("\n");
 }
 const LIST_EVERY = 2000; // ms between looks while the list is up
 const LIST_MAX = 8; // lines unless the settings say (list_lines); the rest as "and 3 more"
@@ -410,7 +432,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
         if (!m) continue;
         if (text) {
           m.textContent = text;
-          m.classList.toggle("cal", action === "calendar");
+          m.classList.toggle("cal", SHOWS.includes(action));
           Object.assign(m.style, at(s.fr, corner, EDGE_X, corner.startsWith("bottom") ? EDGE_BOTTOM : EDGE_TOP));
         }
         // hidden while you're resting in that corner (its label says it)
@@ -512,7 +534,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
         const why = st.reasons?.[s.i];
         const hidden = why !== undefined ? why === "covered" || why === "fullscreen" : s.fr.paused && !(s.action === "pause" && st.paused);
         if (hidden) return;
-        if (s.action === "list" || s.action === "calendar") {
+        if (SHOWS.includes(s.action)) {
           s.listTimer = setTimeout(() => ask === s.ask && showList(s, st), Math.max(0, WAIT - (performance.now() - s.since)));
           return;
         }
@@ -530,7 +552,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
   // the "list" corner: shown while you stay, looked at again every so often
   function showList(s, st) {
     s.el.classList.add("list");
-    const html = s.action === "calendar" ? calendarHTML(st.meetings, { range: cfg.cal_range, status: st.calendar_status }) : listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
+    const html = s.action === "calendar" ? calendarHTML(st.meetings, { range: cfg.cal_range, status: st.calendar_status }) : s.action === "batteries" ? batteriesHTML(st.batteries) : listHTML(st.list, { lines: cfg.list_lines, jobs: cfg.list_jobs });
     s.el.innerHTML = fadeLines(html, cfg, coloursOf(s));
     clearTimeout(s.hideTimer);
     s.el.classList.add("on");
@@ -546,7 +568,7 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
 
   function leave(s) {
     clearTimeout(s.listTimer);
-    if (s.action === "list" || s.action === "calendar") {
+    if (SHOWS.includes(s.action)) {
       s.el.classList.remove("on");
       setTimeout(() => !s.corner && s.el.classList.remove("list"), 400);
     }

@@ -31,6 +31,11 @@
 // edge at once without marking anything seen (`clear`): jobs as above, and
 // an app's light stays off (`hidden`) until that app has something new.
 //
+// A focus round and a timer (tools/focus.rs) are segments too, before the
+// jobs, and fill up as their time passes. They were started on purpose, so
+// they show on every monitor, covered or not, and with the edge switched off;
+// only a fullscreen app, the lock screen and a resting screen keep them away.
+//
 // Also the tray icon: it takes the waiting apps' colours in turn.
 //
 // One thread does it all, about once a second or when nudged (a lantern
@@ -140,6 +145,8 @@ struct Strip {
     rect: Rect,
     scale: f64,
     shown: bool,
+    /// Everything waiting, or only the tools' segments (the desktop shows there)
+    all: bool,
     /// When it last had something to show
     used: Instant,
 }
@@ -225,20 +232,30 @@ struct Light {
     colour: [u8; 3],
     kind: &'static str,
     name: String,
+    /// a tool's: what its tag says, and how much of it is lit (0..1)
+    says: String,
+    part: Option<f64>,
 }
 
 fn app_light(app: &AppHandle, l: Lantern) -> Light {
     let name = crate::apps::name_of(app, &l.source);
-    Light { source: l.source, colour: l.colour, kind: "", name }
+    Light { source: l.source, colour: l.colour, kind: "", name, says: String::new(), part: None }
 }
 
 fn job_light(j: crate::jobs::EdgeJob) -> Light {
-    Light { source: j.source, colour: j.colour, kind: j.kind, name: j.name }
+    Light { source: j.source, colour: j.colour, kind: j.kind, name: j.name, says: String::new(), part: None }
 }
+
+fn tool_light(l: crate::tools::focus::Light) -> Light {
+    Light { source: l.source.into(), colour: l.colour, kind: l.kind, name: l.name, says: l.says, part: Some(l.full as f64) }
+}
+
+/// The tools' segments (their sources begin so)
+const TOOL: &str = "tool:";
 
 fn samples(app: &AppHandle) -> Vec<Light> {
     // sources of their own: looking at a sample must not mark the real app seen
-    ["whatsapp", "slack", "gmail"].iter().map(|s| Light { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "", name: crate::apps::name_of(app, s) }).collect()
+    ["whatsapp", "slack", "gmail"].iter().map(|s| Light { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "", name: crate::apps::name_of(app, s), says: String::new(), part: None }).collect()
 }
 
 /// The jobs still on the edge: not the ones dismissed there, unless their
@@ -253,6 +270,10 @@ fn undismissed(jobs: Vec<crate::jobs::EdgeJob>, dismissed: &mut Vec<(String, &'s
 /// goes. An app: it's seen, everywhere.
 #[cfg(any(windows, target_os = "macos"))]
 fn seen(app: &AppHandle, source: String) {
+    if source.starts_with(TOOL) {
+        crate::tools::focus::seen(app, &source);
+        return;
+    }
     if !source.starts_with(crate::jobs::PREFIX) {
         crate::signals::dismiss_lantern(app.clone(), source);
         return;
@@ -346,25 +367,28 @@ fn tick(app: &AppHandle) {
         let jobs = undismissed(crate::jobs::edge_jobs(app), &mut edges.dismissed.lock().unwrap());
         items.extend(jobs.into_iter().map(job_light));
     }
+    let tools: Vec<Light> = crate::tools::focus::lights(app).into_iter().map(tool_light).collect();
+    // (nor over the lock screen, an app on the ordinary desktop on Windows 11)
+    let locked = (!items.is_empty() || !tools.is_empty()) && platform::session_locked();
+    let tools_show = !tools.is_empty() && !locked && !host::resting_now(app);
     let allowed = (cfg.on || trying)
         && !items.is_empty()
-        // (nor over the lock screen, an app on the ordinary desktop on Windows 11)
-        && !platform::session_locked()
+        && !locked
         && (trying || !(app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed) || host::resting_now(app) || (quiet_dnd && platform::do_not_disturb())));
 
     // where the strips go, and on which monitors they're wanted
-    let mut wanted: Vec<(Rect, f64, bool)> = Vec::new();
+    let mut wanted: Vec<(Rect, f64, bool, bool)> = Vec::new();
     let mut busy = false;
-    if cfg.on || trying {
+    if cfg.on || trying || tools_show {
         let monitors = app.available_monitors().unwrap_or_default();
         let full: Vec<(i32, i32, u32, u32, f64)> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())).collect();
         let hidden = if allowed && !trying { platform::covered(&full) } else { vec![trying && allowed; full.len()] };
         // not with an app in full screen; by choice (macOS) only where it's a game or a video
         let off = if cfg.fullscreen { platform::busy_on(&full) } else { vec![platform::fullscreen_app_in_front(); full.len()] };
         busy = off.iter().any(|&b| b);
-        for ((m, show), off) in monitors.iter().zip(hidden).zip(off) {
-            let show = show && !off;
-            wanted.push((strip_of(work_area(m), m.scale_factor(), &cfg.side), m.scale_factor(), show));
+        for ((m, all), off) in monitors.iter().zip(hidden).zip(off) {
+            let all = allowed && all;
+            wanted.push((strip_of(work_area(m), m.scale_factor(), &cfg.side), m.scale_factor(), (all || tools_show) && !off, all));
         }
     }
 
@@ -374,15 +398,16 @@ fn tick(app: &AppHandle) {
     let strips = {
         let mut strips = edges.strips.lock().unwrap();
         strips.retain(|s| {
-            let keep = wanted.iter().any(|(r, _, _)| *r == s.rect) && now.duration_since(s.used) < LINGER;
+            let keep = wanted.iter().any(|w| w.0 == s.rect) && now.duration_since(s.used) < LINGER;
             if !keep {
                 close.push(s.clone());
             }
             keep
         });
-        for (rect, scale, show) in &wanted {
+        for (rect, scale, show, all) in &wanted {
             match strips.iter_mut().find(|s| s.rect == *rect) {
                 Some(s) => {
+                    s.all = *all;
                     if *show {
                         s.used = now;
                     }
@@ -394,7 +419,7 @@ fn tick(app: &AppHandle) {
                 None if *show => {
                     let mut next = edges.next.lock().unwrap();
                     *next += 1;
-                    let s = Strip { label: format!("edge-{}", *next), id: *next, rect: *rect, scale: *scale, shown: true, used: now };
+                    let s = Strip { label: format!("edge-{}", *next), id: *next, rect: *rect, scale: *scale, shown: true, all: *all, used: now };
                     make.push(s.clone());
                     strips.push(s);
                 }
@@ -406,18 +431,19 @@ fn tick(app: &AppHandle) {
     #[cfg(any(windows, target_os = "macos"))]
     {
         let fullscreen = (!make.is_empty() || !turn.is_empty()) && busy;
-        native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
+        native_strips(app, make, close, turn, fullscreen, &strips, &items, if tools_show { &tools } else { &[] }, &cfg);
     }
     // other systems have no strips
     #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = (make, close, turn, strips, items);
+    let _ = (make, close, turn, strips, items, busy);
 }
 
 /// The strips: close, make, show or hide at once, then tell each what to
 /// draw. Called from the edge thread (the strips have a thread of their own;
 /// nothing here needs the main one).
 #[cfg(any(windows, target_os = "macos"))]
-fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Light], cfg: &Edge) {
+#[allow(clippy::too_many_arguments)]
+fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Light], tools: &[Light], cfg: &Edge) {
     use afterglow_native::{edge as lights, strips as native};
     let edges = app.state::<Edges>();
     let mut held = edges.native.lock().unwrap();
@@ -465,9 +491,9 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
             }
         }
         // told every time
-        let items: Vec<lights::Item> = items.iter().map(|l| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string(), name: l.name.clone() }).collect();
+        let told = |l: &Light| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string(), name: l.name.clone(), says: l.says.clone(), part: l.part };
         for s in strips.iter().filter(|s| !failed.contains(&s.label)) {
-            n.look(s.id, lights::Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() });
+            n.look(s.id, lights::Look { items: tools.iter().chain(items.iter().filter(|_| s.all)).map(told).collect(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() });
         }
     }
     // the last strip gone: so is the thread

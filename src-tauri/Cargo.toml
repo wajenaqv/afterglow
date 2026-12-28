@@ -37,6 +37,10 @@ tauri-plugin-global-shortcut = "2"
 [target.'cfg(windows)'.dependencies]
 # wallpapers drawn natively (wgpu) instead of in a webview: see src/nativewall.rs
 afterglow-native = { path = "../native" }
+# battery levels of Logitech devices (tools/batteries_logitech.rs)
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+# (the one Tauri uses: webviews.rs asks a window for its browser)
+webview2-com = "0.39"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",
@@ -57,8 +61,21 @@ windows = { version = "0.61", features = [
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_Graphics_Gdi",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Display",
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_Properties",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Time",
+  "Win32_System_WinRT",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_System_SystemInformation",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Input_XboxController",
   "Win32_UI_Accessibility",
   "Win32_System_Ole",
   "Win32_System_Variant",
@@ -78,6 +95,9 @@ windows = { version = "0.61", features = [
 # macOS: Objective-C messages to NSWindow (desktop level, all Spaces)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# battery levels of Logitech devices (tools/batteries_logitech.rs); shared, so
+# the mouse keeps working while it's asked
+hidapi = { version = "2.6", default-features = false, features = ["macos-shared-device"] }
 # the wallpaper store, to show our picture on every Space (platform/macos.rs)
 plist = "1"
 # the block macOS calls when the Space changes (platform/macos.rs on_space_change)

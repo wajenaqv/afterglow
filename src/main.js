@@ -19,6 +19,7 @@
 //   reports.rs    reports_state, send_reports, discard_reports, set_reports (reportspage.js)
 //   screensaver.rs screensaver_state, set_screensaver, start_screensaver,
 //                 open_system_saver_settings (screensaverpage.js)
+//   tools/        tools_state, tool_state, set_tool, set_tool_prefs, tool_do (toolspage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
 //                 account_sign_in, account_sign_out
 // Opened in a plain browser (bun run dev, localhost:5173), a stand-in keeps
@@ -31,6 +32,8 @@ import { check, decode, encode } from "./wallpapers/words.js";
 import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
 import { startAwake } from "./awakepage.js";
+import { startTools } from "./toolspage.js";
+import { toolsStandIn } from "./tools/standin.js";
 import { startEdge } from "./edgepage.js";
 import { startCorners, layoutOf } from "./cornerspage.js";
 import { startWelcome } from "./welcomepage.js";
@@ -82,6 +85,8 @@ function standIn(cmd, a) {
       localStorage.setItem("afterglow:settings", JSON.stringify(s));
     } catch {}
   };
+  const tool = toolsStandIn(cmd, a, s, save);
+  if (tool !== undefined) return tool;
   switch (cmd) {
     case "get_settings":
       return s;
@@ -317,7 +322,7 @@ function standIn(cmd, a) {
         count: 4,
       };
     case "hover_state":
-      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], meetings: (() => { const n = Date.now(), m = 60000; return [{ start: n - 120 * m, end: n - 90 * m, title: "inbox zero", all_day: false, day: "" }, { start: n + 12 * m, end: n + 27 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "standup", all_day: false, day: "" }, { start: n + 100 * m, end: n + 160 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "design review", all_day: false, day: "" }]; })(), calendar_status: "", prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
+      return { quiet: !!s.quietNow, quiet_left: s.quietNow?.minutes || null, paused: !!s.paused, awake: false, media: null, waiting: 3, batteries: toolsStandIn("batteries_corner", {}, s, save), list: [{ name: "Slack", colour: "#e01e5a", count: 1, kind: "", at: Date.now() - 22 * 60000 }, { name: "WhatsApp", colour: "#25d366", count: 3, kind: "", at: Date.now() - 4 * 60000 }, { name: "Claude northlight", colour: "#ffb340", count: null, kind: "needs", at: 0 }], meetings: (() => { const n = Date.now(), m = 60000; return [{ start: n - 120 * m, end: n - 90 * m, title: "inbox zero", all_day: false, day: "" }, { start: n + 12 * m, end: n + 27 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "standup", all_day: false, day: "" }, { start: n + 100 * m, end: n + 160 * m, title: s.hover?.cal_titles === "busy" ? "busy" : "design review", all_day: false, day: "" }]; })(), calendar_status: "", prefs: s.hover ?? { corners: {}, quiet_minutes: 60 } };
     case "set_awake":
       s.awake = a.awake;
       return save();
@@ -370,7 +375,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "jobs", "tools", "align", "awake", "batteries", "find", "focus", "icons", "monitors", "tests", "sound", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 // (or on "reports": the tray's "a problem report is waiting" line)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && [...PAGES, "reports"].includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
@@ -394,7 +399,6 @@ function show() {
   if (page === "welcome") welcomePage?.show();
   else welcomePage?.leave();
   for (const s of $$("main > section")) s.hidden = s.dataset.page !== page;
-  for (const a of $$(".side a")) a.setAttribute("aria-current", a.dataset.page === page ? "page" : "false");
   $("#cmd").textContent = page;
   document.body.dataset.page = page;
   // #wallpaper/<id>: that wallpaper's own page (wallpage.js); anything else closes it
@@ -403,7 +407,7 @@ function show() {
   const card = document.activeElement?.closest("#cards .card"); // the one you came back from
   card?.scrollIntoView({ block: "nearest" });
   syncPreviews(); // the cards' previews, if they're showing now
-  document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage
+  document.dispatchEvent(new Event("page-shown")); // appspage, powerpage, activitypage, the sidebar
 }
 nav.start(show); // back, forward and links (nav.js)
 // already on a wallpaper's own page: "wallpaper" in the sidebar goes up to the
@@ -795,6 +799,7 @@ startActivity({ invoke }); // activitypage.js
 // =========================== power (and the quiet rule on apps) ===========================
 const power = startPower({ invoke, inApp: IN_APP }); // powerpage.js
 const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
+startTools({ invoke, inApp: IN_APP }); // toolspage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js

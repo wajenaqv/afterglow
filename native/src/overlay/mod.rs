@@ -15,8 +15,10 @@
 pub mod draw;
 pub mod quads;
 
+mod align;
 mod card;
 mod cornerclock;
+mod focus;
 pub(crate) mod pet;
 pub mod layout;
 mod corners;
@@ -201,6 +203,8 @@ pub struct Shared {
     pub hover: HoverCfg,
     pub music: MusicCfg,
     pub pet: PetCfg,
+    /// the focus round that runs, if any
+    pub focus: focus::Focus,
     /// the wallpaper showing and its palette, for "match the wallpaper" colours
     pub wall: String,
     pub tint: String,
@@ -238,6 +242,8 @@ impl Spot {
 
 /// One monitor's corners
 struct Spot {
+    align: align::Part,
+    focus: focus::Shown,
     clock: cornerclock::CornerClock,
     corner: corners::Corner,
     /// every corner at once (show_all)
@@ -260,6 +266,7 @@ pub struct Overlay {
     pub shared: Shared,
     spots: Vec<Spot>,
     music: card::Music,
+    align: align::Align,
     ask: Sender<Ask>,
     answers: Receiver<Answer>,
     toggle: Box<dyn Fn() + Send>,
@@ -304,6 +311,7 @@ impl Overlay {
             hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into(), list_ago: true, list_count: true, list_big: false },
             music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
             pet: PetCfg { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() },
+            focus: Default::default(),
             wall: String::new(),
             tint: String::new(),
             oled: false,
@@ -312,8 +320,8 @@ impl Overlay {
             blank: Vec::new(),
             drift: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0), drifted: Vec::new() }).collect();
-        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, covering: false, on_icon: false }
+        let spots = (0..monitors).map(|_| Spot { align: Default::default(), focus: Default::default(), clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0), drifted: Vec::new() }).collect();
+        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), align: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, covering: false, on_icon: false }
     }
 
     /// Something of the app's changed (the events host.js listens for)
@@ -372,6 +380,10 @@ impl Overlay {
                 self.music.set_track(v, &self.shared.music, now);
                 self.spots.iter_mut().for_each(|sp| sp.card.stale());
             }
+            // the tools' part of the picture (src-tauri/src/tools/)
+            "focus" => s.focus.told(v),
+            "align" => self.align.told(v),
+            "sound" => self.music.set_outputs(v, now),
             "deskpet" => {
                 let p = &mut s.pet;
                 flag_of(v, "on", &mut p.on);
@@ -463,7 +475,7 @@ impl Overlay {
     /// Is there anything to draw or watch for at all? (when not, a wallpaper is drawn straight to the screen)
     pub fn active(&self) -> bool {
         let s = &self.shared;
-        s.oled || s.dim > 0.0 || s.blank.iter().any(|&b| b) || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
+        s.oled || s.focus.on || self.align.on || s.dim > 0.0 || s.blank.iter().any(|&b| b) || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
     }
 
     pub fn oled(&self) -> bool {
@@ -561,6 +573,8 @@ impl Overlay {
         // clock, the corners, the pet and the music card don't hear it there
         // (resting on an icon used to fill the card's pause ring).
         let cursor = if self.on_icon { None } else { cursor };
+        changed |= sp.align.frame(&mut tools, &self.align, i, view);
+        changed |= sp.focus.frame(&mut tools, s, i, view, cursor, paused, now, dt);
         changed |= sp.clock.frame(&mut tools, s, view, cursor, paused, now, dt, colours);
         let (all, state) = (self.show_all, self.state.as_ref());
         let asks = sp.corner.frame(&mut tools, s, view, if all { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
@@ -582,6 +596,9 @@ impl Overlay {
         changed |= card.changed;
         if card.toggle {
             (self.toggle)();
+        }
+        if let Some(id) = card.choose {
+            let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("sound:{id}")));
         }
         changed
     }
@@ -605,7 +622,9 @@ impl Overlay {
                 items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
             }
             let c = by(&self.shared.clock.corner);
+            sp.align.items(&mut items);
             sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
+            sp.focus.items(&mut items, move_by);
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
@@ -668,7 +687,9 @@ impl Overlay {
                 items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
             }
             let c = by(&self.shared.clock.corner);
+            sp.align.items(&mut items);
             sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
+            sp.focus.items(&mut items, move_by);
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
@@ -679,6 +700,13 @@ impl Overlay {
         }
         self.quads.draw_cpu(out, &items);
     }
+}
+
+/// Tools without a graphics card, for the tests of what draws with them
+#[cfg(test)]
+fn with_tools<T>(ty: &mut Type, f: impl FnOnce(&mut Tools) -> T) -> T {
+    let quads = Quads::new(None, wgpu::TextureFormat::Rgba8Unorm);
+    f(&mut Tools { gpu: None, quads: &quads, ty })
 }
 
 #[cfg(test)]
@@ -974,5 +1002,107 @@ mod tests {
         o.set_state(jobs(false));
         run(&mut o, 13.5, 3.0);
         assert!(!o.spots[0].pet.live(), "it didn't go back");
+    }
+
+    fn tools_overlay(heard: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> Overlay {
+        let heard = heard.clone();
+        let act = Box::new(move |a: &str| {
+            heard.lock().unwrap().push(a.to_string());
+            Ok(String::new())
+        });
+        Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), act, Box::new(|| {}))
+    }
+
+    /// Resting on the card's output line opens the list; resting on an output chooses it, once
+    #[test]
+    fn an_output_is_chosen_by_resting_on_it() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut o = tools_overlay(&heard);
+        o.event("nowplaying-prefs", &json!({ "on": true, "show": "always", "corner": "top-left", "size": "small", "rest_to_pause": true }), 0.0);
+        o.event("nowplaying", &json!({ "title": "A song", "artist": "Someone", "player_name": "Spotify", "playing": false, "position_ms": 0, "length_ms": 0, "at": 0, "cover": "", "song": "a" }), 0.0);
+        o.event("sound", &json!({ "on": true, "name": "headphones", "list": [{ "id": "h", "name": "headphones", "on": true }, { "id": "d", "name": "desk", "on": false }] }), 0.0);
+        let view = View { w: 1000.0, h: 700.0, d: 1.0 };
+        let mut now = 10.0;
+        let mut rest = |o: &mut Overlay, at: Option<(f32, f32)>, secs: f64| {
+            for _ in 0..(secs * 20.0) as u32 {
+                now += 0.05;
+                o.frame(None, 0, view, at, false, false, now);
+            }
+        };
+        rest(&mut o, None, 1.5);
+        let (line, _) = o.spots[0].card.outputs_at();
+        rest(&mut o, Some((line.0 + 5.0, line.1 + 5.0)), 1.0);
+        let (_, list) = o.spots[0].card.outputs_at();
+        let list = list.expect("the list didn't open");
+        // the second one, longer than it takes twice over
+        rest(&mut o, Some((list.0 + 5.0, list.1 + 25.0)), 2.5);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(*heard.lock().unwrap(), ["sound:d"]);
+        rest(&mut o, None, 1.0);
+        assert!(o.spots[0].card.outputs_at().1.is_none(), "the list stayed open");
+    }
+
+    fn round(shows: &str) -> Value {
+        let left = 600_000.0;
+        json!({ "on": true, "phase": "focus", "held": 0, "ends": epoch_ms() + left, "left": left, "total": 1_500_000.0, "shows": shows, "companion": "ember", "pet": "headphones", "main": 0 })
+    }
+
+    /// A round's time stands where the clock would; a companion on a paused
+    /// monitor isn't drawn again and again
+    #[test]
+    fn a_focus_round_takes_the_clocks_place_and_rests_while_paused() {
+        let mut o = tools_overlay(&Default::default());
+        let view = View { w: 1000.0, h: 700.0, d: 1.0 };
+        o.event("clock", &json!({ "on": true, "always": true }), 0.0);
+        let mut now = 10.0;
+        let mut run = |o: &mut Overlay, paused: bool| {
+            (0..40)
+                .filter(|_| {
+                    now += 0.05;
+                    o.frame(None, 0, view, None, false, paused, now)
+                })
+                .count()
+        };
+        run(&mut o, false);
+        assert!(o.spots[0].clock.place().is_some());
+        o.event("focus", &round("corner"), 0.0);
+        run(&mut o, false);
+        assert!(o.spots[0].clock.place().is_none(), "the clock and the round's time in one corner");
+        o.event("focus", &round("companion"), 0.0);
+        assert!(run(&mut o, false) > 8, "the companion stands still");
+        assert!(run(&mut o, true) <= 1, "a paused monitor was drawn again");
+        o.event("focus", &json!({ "on": false }), 0.0);
+        run(&mut o, false);
+        assert!(o.active() && o.spots[0].clock.place().is_some());
+    }
+
+    /// Pictures of the tools' parts, to look at: AFTERGLOW_LOOK=<folder>
+    #[test]
+    #[ignore]
+    fn tools_to_look_at() {
+        let Ok(folder) = std::env::var("AFTERGLOW_LOOK") else { return };
+        let view = View { w: 1000.0, h: 560.0, d: 1.0 };
+        let black = Frame::new(1000, 560);
+        for (name, companion, phase, part) in [("decode", "decode", "focus", 0.55), ("decode-break", "decode", "break", 0.35), ("ember", "ember", "focus", 0.2), ("ember-late", "ember", "focus", 0.8), ("ember-break", "ember", "break", 0.2), ("sunset", "sunset", "focus", 0.6), ("sunset-break", "sunset", "break", 0.4), ("pet", "pet", "focus", 0.3), ("corner", "corner", "focus", 0.3)] {
+            let mut o = tools_overlay(&Default::default());
+            o.event("clock", &json!({ "on": true, "always": true, "corner": "top-left" }), 0.0);
+            o.event("deskpet", &json!({ "on": true, "pet": "cat", "corner": "bottom-left", "show": "always" }), 0.0);
+            o.event("nowplaying-prefs", &json!({ "on": true, "show": "always", "corner": "top-right", "size": "small", "rest_to_pause": true }), 0.0);
+            o.event("nowplaying", &json!({ "title": "A song", "artist": "Someone", "player_name": "Spotify", "playing": true, "position_ms": 60000, "length_ms": 200000, "at": epoch_ms(), "cover": "", "song": "a" }), 0.0);
+            o.event("sound", &json!({ "on": true, "name": "headphones", "list": [{ "id": "h", "name": "headphones", "on": true }, { "id": "d", "name": "desk", "on": false }] }), 0.0);
+            let mut v = round(if ["pet", "corner"].contains(&companion) { companion } else { "companion" });
+            (v["companion"], v["phase"], v["ends"], v["held"]) = (json!(companion), json!(phase), json!(epoch_ms() + 1_500_000.0 * (1.0 - part)), json!(3));
+            o.event("focus", &v, 0.0);
+            o.event("align", &json!({ "on": true, "lined": false, "rows": [280] }), 0.0);
+            let line = |o: &Overlay| o.spots[0].card.outputs_at().0;
+            for k in 0..60 {
+                let l = line(&o);
+                o.frame(None, 0, view, (k > 25).then_some((l.0 + 5.0, l.1 + 5.0)), false, false, 10.0 + k as f64 * 0.05);
+            }
+            let mut out = Frame::new(1000, 560);
+            o.paint_cpu(&mut out, 0, view, &black);
+            let rgb: Vec<u8> = out.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
+            image::save_buffer(format!("{folder}/{name}.png"), &rgb, 1000, 560, image::ColorType::Rgb8).unwrap();
+        }
     }
 }

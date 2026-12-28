@@ -7,6 +7,9 @@
 //          as if you had rested the cursor on each. The waiting list keeps
 //          everything: nothing is marked seen (edge::clear).
 //
+// The tools' keys (tools/mod.rs `keys`) are registered here too, only while
+// their tool is on (`sync_tools`); each is chosen on its tool's page.
+//
 // Nothing else happens when one is used: no sound, no popup.
 //
 // Keys are written the way the page records them: modifiers, then one key
@@ -76,6 +79,9 @@ pub struct Shortcuts {
     active: Mutex<Vec<(&'static str, Shortcut)>>,
     /// Let go of while Settings records keys (`shortcuts_listen`), to be taken back after
     let_go: Mutex<Vec<(&'static str, Shortcut)>>,
+    /// The tools' keys registered now, and the ones that couldn't be had
+    tools: Mutex<Vec<(&'static str, Shortcut)>>,
+    taken: Mutex<Vec<&'static str>>,
 }
 
 /// Keys as a shortcut: one key with Ctrl, Alt or the Windows / Command key
@@ -101,7 +107,13 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             }
             let which = app.state::<Shortcuts>().active.lock().unwrap().iter().find(|(_, s)| s == shortcut).map(|(which, _)| *which);
             if let Some(which) = which {
-                run(app, which);
+                return run(app, which);
+            }
+            let tool = app.state::<Shortcuts>().tools.lock().unwrap().iter().find(|(_, s)| s == shortcut).map(|(which, _)| *which);
+            if let Some(which) = tool {
+                // (elsewhere: a tool may wait for this thread)
+                let app = app.clone();
+                std::thread::spawn(move || crate::tools::key(&app, which, true));
             }
         })
         .build()
@@ -150,6 +162,45 @@ pub fn start(app: &AppHandle) {
     }
 }
 
+/// Register the tools' keys as they are now: those of a tool switched off, or
+/// changed, are let go. One that AfterGlow or another app has already is noted
+/// in `taken`.
+pub fn sync_tools(app: &AppHandle) {
+    let shortcuts = app.state::<Shortcuts>();
+    let (own, wanted) = {
+        let host = app.state::<Host>();
+        let s = host.settings.lock().unwrap();
+        (s.shortcuts.clone(), crate::tools::keys(&s.tools))
+    };
+    if !shortcuts.let_go.lock().unwrap().is_empty() {
+        return; // Settings is recording: when it has finished
+    }
+    let mut now = shortcuts.tools.lock().unwrap();
+    for (_, shortcut) in now.drain(..) {
+        let _ = app.global_shortcut().unregister(shortcut);
+    }
+    let mut taken = Vec::new();
+    for (which, keys) in wanted {
+        let Ok(shortcut) = parse(&keys) else { continue };
+        let ours = WHICH.iter().any(|w| same(own.get(w), &keys)) || now.iter().any(|(_, s)| *s == shortcut);
+        if ours || app.global_shortcut().register(shortcut).is_err() {
+            taken.push(which);
+        } else {
+            now.push((which, shortcut));
+        }
+    }
+    let mut before = shortcuts.taken.lock().unwrap();
+    for which in taken.iter().filter(|t| !before.contains(t)) {
+        crate::alog!("afterglow: shortcut {which}: its keys are taken");
+    }
+    *before = taken;
+}
+
+/// The tools' keys another shortcut has already
+pub fn taken(app: &AppHandle) -> Vec<&'static str> {
+    app.state::<Shortcuts>().taken.lock().unwrap().clone()
+}
+
 /// Settings is recording keys (`on`), or has finished. While it records,
 /// AfterGlow lets go of its own shortcuts: held, their keys would never
 /// reach the page (and would pause the wallpaper instead).
@@ -167,6 +218,9 @@ pub fn listen(app: &AppHandle, on: bool) {
             let _ = app.global_shortcut().unregister(shortcut);
             let_go.push((which, shortcut));
         }
+        for (_, shortcut) in shortcuts.tools.lock().unwrap().drain(..) {
+            let _ = app.global_shortcut().unregister(shortcut);
+        }
         return;
     }
     for (which, shortcut) in let_go.drain(..) {
@@ -175,6 +229,8 @@ pub fn listen(app: &AppHandle, on: bool) {
             Err(e) => crate::alog!("afterglow: shortcut {which}: its keys are taken ({e})"),
         }
     }
+    drop((let_go, active));
+    sync_tools(app);
 }
 
 #[derive(Serialize)]
@@ -211,6 +267,10 @@ pub fn set_shortcut(app: AppHandle, which: String, keys: String) -> Result<State
     let new = if keys.is_empty() { None } else { Some(parse(&keys)?) };
     if new.is_some() && WHICH.iter().any(|other| *other != which && same(&keys, before.get(other))) {
         return Err("same".into());
+    }
+    if let (Some(new), true) = (new, app.state::<Shortcuts>().tools.lock().unwrap().iter().any(|(_, s)| Some(*s) == new)) {
+        crate::alog!("afterglow: shortcut {which}: {new} is a tool's");
+        return Err("taken".into());
     }
     let shortcuts = app.state::<Shortcuts>();
     let old = shortcuts.active.lock().unwrap().iter().find(|(w, _)| *w == which).map(|(_, s)| *s);

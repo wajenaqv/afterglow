@@ -1478,6 +1478,27 @@ pub fn running_apps() -> Vec<crate::awake::RunningApp> {
     out
 }
 
+/// Run `f` on the main thread and wait for what it returns (AppKit's lists
+/// are only right there). Not with a lock held that the main thread may want.
+pub fn on_main<R>(f: impl FnOnce() -> R) -> R {
+    struct Job<F, R>(Option<F>, Option<R>);
+    extern "C" fn work<F: FnOnce() -> R, R>(job: *mut c_void) {
+        let job = unsafe { &mut *(job as *mut Job<F, R>) };
+        job.1 = job.0.take().map(|f| f());
+    }
+    fn go<F: FnOnce() -> R, R>(f: F) -> R {
+        let mut job = Job(Some(f), None);
+        // (in a test nothing runs the main queue: see running_apps)
+        if cfg!(test) || unsafe { pthread_main_np() } != 0 {
+            work::<F, R>(&mut job as *mut _ as *mut c_void);
+        } else {
+            unsafe { dispatch_sync_f(&_dispatch_main_q, &mut job as *mut _ as *mut c_void, work::<F, R>) };
+        }
+        job.1.expect("the main thread ran it")
+    }
+    go(f)
+}
+
 /// An NSString as a Rust String
 pub(super) unsafe fn ns_string(s: *mut AnyObject) -> Option<String> {
     unsafe {

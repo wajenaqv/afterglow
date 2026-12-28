@@ -13,6 +13,8 @@
 //!   report    what draws the walls now (graphics card or CPU, and why), for Settings
 //!   strips    the edge light's see-through, click-through strip windows (strips.rs
 //!             on Windows, strips_macos.rs on a Mac: the same API)
+//!   glass     see-through windows above everything, for the tools (find cursor, screen tests, ...)
+//!   toolart   the pictures those show
 //!   cover     cover mode (the screensaver): the walls above everything until input
 //!   mac       (macOS) text by Core Text, the local time for the clocks
 
@@ -29,6 +31,7 @@ pub mod petpop;
 #[path = "strips_macos.rs"]
 pub mod strips;
 pub mod cpu;
+pub mod glass;
 pub mod headless;
 pub mod motion;
 pub mod offscreen;
@@ -37,6 +40,7 @@ pub mod gpu;
 pub mod ink;
 pub mod scenes;
 pub mod overlay;
+pub mod toolart;
 pub mod wallcolours;
 #[cfg(windows)]
 pub mod wall;

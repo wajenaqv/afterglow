@@ -24,6 +24,10 @@
 //! right, like light down a wire: it is working. The others (needs you,
 //! failed, done) are bright and only breathe.
 //!
+//! A focus round and a timer (src-tauri/src/tools/focus.rs) are segments too:
+//! lit as far as their time has passed, dim after, and otherwise still. Only
+//! a timer that has ended can be dismissed.
+//!
 //! The cursor (the strips take no mouse events; the app tells them where it
 //! is): over a segment, a small tag beside the cursor says at once which job
 //! it is and its state ("drift · failed"). Resting on it for DWELL seconds
@@ -132,6 +136,11 @@ fn word(kind: &str) -> &str {
     }
 }
 
+/// A round of focus or a timer that still runs: still, and not dismissed
+fn steady(kind: &str) -> bool {
+    matches!(kind, "focus" | "break" | "timer")
+}
+
 /// The strip and the side its light lies on: u runs along the edge, v inward
 pub struct Frame<'a> {
     pub side: &'a str,
@@ -180,6 +189,9 @@ struct Seg {
     source: String,
     name: String,
     kind: String,
+    /// what its tag says ("": its kind's word), and how much of it is lit
+    says: String,
+    part: Option<f64>,
     col: [f64; 3],
     to: [f64; 3],
     /// where it is now (it glides to its place)
@@ -278,14 +290,14 @@ impl Segs {
             match old.iter().position(|s| s.source == j.source && !s.gone) {
                 Some(i) => {
                     let mut s = old.remove(i);
-                    (s.to, s.name) = (to, j.name.clone());
+                    (s.to, s.name, s.says, s.part) = (to, j.name.clone(), j.says.clone(), j.part);
                     if s.kind != j.kind {
                         // news: it swells, and a cursor parked on it isn't looking at it
                         (s.kind, s.pop, s.fill, s.away) = (j.kind.clone(), 1.0, 0.0, false);
                     }
                     self.segs.push(s);
                 }
-                None => self.segs.push(Seg { phase: j.source.bytes().map(|b| b as u32).sum::<u32>() as f64 * 0.37 % 1.0, source: j.source.clone(), name: j.name.clone(), kind: j.kind.clone(), col: to, to, x: 0.0, len: 0.0, placed: false, amp: 0.0, pop: 1.0, fill: 0.0, away: false, under: false, gone: false, folded: false }),
+                None => self.segs.push(Seg { phase: j.source.bytes().map(|b| b as u32).sum::<u32>() as f64 * 0.37 % 1.0, source: j.source.clone(), name: j.name.clone(), kind: j.kind.clone(), says: j.says.clone(), part: j.part, col: to, to, x: 0.0, len: 0.0, placed: false, amp: 0.0, pop: 1.0, fill: 0.0, away: false, under: false, gone: false, folded: false }),
             }
         }
         // the rest have left: they fade where they are
@@ -367,7 +379,7 @@ impl Segs {
             if !(under && s.amp > 0.5) {
                 s.fill = (s.fill - dt * 4.0).max(0.0);
             } else {
-                if s.away {
+                if s.away && !steady(&s.kind) {
                     let here = mouse.unwrap_or_default();
                     let resting = rest.as_ref().is_some_and(|r| r.source == s.source && (r.at.0 - here.0).hypot(r.at.1 - here.1) <= STILL);
                     if !resting {
@@ -386,7 +398,9 @@ impl Segs {
             if still || !showing || s.amp <= 0.01 {
                 continue;
             }
-            if s.kind != "running" {
+            if steady(&s.kind) {
+                // (it moves on when the app tells how much has passed)
+            } else if s.kind != "running" {
                 alive = true;
             } else if glint(now, s.len, s.phase).is_some() {
                 glinting = true;
@@ -404,7 +418,7 @@ impl Segs {
         // only a rest on a segment counts on
         // (not one whose state changed under the cursor: that isn't being
         // looked at, and timing it would keep frames coming for nothing)
-        self.rest = rest.filter(|r| self.segs.iter().any(|s| s.source == r.source && !s.gone && s.away && on(s.x, s.len)));
+        self.rest = rest.filter(|r| self.segs.iter().any(|s| s.source == r.source && !s.gone && s.away && !steady(&s.kind) && on(s.x, s.len)));
         // (a rest is being timed: its fill starts in a moment)
         busy |= self.rest.is_some();
         Step { seen, busy, glint: glinting, alive, wake }
@@ -425,6 +439,7 @@ impl Segs {
             // running: dim and steady; the rest breathe slowly
             let glow = match s.kind.as_str() {
                 "running" => 0.42,
+                k if steady(k) => 0.85 + s.pop * 0.25,
                 _ if still => 0.85,
                 _ => 0.82 + 0.1 * (now / 1000.0 * (std::f64::consts::TAU / 6.0) + s.x * 0.01).sin() + s.pop * 0.25,
             };
@@ -434,6 +449,11 @@ impl Segs {
                 let (peak, full, filled) = ((s.amp * level).min(1.0), (s.amp * shown).min(1.0), s.len * s.fill);
                 // how lit it is `u` px along, and how white: the fill, the glint, its own light
                 let tone = |u: f64| -> (f64, f64) {
+                    if let Some(part) = s.part {
+                        // as far as its time has passed, a light at the front
+                        let front = (-((u - part * s.len) / 9.0).powi(2)).exp() * 0.8;
+                        return if u <= part * s.len { (a, front) } else { (a * 0.3 + a * 0.7 * front, front) };
+                    }
                     if u < filled {
                         return (full, 1.0);
                     }
@@ -447,10 +467,18 @@ impl Segs {
             // thread: a dark band, the line on it at full colour, a tight bloom above
             let a = (a * THREAD_GAIN).min(1.0);
             drawn = union(drawn, bar(c, f, s.x - 1.0, s.x + s.len + 1.0, 0.0, BACKING.0, BLACK.map(f64::from), (s.amp * shown * BACKING.1).min(1.0)));
-            drawn = union(drawn, bar(c, f, s.x, s.x + s.len, 0.0, THICK, s.col, a));
+            // (a round's or a timer's: only as far as its time has passed)
+            let lit = s.len * s.part.unwrap_or(1.0).clamp(0.0, 1.0);
+            if lit < s.len {
+                drawn = union(drawn, bar(c, f, s.x + lit, s.x + s.len, 0.0, THICK, s.col, a * 0.3));
+            }
+            drawn = union(drawn, bar(c, f, s.x, s.x + lit, 0.0, THICK, s.col, a));
+            if s.part.is_some() {
+                drawn = union(drawn, bar(c, f, s.x + (lit - 6.0).max(0.0), s.x + lit.max(2.0), 0.0, THICK + 1.0, white(s.col), a));
+            }
             for row in 0..BLOOM {
                 let v = THICK + row as f64;
-                drawn = union(drawn, bar(c, f, s.x, s.x + s.len, v, v + 1.0, s.col, a * 0.5 * (-(row as f64) / 1.6).exp()));
+                drawn = union(drawn, bar(c, f, s.x, s.x + lit, v, v + 1.0, s.col, a * 0.5 * (-(row as f64) / 1.6).exp()));
             }
             if let (true, false, Some(at)) = (s.kind == "running", still, glint(now, s.len, s.phase)) {
                 // a soft bright stretch, in steps of 3 px
@@ -500,7 +528,7 @@ impl Segs {
             }
         }
         let said = match (&self.over, mouse) {
-            (Some(Over::Job(i)), Some(m)) => self.segs.get(*i).map(|s| (s.name.clone(), word(&s.kind).to_string(), s.col, m)),
+            (Some(Over::Job(i)), Some(m)) => self.segs.get(*i).map(|s| (s.name.clone(), if s.says.is_empty() { word(&s.kind).to_string() } else { s.says.clone() }, s.col, m)),
             (Some(Over::More), Some(m)) => Some((format!("+{}", self.more), "more".to_string(), PALE.map(f64::from), m)),
             _ => None,
         };
@@ -786,7 +814,7 @@ mod tests {
             "running" => [190, 225, 255],
             _ => [51, 255, 153],
         };
-        Item { source: format!("job:{id}"), colour, kind: kind.into(), name: id.into() }
+        Item { source: format!("job:{id}"), colour, kind: kind.into(), name: id.into(), ..Default::default() }
     }
 
     struct Edge {
@@ -869,7 +897,7 @@ mod tests {
 
     #[test]
     fn apps_follow_the_jobs_after_a_wider_gap_and_say_waiting() {
-        let app = |name: &str| Item { source: name.to_lowercase(), colour: [37, 211, 102], kind: String::new(), name: name.into() };
+        let app = |name: &str| Item { source: name.to_lowercase(), colour: [37, 211, 102], kind: String::new(), name: name.into(), ..Default::default() };
         // two jobs, two apps: the gap between the kinds is GROUP, the others GAP
         let mut e = Edge::new(&[job("a", "needs"), job("b", "failed"), app("WhatsApp"), app("Discord")]);
         let p = e.places();
