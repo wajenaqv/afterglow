@@ -40,7 +40,7 @@ CI runs these on every pull request and every push to main without a graphics ca
 ## Rules
 
 - **Two renderers per wallpaper.** A GPU one and a CPU one that look the same: `test:pictures` holds them to the same reference. A new wallpaper gets its references with `bun run test:pictures -- --add <id>`, only once its look is approved. Never `--replace` the references of a wallpaper from 0.1.24.
-- **Adding a wallpaper:** the steps in [CONTRIBUTING.md](CONTRIBUTING.md#where-it-goes). Palettes go in `src/wallpapers/palettes.js`, then `bun run colours` (CI fails if `native/src/wallcolours.rs` is out of date). One made by someone from the community gets `by: "<their GitHub name>"` in `catalog.js` instead of a `tag`, which puts it in [community built](CONTRIBUTING.md#community-built); AfterGlow's own never have `by`.
+- **Adding a wallpaper:** the steps in [CONTRIBUTING.md](CONTRIBUTING.md#where-it-goes). Palettes go in `src/wallpapers/palettes.js`, then `bun run colours` (CI fails if `native/src/wallcolours.rs` is out of date). One made by someone from the community gets `tag: COMMUNITY` in `catalog.js`, and `by: "<their name>"` only if they want the credit (ask, never guess a name): see [community built](CONTRIBUTING.md#community-built).
 - **Colours:** from palettes or the tokens in `src/brand.css`, never hard-coded. Don't parse theme colours as hex (minifiers shorten them); let the browser resolve them.
 - **Characters:** JetBrains Mono, ligatures off on every character grid (it merges `==`, `!=`, `|=`).
 - **Every wallpaper** draws a frame for the time it's given (the app paces, pauses and sleeps it), reacts through `Apps`, looks complete without the cursor, and lets a waiting app be dismissed by resting the cursor on it for 0.8 s.

@@ -13,7 +13,7 @@
 // a screen of your main monitor's size. In a plain browser (bun run dev) there
 // is no app to draw: black, with the clock and the list written by this page.
 
-import { WALLPAPERS, TABS, tabOf, HUE_NAMES } from "./wallpapers/catalog.js";
+import { WALLPAPERS, TAGS, HUE_NAMES } from "./wallpapers/catalog.js";
 import { decode, encode } from "./wallpapers/words.js";
 import { clockGrid, weightOf } from "./wallpapers/clockstyles.js";
 import { clockColours } from "./wallpapers/clockcolours.js";
@@ -316,13 +316,13 @@ export function startScreensaver({ invoke, pics, settings, query }) {
         <button type="button" class="sv-tile" data-clock="" data-cmd="clock none" aria-pressed="${!clockOn()}"><span class="sv-art word">no clock</span><span class="sv-name">none</span></button>
         ${GROUPS[clockTab].map((x) => `<button type="button" class="sv-tile" data-clock="${x}" data-cmd="clock ${x}" aria-pressed="${clockOn() && p.clock_style === x}"><span class="sv-art">${art(x, 92, 46)}</span><span class="sv-name">${x}</span></button>`).join("")}</div>`;
     const favs = favourites();
-    const ids = [...favs, ...WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id))].filter((id) => wallTab === "all" || tabOf(info(id)) === wallTab);
+    const ids = [...favs, ...WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id))].filter((id) => wallTab === "all" || info(id).tag === wallTab);
     const turns = p.show === "turns";
     const lit = (id) => (turns ? p.turns.includes(id) : id === previewWall(p, desktop()));
     const slug = (id) => nameOf(id).replaceAll(" ", "-");
     return `${row("show", seg("show", [["same", "the same as my desktop"], ["one", "pick one"], ["turns", "take turns"]], "which wallpaper"))}
       ${turns ? row("a new one every", seg("turn_minutes", [[2, "2"], [5, "5"], [10, "10"], [30, "30 min"]], "a new one every")) : ""}
-      ${tabs("wall", ["all", ...TABS], wallTab)}
+      ${tabs("wall", ["all", ...TAGS], wallTab)}
       <div class="sv-grid">${ids.map((id) => `<div class="sv-cell"><button type="button" class="sv-tile${turns && id === wall() && lit(id) ? " open" : ""}" data-wall="${id}" data-cmd="wallpaper ${slug(id)}" aria-pressed="${lit(id)}">${pic(id)}<span class="sv-name">${esc(nameOf(id))}${favs.includes(id) ? " <i>&lt;3</i>" : ""}</span></button>${turns ? `<button type="button" class="sv-tick" data-tick="${id}" data-cmd="${lit(id) ? "skip" : "add"} ${slug(id)}" aria-pressed="${lit(id)}" aria-label="${esc(nameOf(id))} takes a turn">${lit(id) ? "[x]" : "[ ]"}</button>` : ""}</div>`).join("")}</div>`;
   }
 
