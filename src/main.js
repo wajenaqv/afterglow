@@ -604,12 +604,12 @@ const TRY = { pulse: ["message", "message"], lanterns: ["waiting", "waiting"], c
 for (const w of WALLPAPERS) {
   const d = DETAILS[w.id] ?? {};
   const el = document.createElement("article");
-  el.className = w.by ? "card community" : "card";
+  el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
     <div class="preview"><img alt="" /><button type="button" class="fav" aria-pressed="false">${HEART}</button>${w.by ? `<span class="made">${COMMUNITY}</span>` : ""}</div>
     <div class="body">
-      <h3>${w.name}</h3>${w.by ? `<p class="by">by ${w.by}</p>` : ""}
+      <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
     </div>`;
   const detail = document.createElement("div");

@@ -5,7 +5,7 @@
 //
 // `by`: for a wallpaper made by someone from the community, their GitHub name.
 // It puts the wallpaper in the "community built" tab (its `tag` is then not
-// used), credits them on its card and page, and lists it after AfterGlow's own.
+// used), tags its card, credits them on its page, and lists it after AfterGlow's own.
 //
 // Each option is a query parameter the native scene takes; a choice is
 // [value, label], and the empty value means the wallpaper's own default (left

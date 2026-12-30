@@ -78,7 +78,7 @@ Try them on the wallpaper's page in Settings (**try it**: a message, a waiting a
 
 ### Community built
 
-Every wallpaper made by someone from the community goes in its own section, **community built**: a tab in Settings → wallpaper and in the screensaver's picker. In "all" it comes after AfterGlow's own, with a "community built" label on its picture and your name under its title.
+Every wallpaper made by someone from the community goes in its own section, **community built**: a tab in Settings → wallpaper and in the screensaver's picker. In "all" it comes after AfterGlow's own, with a small "community built" tag on its picture. Its own page says it was built by you.
 
 The `by` line in `src/wallpapers/catalog.js` does all of this. Leave `tag` out: a wallpaper with `by` isn't listed under creatures, nature and the other kinds. The tab appears once there is a wallpaper to put in it.
 
