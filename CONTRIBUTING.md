@@ -4,7 +4,7 @@ Thanks for wanting to help ✨ AfterGlow is a hobby project, so replies can take
 
 - **Found a bug?** Open an [issue](https://github.com/wajenaqv/afterglow/issues) with your system (Windows or macOS, and its version), what you expected and what happened. **Settings → general → copy details** and **open the log** help.
 - **Have an idea?** Open an issue first, before writing a lot of code, so we can agree on it.
-- **Made a wallpaper?** Wonderful. Read on.
+- **Made a wallpaper?** Wonderful. It goes in the **community built** section of Settings → wallpaper, with your name on it. Read on.
 
 ## Getting set up
 
@@ -71,14 +71,21 @@ Try them on the wallpaper's page in Settings (**try it**: a message, a waiting a
 
 1. `native/src/scenes/<id>.rs` (and its `.wgsl` shader): the wallpaper, a `Scene` in `ALL` in `native/src/scenes.rs`. Start from one close to yours: the sheen scenes (planet, satin) are short and readable.
 2. Its CPU version (`cpu` in its `Scene`, built on `native/src/cpu/`), so it draws without a graphics card.
-3. `src/wallpapers/catalog.js`: an entry in the list (id, name, a one-line `about`, `tag`, options, `reacts`) and one in `DETAILS` (what it is and how it reacts, in plain words).
-4. `src-tauri/src/settings.rs`: the id and name in `WALLPAPERS`, in the same place in the order.
+3. `src/wallpapers/catalog.js`: an entry in the list (id, name, a one-line `about`, `by`, options, `reacts`) and one in `DETAILS` (what it is and how it reacts, in plain words). `by` is your GitHub name (`by: "your-name"`): see [Community built](#community-built).
+4. `src-tauri/src/settings.rs`: the id and name at the end of `WALLPAPERS`.
 5. Palettes go in `src/wallpapers/palettes.js`, then `bun run colours` makes `native/src/wallcolours.rs` from them. Offer the brand green (`tint=green`) as one of them.
 6. Reference stills, once its look is settled: `bun run test:pictures -- --add <id>` draws its stills on your graphics card (1920x1080 at 40 s and 137 s, 1080x1920 at 40 s, and one for the CPU path), adds their measurements to `test-references/manifest.json` and a small copy of each to `test-references/small/`, and says how close the CPU version comes to each. Add `--with <option>=<value>` for each palette or look you want checked too (`--with tint=green`). Look at the small copies: from then on they are what "right" means, and `bun run test:pictures` holds both renderers to them. Commit the manifest lines and the small copies with the wallpaper. Changed the look on purpose later? Make them again with `--replace`.
+
+### Community built
+
+Every wallpaper made by someone from the community goes in its own section, **community built**: a tab in Settings → wallpaper and in the screensaver's picker. In "all" it comes after AfterGlow's own, with a "community built" label on its picture and your name under its title.
+
+The `by` line in `src/wallpapers/catalog.js` does all of this. Leave `tag` out: a wallpaper with `by` isn't listed under creatures, nature and the other kinds. The tab appears once there is a wallpaper to put in it.
 
 ## Pull requests
 
 - One wallpaper or one fix per pull request.
+- A new wallpaper has your GitHub name in its `by` line, so it's credited to you in [community built](#community-built).
 - Add a short screen recording or a still: what it looks like at rest, with a message and with a waiting app.
 - Say what you checked: GPU and CPU side by side, the try-it reactions, hover to clear, a portrait screen if you have one.
 - Code: plain and readable, with a comment at the top of each new file saying what it is. Colours come from palettes or the tokens in `src/brand.css`, never hard-coded in the app's own windows.

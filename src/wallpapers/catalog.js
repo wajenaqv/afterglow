@@ -3,6 +3,10 @@
 // Keep the ids in sync with WALLPAPERS in src-tauri/src/settings.rs (the tray
 // menu and validation) and with the scenes in native/src/scenes.rs.
 //
+// `by`: for a wallpaper made by someone from the community, their GitHub name.
+// It puts the wallpaper in the "community built" tab (its `tag` is then not
+// used), credits them on its card and page, and lists it after AfterGlow's own.
+//
 // Each option is a query parameter the native scene takes; a choice is
 // [value, label], and the empty value means the wallpaper's own default (left
 // out of the query).
@@ -677,6 +681,18 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
 ];
+
+// AfterGlow's own first, then the community's (each in the order above)
+WALLPAPERS.sort((a, b) => Boolean(a.by) - Boolean(b.by));
+
+/** The picker's tab for wallpapers made by the community (those with `by`) */
+export const COMMUNITY = "community built";
+
+/** The tab a wallpaper is in */
+export const tabOf = (w) => (w.by ? COMMUNITY : (w.tag ?? ""));
+
+/** The picker's tabs, beside "all": the community's only once it has a wallpaper */
+export const TABS = WALLPAPERS.some((w) => w.by) ? [...TAGS, COMMUNITY] : TAGS;
 
 // The big jellyfish's colour menu names the colours of the chosen palette
 // (jellyfish.js TINTS order; grey has only five)

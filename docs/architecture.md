@@ -40,7 +40,7 @@ Reactions that arrive while nobody is watching are held and replayed. AfterGlow 
 - The walls pace frames, pause and sleep for every wallpaper; a wallpaper draws a frame for the time it's given and looks complete without the cursor.
 - Windows behind the icons get no mouse events, so the app polls the cursor and hands it to the walls.
 - Settings' previews, stills and the wallpaper page's live picture are drawn by the same code off screen (`previews.rs`).
-- Add one in `native/src/scenes.rs`, `src/wallpapers/catalog.js` and `WALLPAPERS` in `settings.rs`.
+- Add one in `native/src/scenes.rs`, `src/wallpapers/catalog.js` and `WALLPAPERS` in `settings.rs`. A community one has `by` (its maker's GitHub name) in the catalog, which puts it in the "community built" tab.
 
 ## Conventions
 

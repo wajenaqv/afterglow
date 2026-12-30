@@ -26,7 +26,7 @@
 
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/700.css";
-import { WALLPAPERS, HUE_NAMES, TAGS, DETAILS, queryFor } from "./wallpapers/catalog.js";
+import { WALLPAPERS, HUE_NAMES, TABS, COMMUNITY, tabOf, DETAILS, queryFor } from "./wallpapers/catalog.js";
 import { check, decode, encode } from "./wallpapers/words.js";
 import { startApps } from "./appspage.js";
 import { startPower, attempt } from "./powerpage.js";
@@ -604,12 +604,12 @@ const TRY = { pulse: ["message", "message"], lanterns: ["waiting", "waiting"], c
 for (const w of WALLPAPERS) {
   const d = DETAILS[w.id] ?? {};
   const el = document.createElement("article");
-  el.className = "card";
+  el.className = w.by ? "card community" : "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /><button type="button" class="fav" aria-pressed="false">${HEART}</button></div>
+    <div class="preview"><img alt="" /><button type="button" class="fav" aria-pressed="false">${HEART}</button>${w.by ? `<span class="made">${COMMUNITY}</span>` : ""}</div>
     <div class="body">
-      <h3>${w.name}</h3>
+      <h3>${w.name}</h3>${w.by ? `<p class="by">by ${w.by}</p>` : ""}
       <p class="dim about">${w.about}</p>
     </div>`;
   const detail = document.createElement("div");
@@ -617,7 +617,7 @@ for (const w of WALLPAPERS) {
   detail.hidden = true;
   const tries = (w.reacts ?? []).filter((r) => TRY[r]).map((r) => `<button type="button" class="wd-try" data-try="${TRY[r][0]}">${TRY[r][1]}</button>`);
   detail.innerHTML = `
-    <div class="wd-title"><h3>${w.name}</h3><span class="dim wd-tag">${w.tag ?? ""}</span></div>
+    <div class="wd-title"><h3>${w.name}</h3><span class="dim wd-tag">${tabOf(w)}${w.by ? ` by ${w.by}` : ""}</span></div>
     <p class="long">${d.about ?? w.about}</p>
     <div class="actions"><button type="button" class="use"></button> <button type="button" class="still">save a still</button> <span class="dim wd-note" role="status"></span></div>
     <div class="wd-cols">
@@ -647,7 +647,7 @@ for (const w of WALLPAPERS) {
       opts.append(note);
     }
   }
-  el.dataset.tag = w.tag ?? "";
+  el.dataset.tag = tabOf(w);
   el.dataset.id = w.id;
   const card = { id: w.id, name: w.name, el, fav: $(".fav", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
@@ -689,7 +689,7 @@ for (const w of WALLPAPERS) {
 }
 
 // Tabs over the cards (the list had grown long): all, or one kind of
-// wallpaper (catalog.js TAGS, each card's data-tag); the choice is remembered
+// wallpaper (catalog.js TABS, each card's data-tag); the choice is remembered
 const TAB_KEY = "afterglow:wallpaper-tab";
 const tabsEl = $("#wall-tabs");
 function showTab(tag) {
@@ -697,7 +697,7 @@ function showTab(tag) {
   for (const el of $("#cards").children) el.hidden = !!tag && el.dataset.tag !== tag;
   localStorage.setItem(TAB_KEY, tag);
 }
-for (const tag of ["", ...TAGS]) {
+for (const tag of ["", ...TABS]) {
   const b = document.createElement("button");
   b.type = "button";
   b.dataset.tag = tag;
@@ -708,7 +708,7 @@ for (const tag of ["", ...TAGS]) {
   tabsEl.append(b);
 }
 const savedTab = localStorage.getItem(TAB_KEY) ?? "";
-showTab(["", ...TAGS].includes(savedTab) ? savedTab : "");
+showTab(["", ...TABS].includes(savedTab) ? savedTab : "");
 
 // ---- rotation: every N minutes, through the ticked wallpapers ----
 const rotateOn = $("#rotate-on");
