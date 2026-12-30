@@ -2,16 +2,4 @@
 # Read by native/src/bin/pictures.rs --known on a real graphics card (CI, on the software adapter, uses known-gpu-software.txt).
 # A new failure fails the run; so does one of these passing again (unless --lenient, as in CI): take it off.
 # Made 2026-12-06 on the owner's PC (RTX 5070) from results.json.
-clock__default__1080x1920__gpu__t40  # light x1.131, grid 32.7%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t137  # light x1.128, grid 32.2%: random glyphs: native draws its dice in HashMap order
-clock__default__1920x1080__gpu__t40  # light x1.137, grid 39.4%: random glyphs: native draws its dice in HashMap order
-clock__fill=solid__1920x1080__gpu__t40  # light x1.129, grid 38.0%: random glyphs: native draws its dice in HashMap order
-clock__hours=12__1920x1080__gpu__t40  # light x1.142, grid 40.1%: random glyphs: native draws its dice in HashMap order
-clock__hours=24__1920x1080__gpu__t40  # light x1.095, grid 46.1%: random glyphs: native draws its dice in HashMap order
-clock__style=radar__1920x1080__gpu__t40  # light x1.217, grid 24.3%: clock style drawn differently from the web
-clock__style=text__1920x1080__gpu__t40  # light x0.876, grid 34.4%: clock style drawn differently from the web
-clock__tint=cool__1920x1080__gpu__t40  # light x1.146, grid 40.9%: random glyphs: native draws its dice in HashMap order
-clock__tint=custom__1920x1080__gpu__t40  # light x1.087, grid 36.9%: random glyphs: native draws its dice in HashMap order
-clock__tint=green__1920x1080__gpu__t40  # light x1.163, grid 38.1%: random glyphs: native draws its dice in HashMap order
-clock__tint=grey__1920x1080__gpu__t40  # light x1.105, grid 38.2%: random glyphs: native draws its dice in HashMap order
-clock__tint=warm__1920x1080__gpu__t40  # light x1.111, grid 38.8%: random glyphs: native draws its dice in HashMap order
+clock__style=radar__1920x1080__gpu__t40  # light x0.946, grid 8.3%: the frozen 10:08:00.000 is the exact instant the sweep reaches the 12 o'clock mark, and rounding puts native just before it, so the mark's flash is missing (1 ms later it is there; the app is right)

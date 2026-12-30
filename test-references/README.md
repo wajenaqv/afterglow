@@ -17,6 +17,8 @@ Ink came in 0.1.25, after these were made: its 9 stills were added on 2026-12-06
 
 Shimmer's portrait still (1080x1920) is not 0.1.24's: on 2026-12-24 a tall screen got a wider view of the water on purpose, so that one line and its small copy were made again by the native renderer (`made` says so). Its other stills are still 0.1.24's.
 
+Thirteen of the clock's GPU stills are not 0.1.24's either: the default look (its three stills, and its tints, hours and solid fill) and the text and words styles. The web's were captured in a fallback font, by its shapes and widths Consolas, not JetBrains Mono, so their time was about 9% too narrow. On 2026-12-30 they and their small copies were made again by the native renderer (`made` says so). The clock's `cpu` default still is the old one.
+
 Every still shows 10:08 on 2026-12-05 (local time) with `Math.random` seeded with 1, so the clock and anything random are the same every time. Checked: drawing the 100 defaults again gives identical pictures (light x1.0000, grid 0.00%).
 
 Known gaps:
@@ -70,4 +72,4 @@ Test-only hooks (the app never uses them): the clock is frozen at the references
 Known gaps of the comparison:
 
 - Star trails and the black hole: their "gpu" references are the web's canvas pictures (see above). Both pass anyway.
-- Random looks: the clock's default look (with its tints, hours and fill), sakura's petals and constellation's stars are drawn from dice on both sides. The web's are `Math.random` (seeded), native's are its own (the clock's even in `HashMap` order, so not the same twice), and the two can't be made to match without changing the scenes. So these are compared on coarse boxes, 8 x 6 (6 x 8 portrait: each 4 x 3 of the 32 x 18), which hold many pieces each. The light limit stays at 3%; the grid limit is 5%, or 10% for the clock, whose characters each carry a different amount of ink (two native drawings of one time are 5-9% apart even on the coarse boxes). Constellation passes that way; the clock and sakura still differ from 0.1.24 in light (the clock's time is laid out a little wider, sakura's petals are a little brighter), and are on the known lists.
+- Random looks: the clock's default look (with its tints, hours and fill), sakura's petals and constellation's stars are drawn from dice on both sides. The web's are `Math.random` (seeded), native's are its own, and the two can't be made to match without changing the scenes. So these are compared on coarse boxes, 8 x 6 (6 x 8 portrait: each 4 x 3 of the 32 x 18), which hold many pieces each. The light limit stays at 3%; the grid limit is 5%, or 10% for the clock, whose characters each carry a different amount of ink (two native drawings of one time are 5-9% apart even on the coarse boxes). Constellation and sakura pass that way, and so does the clock since its references were made again.
