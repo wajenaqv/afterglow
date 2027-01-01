@@ -365,6 +365,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         }
     })
     .build(app)?;
+    // VoiceOver, and apps that press the icon for you, open the menu too
+    #[cfg(target_os = "macos")]
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        tray.clone().with_inner_tray_icon(move |icon| {
+            if let Some(item) = icon.ns_status_item() {
+                let item = objc2::rc::Retained::as_ptr(&item).cast_mut().cast();
+                crate::platform::on_tray_press(item, move || _ = tray.with_inner_tray_icon(|icon| icon.show_menu()));
+            }
+        })?;
+    }
     Ok(())
 }
 

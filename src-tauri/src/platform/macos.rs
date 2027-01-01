@@ -587,6 +587,36 @@ pub fn on_space_change(f: impl Fn() + 'static) {
     }
 }
 
+objc2::define_class!(
+    /// What the menu bar icon calls when it is pressed (on_tray_press)
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[name = "AfterGlowTrayPress"]
+    #[ivars = Box<dyn Fn()>]
+    struct TrayPress;
+
+    impl TrayPress {
+        #[unsafe(method(press))]
+        fn press(&self) {
+            objc2::DefinedClass::ivars(self)()
+        }
+    }
+);
+
+/// Call `f` when VoiceOver or another app presses the menu bar icon `item` (an
+/// NSStatusItem). tray-icon only hears the mouse, in a view over the icon's
+/// button, so that press did nothing. It hears both from 0.28: this can go once
+/// Tauri brings that version. Main thread only, once: kept as long as the app runs.
+pub fn on_tray_press(item: *mut AnyObject, f: impl Fn() + 'static) {
+    use objc2::{AllocAnyThread, rc::Retained, sel};
+    unsafe {
+        let target: Retained<TrayPress> = msg_send![super(TrayPress::alloc().set_ivars(Box::new(f))), init];
+        let button: *mut AnyObject = msg_send![item, button];
+        let _: () = msg_send![button, setAction: sel!(press)];
+        // the button doesn't keep its target, so never let go of it
+        let _: () = msg_send![button, setTarget: Retained::into_raw(target)];
+    }
+}
+
 /// A fullscreen app or game on any display
 pub fn fullscreen_app_in_front() -> bool {
     let shown = displays();
